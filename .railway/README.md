@@ -177,7 +177,8 @@ for `hanks-garage`:
 
 A deploy with these values has no healthcheck, so a broken build can go
 live. Thus the change that deleted `railway.toml` merged only after the
-apply. Railway stops reading `railway.toml` on 2026-12-01.
+apply. Railway stops reading `railway.toml` on 2027-01-01 (Railway moved the
+date from 2026-12-01; docs.railway.com/config-as-code, read 2026-11-29).
 
 ### Plans and read-back of 2026-10-02
 
