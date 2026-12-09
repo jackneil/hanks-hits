@@ -5,6 +5,7 @@ import { TramHud } from "./TramHud";
 import { YachtBar } from "./YachtBar";
 import { SnackBag, SnackBagTool } from "./SnackBag";
 import { ToyHaulerBar } from "./ToyHaulerBar";
+import { BackDoorButtons } from "./BackDoorButtons";
 import { MowerButton } from "./MowerButton";
 import { HarvestBar } from "./HarvestBar";
 import { RvSwitchButtons } from "./RvSwitchButtons";
@@ -631,6 +632,8 @@ export function AdventureHUD({
         {/* Inside an RV or camper: Open Slides and Open Awning (lib/rvExtras.ts),
             right beside Go outside. */}
         <RvSwitchButtons />
+        {/* Open the back of a truck or trailer (lib/backDoors.ts). */}
+        <BackDoorButtons />
         {/* On a phone NOS sits with the pedals (MobileControls). */}
         {!mobile && ["vehicle", "boat", "aircraft"].includes(mode) && (
           <ActionButton onPress={() => useFourWheeler3dStore.getState().startNos()}>

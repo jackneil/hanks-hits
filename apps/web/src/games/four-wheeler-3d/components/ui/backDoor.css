@@ -1,0 +1,16 @@
+/* "Open the back" (components/ui/BackDoorButtons.tsx): thumb-sized everywhere. */
+.fw-context .fw-back-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  font-weight: 800;
+}
+.fw-context .fw-back-button[aria-pressed="true"] {
+  background: #2b4a39e6;
+}
+.fw-context .fw-back-button .fw-back-tag {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.8;
+}

@@ -1,6 +1,8 @@
 "use client";
 import { RvExtrasModel } from "./RvExtrasModel";
 import { hasRvExtras } from "../../lib/rvExtras";
+import { hasBack } from "../../lib/backDoors";
+import { BackDoorModel } from "./BackDoorModel";
 import { buildClassABody, buildClassBBody } from "./rvBodies";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -1532,6 +1534,12 @@ export function LandVehicleModel({
       {hasRvExtras(id) && (
         <group position={[0, lift, 0]}>
           <RvExtrasModel type={id} id={rvId} paint={paint} mud={mud} />
+        </group>
+      )}
+      {/* A tailgate or rear door that opens (lib/backDoors.ts), in true meters. */}
+      {hasBack(id) && (
+        <group position={[0, lift, 0]}>
+          <BackDoorModel type={id} id={rvId} paint={paint} mud={mud} />
         </group>
       )}
       {seat && (

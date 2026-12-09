@@ -144,6 +144,7 @@ import { withLiveRide } from "../lib/activities";
 import { takeOverSummon } from "../lib/summon";
 import { roadsideInteraction } from "../lib/roadside";
 import { toyHaulerInteraction } from "./ToyHaulerRuntime";
+import { backInteraction } from "../lib/backDoors";
 import { findField, fieldProgress, hasCrop, litersLabel } from "../lib/fields";
 import { CROPS, findCrop, type CropId } from "../lib/crops";
 import { flushFields, liveField, useFarmUi } from "./Fields";
@@ -768,6 +769,11 @@ export function interact() {
     s.requestAction(`toyhauler:${command}`, JSON.stringify({ id, ride: ride.length ? ride.join(":") : undefined }));
     return;
   }
+  // The back of a truck or trailer (lib/backDoors.ts): "back:toggle:<id>".
+  if (i?.kind === "back") {
+    s.requestAction("back:toggle", i.id.slice("back:toggle:".length));
+    return;
+  }
   // A roadside cool spot (lib/roadside.ts): find it, climb it, or look.
   if (i?.kind === "roadside") {
     const [, command, id] = i.id.split(":");
@@ -1165,6 +1171,8 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
         tramInteraction(p, store.mode),
         roadsideInteraction(p, store.mode, store.progress.adventure, heightAt),
         toyHaulerInteraction(store.progress.adventure, p, store.mode),
+        // The back of a truck or trailer you are standing at (lib/backDoors.ts).
+        backInteraction(store.progress.adventure, p, store.mode),
         ...lumberInteractions(p, store.mode, store.progress.adventure),
         trailerInteraction(
           withLiveRide(

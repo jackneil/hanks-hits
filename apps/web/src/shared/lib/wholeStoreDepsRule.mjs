@@ -53,6 +53,7 @@ export const OTHER_STORE_HOOKS = Object.freeze([
   "useFlightLatch",
   "useFreshHarvestSession",
   "useFreshRvExtras",
+  "useFreshBackDoors",
   "useFreshToyHaulerVault",
   "useFuelGauge",
   "useGameBreaks",

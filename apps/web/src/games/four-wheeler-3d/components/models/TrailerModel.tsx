@@ -17,6 +17,7 @@ import { isImplement } from "../../lib/implements";
 import { ImplementModel } from "./ImplementModel";
 import { WheelModel } from "./WheelModel";
 import { MowerDeck } from "./MowerDeck";
+import { BackDoorModel } from "./BackDoorModel";
 import { PartMeshes, mergeBuckets, type Buckets } from "./vehicleParts";
 import { MeterKit } from "./carBodies";
 import { lathe, roundLoft } from "./shapes";
@@ -156,6 +157,8 @@ function DeckTrailerView({
           </group>
         ))}
       <PartMeshes parts={trailerDetail(v.type, length, width)} paint={v.type === "camper" ? "#efebe2" : v.paint || "#6e7673"} mud={v.mud} shadows="body" />
+      {/* The ramp gate or loading ramps that fold down (lib/backDoors.ts). */}
+      <BackDoorModel type={v.type} id={v.id} capacity={v.capacity} paint={v.paint || "#6e7673"} mud={v.mud} />
       {lumber && v.logLoad > 0 && (
         <LogLoad count={v.logLoad} length={length} width={width} />
       )}
@@ -312,8 +315,7 @@ const LOG_MATERIAL = new THREE.MeshStandardMaterial({ color: "#6b4d32", roughnes
 /**
  * What makes each deck trailer real, built once per shape: the coupler on
  * the A-frame tongue with its jack stand and safety chains, fenders over the
- * tires, tail lamps and side markers, a fold-up ramp gate on the long
- * trailer, the winch post on the boat trailer. The camper gets a real
+ * tires, tail lamps and side markers, the winch post on the boat trailer. The camper gets a real
  * travel-trailer shell: rounded front cap, two-tone stripes, windows, the
  * entry door, roof vent and air conditioner, awning rail, and propane tanks
  * on the tongue.
@@ -352,12 +354,8 @@ function buildDetail(type: string, length: number, width: number): Buckets {
     k.box("red", [0.16, 0.08, 0.04], [s * (width / 2 - 0.12), 0.05, -length / 2 - 0.03], 0.015);
     k.box("amber", [0.04, 0.05, 0.08], [s * (width / 2 + 0.02), 0.05, length / 2 - 0.2], 0.01);
   });
-  if (type === "trailer") {
-    // Fold-up mesh ramp gate across the back.
-    k.box("dark", [width, 0.04, 0.04], [0, 0.1, -length / 2], 0.01);
-    k.box("dark", [width, 0.04, 0.04], [0, 0.9, -length / 2 - 0.05], 0.01);
-    for (let i = 0; i <= 8; i++) k.tube("dark", [-width / 2 + (i * width) / 8, 0.1, -length / 2], [-width / 2 + (i * width) / 8, 0.9, -length / 2 - 0.05], 0.012);
-  }
+  // The long trailer's fold-up ramp gate and the mega trailer's ramps
+  // swing on their own hinges (BackDoorModel.tsx, lib/backDoors.ts).
   if (type === "boattrailer") {
     // Winch post at the front of the bunks, its strap and the bow stop.
     k.box("dark", [0.1, 0.9, 0.1], [0, 0.45, length / 2 - 0.1], 0.02);
