@@ -8,6 +8,8 @@ import type { StoreOffer } from "../../lib/catalog";
 import { extendRental, rentAtRvTown, rentalPrice } from "../../lib/rvTown";
 import { RENT_DAYS, RV_TOWN_ITEMS, rentalCountdown, rentPerDay, rentTotal } from "../../lib/rvTownData";
 import { transact } from "../../lib/transactions";
+import { BuyButton } from "./BuyButton";
+import { moneyBlock } from "../../lib/buyFeedback";
 import { useFourWheeler3dStore } from "../../lib/store";
 
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
@@ -40,17 +42,17 @@ export function RentButton({ offer, canShop }: { offer: StoreOffer; canShop: () 
       <p>
         {money(perDay)} a day × {days} = <strong>{money(total)}</strong>
       </p>
-      <button
+      <BuyButton
         className="fw-primary"
-        disabled={cash < total}
-        onClick={() => {
+        blocked={moneyBlock(cash, total)}
+        onBuy={() => {
           if (!canShop()) return;
           const store = useFourWheeler3dStore.getState();
           if (transact((p) => rentAtRvTown(p, offer.id, days, store.progress.day))) setOpen(false);
         }}
       >
         {cash < total ? `Need ${money(total - cash)} more` : `🔑 Rent for ${days} ${days === 1 ? "day" : "days"}`}
-      </button>
+      </BuyButton>
       <button onClick={() => setOpen(false)}>Never mind</button>
     </div>
   );
@@ -74,14 +76,14 @@ export function RvRentalsStrip() {
           <p key={v.id}>
             {label}: back on the morning of day {v.rentalUntilDay}
             {rentalCountdown(left)}{" "}
-            <button
+            <BuyButton
               className="fw-primary"
-              disabled={cash < price}
+              blocked={moneyBlock(cash, price)}
               style={{ minHeight: 44 }}
-              onClick={() => transact((p) => extendRental(p, v.id, 1))}
+              onBuy={() => transact((p) => extendRental(p, v.id, 1))}
             >
               ➕ Extend 1 day ({money(price)})
-            </button>
+            </BuyButton>
           </p>
         );
       })}

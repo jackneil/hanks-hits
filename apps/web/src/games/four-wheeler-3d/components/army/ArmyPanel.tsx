@@ -29,6 +29,8 @@ import { ARMY_GARAGE_SPOT } from "../../lib/armyBase";
 import { endWar, startWar, useArmyHud, warTagName } from "../../lib/armySession";
 import { TOTAL_ROBOTS } from "../../lib/armyWar";
 import { boardVehicle } from "../AdventureRuntime";
+import { BuyButton } from "../ui/BuyButton";
+import { moneyBlock } from "../../lib/buyFeedback";
 import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -109,17 +111,17 @@ function ArmyStore() {
             <h3>{item.label}</h3>
             <p className="fw-muted">{item.blurb}</p>
             <p>{money(item.price)}</p>
-            <button
+            <BuyButton
               className="fw-primary"
-              disabled={cash < item.price}
-              onClick={() => {
+              blocked={moneyBlock(cash, item.price)}
+              onBuy={() => {
                 // A camo Tesla Roadster or King of the Sea asks its questions first.
                 if (routeTeslaPurchase(item.id, "camo", useAdventureSession.getState().playerSnapshot)) return;
                 transact((p) => buyArmyItem(p, item.id));
               }}
             >
               {cash < item.price ? `Need ${money(item.price - cash)} more` : "Buy"}
-            </button>
+            </BuyButton>
           </article>
         ))}
       </div>
