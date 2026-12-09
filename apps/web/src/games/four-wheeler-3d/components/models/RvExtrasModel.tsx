@@ -4,17 +4,18 @@
  * the ride model's own frame. Everything is built once per ride type: the
  * slide boxes (body skin, flat roof, trim flange, window), the rubber seals
  * and awning rollers that never move, and the awning fabric, lead rail,
- * valance and arms that do. Each frame only sets a few positions, and only
- * while something is moving; far away the whole set hides.
+ * valance and arms that do. Every frame it is in view, components/models/
+ * rvExtrasPose.ts puts the moving pieces where the switches say; far away
+ * the whole set hides.
  */
-import { useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { MeterKit } from "./carBodies";
 import { PartMeshes, mergeBuckets, type Buckets } from "./vehicleParts";
 import {
   AWNING_PITCH,
-  ease,
+  nowSeconds,
   rigOf,
   rigProgress,
   rvExtrasSpec,
@@ -23,16 +24,12 @@ import {
   type SlideSpec,
 } from "../../lib/rvExtras";
 import { useFourWheeler3dStore } from "../../lib/store";
+import { ROLLER_OUT, emptyTargets, framePoser } from "./rvExtrasPose";
 
-/** How far a closed slide's face stands proud of the wall. */
-const CLOSED_PROUD = 0.035;
 /** Beyond this the slides and awnings are too small to matter. */
 const FAR_METERS = 220;
 /** The roller tube's radius and how far it sits off the wall. */
 const ROLLER_R = 0.075;
-const ROLLER_OUT = 0.085;
-
-type Point = [number, number, number];
 
 /** The slide box in its own frame: its outer face at x = 0, the box reaching back in (-side). */
 function slideBox(s: SlideSpec): Record<string, THREE.BufferGeometry> {
@@ -146,20 +143,7 @@ function valanceGeometry(length: number) {
   return g;
 }
 const STRUT = new THREE.CylinderGeometry(0.022, 0.022, 1, 8).translate(0, 0.5, 0);
-const UP = new THREE.Vector3(0, 1, 0);
-const va = new THREE.Vector3(),
-  vb = new THREE.Vector3();
 
-/** Stretch a unit strut from a to b. */
-function strut(mesh: THREE.Mesh | null, a: Point, b: Point) {
-  if (!mesh) return;
-  va.set(...a);
-  vb.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-  const len = vb.length();
-  mesh.position.copy(va);
-  mesh.scale.set(1, Math.max(0.001, len), 1);
-  if (len > 1e-6) mesh.quaternion.setFromUnitVectors(UP, vb.multiplyScalar(1 / len));
-}
 
 type AwningParts = {
   fabric: THREE.BufferGeometry;
@@ -202,13 +186,28 @@ function Extras({ spec, id, paint, mud }: { spec: RvExtrasSpec; id?: string; pai
   const parts = useMemo(() => partsFor(spec), [spec]);
   const fabric = fabricMaterial(spec.fabric);
   const root = useRef<THREE.Group>(null);
-  const slides = useRef<(THREE.Group | null)[]>([]);
-  const awnings = useRef<{ pivot: THREE.Group | null; cloth: THREE.Group | null; rail: THREE.Group | null; arms: (THREE.Mesh | null)[]; led: THREE.Mesh | null }[]>(
-    spec.awnings.map(() => ({ pivot: null, cloth: null, rail: null, arms: [null, null, null, null], led: null })),
-  );
-  const last = useRef({ slides: -1, awnings: -1, night: false, rig: null as unknown });
+  // The moving pieces (filled in by their refs) and what poses them each frame.
+  const targets = useMemo(() => emptyTargets(spec), [spec]);
+  const poseNow = useMemo(() => framePoser(spec, targets), [spec, targets]);
   const lod = useRef({ wait: 0, far: false });
   const at = useMemo(() => new THREE.Vector3(), []);
+  // Posed before the first paint, so a camper you walk out to is already open.
+  useLayoutEffect(() => poseNow(rigOf(id), nowSeconds(), false), [poseNow, id]);
+  // Dev only: the browser checks ask every drawn camper what it shows.
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" || typeof window === "undefined") return;
+    const live = ((window as unknown as { __fw3dRvDraw?: Set<() => unknown> }).__fw3dRvDraw ??= new Set());
+    const report = () => ({
+      id: id ?? null,
+      type: spec.type,
+      visible: root.current?.visible,
+      far: lod.current.far,
+      slides: targets.slides.map((g) => (g ? +g.position.x.toFixed(2) : null)),
+      cloth: targets.awnings.map((r) => (r.cloth ? (r.cloth.visible ? +r.cloth.scale.x.toFixed(2) : 0) : null)),
+    });
+    live.add(report);
+    return () => void live.delete(report);
+  }, [id, spec, targets]);
 
   useFrame(({ camera }, dt) => {
     const g = root.current;
@@ -216,135 +215,76 @@ function Extras({ spec, id, paint, mud }: { spec: RvExtrasSpec; id?: string; pai
     lod.current.wait -= dt;
     if (lod.current.wait <= 0) {
       lod.current.wait = 0.5;
+      g.updateWorldMatrix(true, false);
       lod.current.far = g.getWorldPosition(at).distanceTo(camera.position) > FAR_METERS;
       g.visible = !lod.current.far;
     }
     if (lod.current.far) return;
     const rig = rigOf(id);
-    const p = rigProgress(rig);
-    const night = p.awnings > 0.5 && nightTime();
-    const l = last.current;
-    if (p.slides === l.slides && p.awnings === l.awnings && night === l.night && rig === l.rig) return;
-    l.slides = p.slides;
-    l.awnings = p.awnings;
-    l.night = night;
-    l.rig = rig;
-    const slideAmount = ease(p.slides),
-      awningAmount = ease(p.awnings);
-    spec.slides.forEach((s, i) => {
-      const group = slides.current[i];
-      if (!group) return;
-      const depth = rig?.depth[s.id] ?? s.depth;
-      group.position.x = s.side * (spec.hw + CLOSED_PROUD + depth * slideAmount);
-    });
-    spec.awnings.forEach((a, i) => {
-      const r = awnings.current[i];
-      const full = rig?.reach[a.id] ?? a.reach;
-      const amount = a.slide ? slideAmount : awningAmount;
-      const reach = full * amount;
-      const shown = reach > 0.03;
-      if (r.cloth) {
-        r.cloth.visible = shown;
-        r.cloth.scale.x = Math.max(0.001, reach);
-      }
-      const rx = ROLLER_OUT + reach * Math.cos(AWNING_PITCH),
-        ry = -reach * Math.sin(AWNING_PITCH);
-      if (r.rail) {
-        r.rail.visible = shown;
-        r.rail.position.set(rx, ry, 0);
-      }
-      if (r.led) r.led.visible = night && !a.slide && shown;
-      if (a.slide) return;
-      const half = a.length / 2;
-      for (const [k, e] of [
-        [0, -1],
-        [1, 1],
-      ] as const) {
-        const z = e * (half - 0.12);
-        if (a.arms === "angled") {
-          // From the low wall bracket up to the lead rail (stowed upright against the wall).
-          strut(r.arms[k * 2], [0.03, -a.armDrop, z], [Math.max(0.05, rx), ry - 0.02, z]);
-          if (r.arms[k * 2 + 1]) r.arms[k * 2 + 1]!.visible = false;
-        } else {
-          // Two links with an elbow, folded flat along the wall when it's in.
-          const link = Math.max(0.3, full * 0.55);
-          const start: Point = [0.04, -0.12, z],
-            end: Point = [Math.max(0.06, rx), ry - 0.03, z];
-          const d = Math.hypot(end[0] - start[0], end[1] - start[1]);
-          const fold = Math.sqrt(Math.max(0, link * link - (d / 2) * (d / 2)));
-          const elbow: Point = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2, z - e * fold];
-          strut(r.arms[k * 2], start, elbow);
-          strut(r.arms[k * 2 + 1], elbow, end);
-        }
-      }
-    });
+    const now = nowSeconds();
+    // Every frame, never only on a change (see rvExtrasPose.ts framePoser).
+    poseNow(rig, now, rigProgress(rig, now).awnings > 0.5 && nightTime());
   });
 
+  // Nothing that moves gets a position or visibility in its element: React
+  // puts element props back on a re-commit, which would snap things shut.
   return (
     <group ref={root} name="rv-extras">
       <PartMeshes parts={parts.hardware} paint={paint} mud={mud} shadows="body" />
       {spec.slides.map((s, i) => (
-        <group
-          key={s.id}
-          ref={(g) => {
-            slides.current[i] = g;
-          }}
-          position={[s.side * (spec.hw + CLOSED_PROUD), 0, s.z]}
-        >
-          <PartMeshes parts={parts.slides[i]} paint={paint} mud={mud} shadows="body" />
+        <group key={s.id} position={[0, 0, s.z]}>
+          <group
+            ref={(g) => {
+              targets.slides[i] = g;
+            }}
+          >
+            <PartMeshes parts={parts.slides[i]} paint={paint} mud={mud} shadows="body" />
+          </group>
         </group>
       ))}
       {spec.awnings.map((a, i) => (
         <group key={a.id} position={[a.x, a.y, a.z]} rotation={[0, a.yaw, 0]}>
-          <group
-            ref={(g) => {
-              awnings.current[i].pivot = g;
-            }}
-          >
-            {/* The canvas, sloping down a little so the rain runs off. */}
-            <group position={[ROLLER_OUT, -0.01, 0]} rotation={[0, 0, -AWNING_PITCH]}>
-              <group
-                ref={(g) => {
-                  awnings.current[i].cloth = g;
-                }}
-                visible={false}
-              >
-                <mesh geometry={parts.awnings[i].fabric} material={fabric} castShadow receiveShadow />
-              </group>
-            </group>
+          {/* The canvas, sloping down a little so the rain runs off. */}
+          <group position={[ROLLER_OUT, -0.01, 0]} rotation={[0, 0, -AWNING_PITCH]}>
             <group
               ref={(g) => {
-                awnings.current[i].rail = g;
+                targets.awnings[i].cloth = g;
               }}
-              visible={false}
             >
-              <mesh geometry={parts.awnings[i].rail} material={RAIL} />
-              {!a.slide && <mesh geometry={parts.awnings[i].valance} material={fabric} />}
+              <mesh geometry={parts.awnings[i].fabric} material={fabric} castShadow receiveShadow />
             </group>
-            {!a.slide && (
+          </group>
+          <group
+            ref={(g) => {
+              targets.awnings[i].rail = g;
+            }}
+          >
+            <mesh geometry={parts.awnings[i].rail} material={RAIL} />
+            {!a.slide && <mesh geometry={parts.awnings[i].valance} material={fabric} />}
+          </group>
+          {!a.slide && (
+            <group position={[ROLLER_OUT + 0.02, -ROLLER_R - 0.012, 0]}>
               <mesh
                 ref={(m) => {
-                  awnings.current[i].led = m;
+                  targets.awnings[i].led = m;
                 }}
                 geometry={parts.awnings[i].led}
                 material={LED}
-                position={[ROLLER_OUT + 0.02, -ROLLER_R - 0.012, 0]}
-                visible={false}
               />
-            )}
-            {!a.slide &&
-              [0, 1, 2, 3].map((k) => (
-                <mesh
-                  key={k}
-                  ref={(m) => {
-                    awnings.current[i].arms[k] = m;
-                  }}
-                  geometry={STRUT}
-                  material={ARM}
-                  castShadow
-                />
-              ))}
-          </group>
+            </group>
+          )}
+          {!a.slide &&
+            [0, 1, 2, 3].map((k) => (
+              <mesh
+                key={k}
+                ref={(m) => {
+                  targets.awnings[i].arms[k] = m;
+                }}
+                geometry={STRUT}
+                material={ARM}
+                castShadow
+              />
+            ))}
         </group>
       ))}
     </group>
