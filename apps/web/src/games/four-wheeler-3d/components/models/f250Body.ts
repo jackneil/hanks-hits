@@ -220,8 +220,8 @@ export function buildF250Body(k: MeterKit, w: Wheels, trim: F250Trim = "xlt") {
   k.box("gap", [1.9, up(1.46) - up(0.6), 0.03], [0, (up(1.46) + up(0.6)) / 2, zCab - 0.015], 0.005);
   k.add("paint", ...archLip(bed, rearArch, up(0.62), 0.014));
   if (detailLevel() === 0) {
-    // Far away: the skins, then the face, lamps, bumpers and tailgate as
-    // flat plates (a few thousand triangles, the same few draw calls).
+    // Far away: the skins, then the face, lamps and bumpers as flat plates
+    // (the tailgate is its own part at every distance) (a few thousand triangles, the same few draw calls).
     k.add("chrome", place(plate(1.2, 0.6, 0.05, 0), [0, up(1.08), zFace + 0.02]));
     k.sides((s) => {
       k.add("lamp", place(plate(0.38, 0.4, 0.05, 0), [s * 0.79, up(1.17), zFace + 0.02]));
@@ -231,7 +231,6 @@ export function buildF250Body(k: MeterKit, w: Wheels, trim: F250Trim = "xlt") {
     });
     k.box("chrome", [1.96, 0.14, 0.16], [0, up(0.695), zBumper - 0.06], 0);
     k.box("dark", [1.9, 0.2, 0.2], [0, up(0.52), zBumper - 0.08], 0);
-    k.box("paint", [1.9, up(1.475) - up(0.79), 0.07], [0, (up(1.475) + up(0.79)) / 2, zGate - 0.02], 0);
     k.box("chrome", [1.96, 0.22, 0.2], [0, up(0.67), zGate - 0.12], 0);
     k.box("cabin", [1.8, 0.04, 2.0], [0, up(0.93), (zBedF + zGate) / 2], 0);
     return;
@@ -251,17 +250,8 @@ export function buildF250Body(k: MeterKit, w: Wheels, trim: F250Trim = "xlt") {
   });
   // Fuel door on the driver side, behind the rear wheel.
   k.add("gap", squareGap(bed, R - 0.82, up(1.13), 0.19, 0.19, 1));
-  // Tailgate: a stamped panel with SUPER DUTY pressed across it.
-  const gateTop = up(1.475),
-    gateBottom = up(0.79);
-  const gateH = gateTop - gateBottom;
-  k.add("paint", place(plate(1.9, gateH, 0.07, 0.03, 0.012), [0, (gateTop + gateBottom) / 2, zGate - 0.02]));
-  k.add("gap", place(plate(1.91, gateH + 0.01, 0.06, 0.03, 0.002), [0, (gateTop + gateBottom) / 2, zGate - 0.012]));
-  // The stamped name: a raised band with the letters pressed in it.
-  if (fineDetail()) stampedLetters(k, "SUPER DUTY", 1.46, 0.14, [0, up(1.08), zGate - 0.064], "paint");
-  // Tailgate handle with the backup camera above it.
-  k.add("gloss", place(plate(0.3, 0.07, 0.03, 0.02), [0, up(1.39), zGate - 0.057]));
-  k.add("glass", place(plate(0.035, 0.03, 0.02, 0.01), [0, up(1.44), zGate - 0.06]));
+  // The tailgate swings down on its own hinge (f250Tailgate below, drawn by
+  // BackDoorModel.tsx, lib/backDoors.ts), so the body leaves it out.
 
   // -------------------------------------------------------------- front --
   frontEnd(k, up, zFace, zBumper, trim === "xlt" ? "chrome" : "paint");
@@ -355,6 +345,35 @@ export function buildF250Body(k: MeterKit, w: Wheels, trim: F250Trim = "xlt") {
 }
 
 /** A square panel gap (fuel door) on one flank of a surface. */
+/**
+ * Where the tailgate hinges: its bottom edge, in the middle of the plate.
+ * zGate is the back of the bed.
+ */
+export function f250GateHinge(w: Wheels) {
+  const zGate = w.rz - 1.27;
+  return { y: w.ground + 0.79, z: zGate - 0.02, top: w.ground + 1.475, zGate };
+}
+
+/**
+ * The tailgate: a stamped panel with SUPER DUTY pressed across it, the
+ * handle and the backup camera. Drawn where it sits closed; the hinge is
+ * f250GateHinge.
+ */
+export function f250Tailgate(k: MeterKit, w: Wheels) {
+  const up = (h: number) => w.ground + h;
+  const { zGate } = f250GateHinge(w);
+  const gateTop = up(1.475),
+    gateBottom = up(0.79);
+  const gateH = gateTop - gateBottom;
+  k.add("paint", place(plate(1.9, gateH, 0.07, 0.03, 0.012), [0, (gateTop + gateBottom) / 2, zGate - 0.02]));
+  k.add("gap", place(plate(1.91, gateH + 0.01, 0.06, 0.03, 0.002), [0, (gateTop + gateBottom) / 2, zGate - 0.012]));
+  // The stamped name: a raised band with the letters pressed in it.
+  if (fineDetail()) stampedLetters(k, "SUPER DUTY", 1.46, 0.14, [0, up(1.08), zGate - 0.064], "paint");
+  // Tailgate handle with the backup camera above it.
+  k.add("gloss", place(plate(0.3, 0.07, 0.03, 0.02), [0, up(1.39), zGate - 0.057]));
+  k.add("glass", place(plate(0.035, 0.03, 0.02, 0.01), [0, up(1.44), zGate - 0.06]));
+}
+
 function squareGap(s: BodySurface, z: number, y: number, wz: number, hy: number, side: number) {
   const pts: [number, number][] = [];
   const corners: [number, number][] = [

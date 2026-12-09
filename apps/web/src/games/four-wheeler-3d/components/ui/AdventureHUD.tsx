@@ -5,6 +5,7 @@ import { TramHud } from "./TramHud";
 import { YachtBar } from "./YachtBar";
 import { SnackBag, SnackBagTool } from "./SnackBag";
 import { ToyHaulerBar } from "./ToyHaulerBar";
+import { BackDoorButtons } from "./BackDoorButtons";
 import { MowerButton } from "./MowerButton";
 import { HarvestBar } from "./HarvestBar";
 import { RvSwitchButtons } from "./RvSwitchButtons";
@@ -88,7 +89,9 @@ import { openHelp, useHelpState } from "../../lib/helpState";
 import { keyBelongsToTarget } from "@/shared/lib/keyboardTarget";
 import { ActivitiesControls } from "./ActivitiesPanel";
 import { ActionButton, HudButton } from "./HudButton";
+import { DepotFuelButton } from "../hud/DepotFuelButton";
 import { contextSlotVars } from "../../lib/hudLayout";
+import { militarySpec } from "../../lib/armyCatalog";
 import "./adventure.css";
 import { ReadAloudButton } from "@/shared/components/ReadAloudButton";
 
@@ -276,6 +279,8 @@ export function AdventureHUD({
   const p = useFourWheeler3dStore((s) => s.progress),
     clock = useFourWheeler3dStore((s) => s.clock),
     mode = useFourWheeler3dStore((s) => s.mode);
+  const armyCls = militarySpec(p.adventure.fleet[p.adventure.activeVehicleId ?? ""]?.type ?? "")?.cls;
+  const armyAircraft = armyCls === "heli" || armyCls === "jet";
   // The money-code party overlay (confetti, disco ball, dancers, announcer).
   const [party, setParty] = useState(false);
   // Any window or card the kid opens ends the party, so it never covers them.
@@ -591,7 +596,9 @@ export function AdventureHUD({
           )}
         </div>
       </div>
-      {mode === "vehicle" && <BrakeButton mobile={mobile} />}
+      {/* An army aircraft on a phone has no hand brake: its Climb / Level /
+          Descend column stands there (lib/hudLayout.ts ARMY_LAYOUT). */}
+      {mode === "vehicle" && !(mobile && armyAircraft) && <BrakeButton mobile={mobile} />}
       {mode === "vehicle" && <ConditionChip mobile={mobile} />}
       {/* An electric ride at the gas pumps: point it to the chargers. */}
       <ChargerPointer />
@@ -624,13 +631,19 @@ export function AdventureHUD({
             {useLabel}
           </HudButton>
         )}
-        {["vehicle", "boat"].includes(mode) && !diving && (
+        {/* Fuel an aircraft or army ride at the airport, army base or Marina. */}
+        <DepotFuelButton />
+        {/* Every ride, planes, jets and helicopters too (lib/hopOff.ts):
+            up high it opens the parachute, on the ground you climb out. */}
+        {["vehicle", "boat", "aircraft"].includes(mode) && !diving && (
           <HudButton onPress={() => action("world:exit")}>Hop off</HudButton>
         )}
         {mobile && interiorButtons}
         {/* Inside an RV or camper: Open Slides and Open Awning (lib/rvExtras.ts),
             right beside Go outside. */}
         <RvSwitchButtons />
+        {/* Open the back of a truck or trailer (lib/backDoors.ts). */}
+        <BackDoorButtons />
         {/* On a phone NOS sits with the pedals (MobileControls). */}
         {!mobile && ["vehicle", "boat", "aircraft"].includes(mode) && (
           <ActionButton onPress={() => useFourWheeler3dStore.getState().startNos()}>

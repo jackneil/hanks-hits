@@ -4,7 +4,10 @@
   --fw-gold: #eac681;
   --fw-dark: #17201df2;
   position: fixed;
-  inset: 0;
+  /* Below the site's Share gameplay / Leaderboard bar, which GameShell
+     keeps over the top of the screen (--shell-bar-h). Every top offset
+     below counts from here; the bottom stays the bottom of the screen. */
+  inset: var(--shell-bar-h, 0px) 0 0;
   z-index: 45;
   pointer-events: none;
   color: var(--fw-ink);
@@ -928,7 +931,7 @@
   position: fixed;
   /* Under the site header, whatever its height; it scrolls as a last
      resort (Start your adventure was cut off at 667x311). */
-  inset: var(--shell-header-h, 48px) 0 0;
+  inset: calc(var(--shell-header-h, 48px) + var(--shell-bar-h, 0px)) 0 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   z-index: 90;

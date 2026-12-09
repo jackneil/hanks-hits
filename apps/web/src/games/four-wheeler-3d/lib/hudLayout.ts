@@ -123,10 +123,44 @@ export const CONTEXT_SLOT = {
 /** One row of context buttons: a thumb-sized height and the gap between rows. */
 export const CONTEXT_ROW = { height: 44, gap: 6 } as const;
 
-/** The CSS variables that hand CONTEXT_SLOT to adventure.css. */
+/** The most context rows a phone shows at once (the slot's own test). */
+export const CONTEXT_MAX_ROWS = 3;
+
+/** The hand brake lever on an upright phone (adventure.css .fw-brake-lever). */
+export const HAND_BRAKE = { side: "right", offset: EDGE, bottom: 288, width: 66, height: 108 } as const satisfies ControlBox;
+
+/**
+ * An army ride's buttons on an upright phone, all above the tallest stack
+ * of context buttons so none covers BRAKE, Hop off or another touch control
+ * (army.css reads these). FIRE and Aim stand left of the hand brake lever.
+ * An army aircraft has no hand brake: its Climb / Level / Descend column
+ * takes the lever's place at the right edge.
+ */
+const FLY_BUTTON = { width: 88, height: 44, gap: 6 };
+const ARMY_SIDE = EDGE + Math.max(HAND_BRAKE.width, FLY_BUTTON.width) + GAP;
+const ARMY_BOTTOM =
+  CONTEXT_SLOT.upright.bottom + CONTEXT_MAX_ROWS * CONTEXT_ROW.height + (CONTEXT_MAX_ROWS - 1) * CONTEXT_ROW.gap + GAP;
+export const ARMY_LAYOUT = {
+  fire: { side: "right", offset: ARMY_SIDE, bottom: ARMY_BOTTOM, width: 84, height: 84 },
+  aim: { side: "right", offset: ARMY_SIDE, bottom: ARMY_BOTTOM + 84 + GAP, width: 84, height: 48 },
+  fly: { side: "right", offset: EDGE, bottom: ARMY_BOTTOM, width: FLY_BUTTON.width, height: 3 * FLY_BUTTON.height + 2 * FLY_BUTTON.gap },
+} as const satisfies Record<string, ControlBox>;
+
+/** The CSS variables that hand CONTEXT_SLOT (and the army buttons) to the stylesheets. */
 export function contextSlotVars(): Record<string, string> {
   const { upright, sideways } = CONTEXT_SLOT;
+  const { fire, aim, fly } = ARMY_LAYOUT;
   return {
+    "--fw-army-fire-right": `${fire.offset}px`,
+    "--fw-army-fire-bottom": `${fire.bottom}px`,
+    "--fw-army-fire-size": `${fire.width}px`,
+    "--fw-army-aim-right": `${aim.offset}px`,
+    "--fw-army-aim-bottom": `${aim.bottom}px`,
+    "--fw-army-aim-width": `${aim.width}px`,
+    "--fw-army-aim-height": `${aim.height}px`,
+    "--fw-army-fly-right": `${fly.offset}px`,
+    "--fw-army-fly-bottom": `${fly.bottom}px`,
+    "--fw-army-fly-width": `${fly.width}px`,
     "--fw-ctx-up-right": `${upright.right}px`,
     "--fw-ctx-up-bottom": `${upright.bottom}px`,
     "--fw-ctx-up-width": `${upright.width}px`,

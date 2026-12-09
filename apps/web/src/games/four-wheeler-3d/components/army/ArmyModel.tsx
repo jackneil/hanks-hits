@@ -14,6 +14,7 @@ import { bucketMaterial } from "../models/vehicleParts";
 import { armyModelParts } from "./armyGeometry";
 import { CAMO_PAINT } from "../../lib/armyCamo";
 import { isArmyGround, militarySpec } from "../../lib/armyCatalog";
+import { BackDoorModel } from "../models/BackDoorModel";
 
 export type ArmyRig = {
   turret: THREE.Group | null;
@@ -65,8 +66,11 @@ export function ArmyModel({
   onRig,
   shadows = true,
   rotorBlur = false,
+  id,
 }: {
   type: string;
+  /** The fleet id, so its back (a tailgate, rear door or ramp) shows open or shut (lib/backDoors.ts). */
+  id?: string;
   paint?: string;
   mud?: number;
   lights?: boolean;
@@ -95,6 +99,7 @@ export function ArmyModel({
   return (
     <group>
       <Meshes parts={m.body} paint={paint} mud={mud} lights={lights} shadows={shadows} />
+      <BackDoorModel type={type} id={id} paint={paint} mud={mud} />
       {/* The bumper hitch every army ground ride has (lib/gooseneck.ts isTowRide). */}
       {hitchAt !== null && (
         <group position={[0, 0.55, hitchAt]} name="army-hitch">

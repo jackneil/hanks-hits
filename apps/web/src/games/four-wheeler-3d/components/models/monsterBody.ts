@@ -22,6 +22,18 @@ import { band, BodySurface, detailLevel, endCap, outlinePlate, place, plate, sid
 /** Where bolt-ons sit on the monster body (chassis meters). */
 export const MONSTER_ANCHORS = { roof: 0.99, flank: -0.05, flankX: 1.0, floor: -0.6, deck: 0.33, nose: 2.5, grille: 0.0, bumper: -0.38 };
 
+/** The monster's tailgate: where it hinges (its bottom edge) and how tall it is. */
+export const RAM_GATE = { y: -0.38, z: -1.77, height: 0.68, width: 1.9, zGate: -1.75 } as const;
+
+/** The tailgate plate, drawn where it sits closed. */
+export function ramTailgate(k: MeterKit) {
+  const g = RAM_GATE;
+  k.add("paint", place(plate(g.width, g.height, 0.07, 0.03, 0.012), [0, g.y + g.height / 2, g.z]));
+  k.box("gloss", [0.3, 0.06, 0.03], [0, g.y + g.height - 0.1, g.z - 0.045], 0.01);
+  // RAM pressed into it.
+  if (detailLevel() >= 2) stampedLetters(k, "RAM", 0.7, 0.16, [0, g.y + g.height / 2 + 0.04, g.zGate - 0.064], "paint");
+}
+
 export function buildRamMonsterBody(k: MeterKit, w: Wheels) {
   const lod = detailLevel();
   // Short and cab-forward, like a fiberglass Monster Jam body.
@@ -103,9 +115,8 @@ export function buildRamMonsterBody(k: MeterKit, w: Wheels) {
   k.box("cabin", [1.76, 0.03, bedLen - 0.06], [0, bedFloor, bedMid], 0.008);
   k.box("paint", [1.98, belt - bottom, 0.03], [0, (belt + bottom) / 2, zBedF - 0.01], 0.01);
   k.box("gap", [1.9, belt - bottom - 0.04, 0.03], [0, (belt + bottom) / 2, zCab - 0.015], 0.005);
-  // Tailgate with RAM pressed into it, and the taillamps.
-  const gateMid = (belt + bottom + 0.08) / 2;
-  k.add("paint", place(plate(1.9, belt - bottom - 0.08, 0.07, 0.03, 0.012), [0, gateMid, zGate - 0.02]));
+  // The tailgate swings down on its own hinge (ramTailgate below, drawn by
+  // BackDoorModel.tsx, lib/backDoors.ts). The taillamps stay on the bed.
   k.sides((s) => {
     k.add("red", place(plate(0.12, 0.42, 0.05, 0.03), [s * 0.94, 0.05, zGate - 0.02]));
     if (lod >= 1) k.add("lamp", place(plate(0.06, 0.08, 0.02, 0.01, 0), [s * 0.94, -0.06, zGate - 0.05]));
@@ -283,5 +294,4 @@ export function buildRamMonsterBody(k: MeterKit, w: Wheels) {
           if (lod >= 2) k.add("spring", ...coilRings(top, [bot[0], (top[1] + bot[1]) / 2, bot[2]], 0.07, 4));
         }
       });
-  if (lod >= 2) stampedLetters(k, "RAM", 0.7, 0.16, [0, gateMid + 0.04, zGate - 0.064], "paint");
 }

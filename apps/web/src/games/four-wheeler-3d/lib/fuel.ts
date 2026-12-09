@@ -19,14 +19,30 @@
  */
 
 import { isElectric, isPedal } from "./brands";
-import { isLandVehicle } from "./catalog";
+import { isAirVehicle, isLandVehicle } from "./catalog";
+import { militarySpec } from "./armyCatalog";
 
 export type FuelKind = "gas" | "electric" | "none";
 
-/** What a ride runs on. Boats and aircraft are not counted (land rides only). */
+/**
+ * What a ride runs on. Land rides with a motor, every aircraft, and every
+ * army ride that moves (tanks, trucks, army jets and helicopters, the patrol
+ * boat) run on gas. Hank: "Make them have the gas thing. Make it work like
+ * all of the others." Turrets never move, pedal bikes use muscle, and the
+ * everyday boats are not counted.
+ */
 export function fuelKindFor(type: string): FuelKind {
+  if (isAirVehicle(type)) return "gas";
+  const army = militarySpec(type);
+  if (army) return army.cls === "turret" ? "none" : "gas";
   if (!isLandVehicle(type) || isPedal(type)) return "none";
   return isElectric(type) ? "electric" : "gas";
+}
+
+/** Planes, jets and helicopters, the army's too (they fly, so they glide when empty). */
+export function fliesType(type: string): boolean {
+  const cls = militarySpec(type)?.cls;
+  return isAirVehicle(type) || cls === "heli" || cls === "jet";
 }
 
 /** Full, in percent. */
@@ -115,6 +131,55 @@ const RANGE_FACTORS: Record<string, number> = {
 };
 
 /**
+ * Extra gas an aircraft burns while it is up in the air, in percent per
+ * second: hovering or flying slow still works the engine as hard as normal
+ * cruising, so a helicopter can't hang in the sky for free. Flying fast
+ * already burns at least that much, so it adds nothing.
+ */
+export function airborneBurn(speed: number, maxSpeed: number): number {
+  return Math.max(0, drainRate(maxSpeed / 2, maxSpeed, "gas") - drainRate(speed, maxSpeed, "gas"));
+}
+
+/**
+ * Out of gas in the air: never a crash. The share of top speed an empty
+ * aircraft glides at; fast enough for a plane's wings to keep holding it up.
+ */
+export const GLIDE_SHARE = 0.35;
+/** Below this height (meters above its landed height) an aircraft counts as down. */
+export const LANDED_HEIGHT = 0.5;
+
+/**
+ * What an empty aircraft does this step: it glides down at a gentle, steady
+ * rate (slower for the last few meters) and lands itself. On the ground it
+ * can only crawl, like an empty car, and can't climb again until it gets gas.
+ */
+export function emptyFlight(
+  above: number,
+  throttle: number,
+  maxSpeed: number,
+): { throttle: number; climb: number } {
+  // Always a gentle sink: a helicopter would otherwise hover just off the pad.
+  const climb = above > 6 ? -0.35 : -0.15;
+  if (above > LANDED_HEIGHT) return { throttle: Math.min(throttle, GLIDE_SHARE), climb };
+  const crawl = maxSpeed > 0 ? Math.min(1, EMPTY_CRAWL_MS / maxSpeed) : 1;
+  return { throttle: Math.min(throttle, crawl), climb };
+}
+
+/** The 10% warning, word for word for a car; aircraft and army rides are told where to go. */
+export function lowFuelHint(type: string): string {
+  if (fliesType(type))
+    return "\u26FD Low on gas! Land at the airport or the army base and tap Fuel. Tap \"Go get gas\" by your gas gauge.";
+  return `\u26FD ${LOW_FUEL_WARNING} Tap "Go to Bucky's" by your gas gauge.`;
+}
+
+/** What to say the moment the tank runs dry. */
+export function emptyFuelHint(type: string): string {
+  if (fliesType(type))
+    return "\u26FD Out of gas! Your ride is gliding down to land by itself. \u{1F6EC} Then get gas at the airport or the army base.";
+  return `${LOW_FUEL_WARNING} Your ${fuelKindFor(type) === "electric" ? "battery" : "tank"} is empty, so you can only go slow.`;
+}
+
+/**
  * The share of its normal top speed a ride may use. Only an empty ride is
  * held back, to the 8 mph crawl, so it can always limp to Bucky's.
  */
@@ -133,8 +198,12 @@ export function fillStep(level: number, dt: number): number {
   return Math.min(FULL, level + (FULL / FILL_SECONDS) * Math.max(0, dt));
 }
 
-/** Where a ride can fill up, and what to tell a kid who is in the wrong spot. */
-export type FuelStop = "pump" | "charger";
+/**
+ * Where a ride can fill up, and what to tell a kid who is in the wrong spot.
+ * A "depot" is the airport, the army base or the Marina, where aircraft and
+ * army rides fill up with gas (lib/fuelStops.ts).
+ */
+export type FuelStop = "pump" | "charger" | "depot";
 export function fuelStopMessage(type: string, stop: FuelStop): string | null {
   const kind = fuelKindFor(type);
   if (kind === "none") return "This ride runs on muscle power. No gas needed!";
@@ -142,6 +211,8 @@ export function fuelStopMessage(type: string, stop: FuelStop): string | null {
     return "This ride is electric! Park it in a green charging spot on the other side of Bucky's.";
   if (kind === "gas" && stop === "charger")
     return "This ride needs gas! Park it at a gas pump on the other side of Bucky's.";
+  if (kind === "electric" && stop === "depot")
+    return "This ride is electric! Charge it at the green spots at Bucky's.";
   return null;
 }
 

@@ -781,6 +781,12 @@ type Filling = {
 
 /** The pump nozzle (or charger plug) nearest a ride, in world meters. */
 function nozzleFor(stop: FuelStop, ride: { x: number; z: number }) {
+  if (stop === "depot") {
+    // The airport, army base and Marina: you hold the fuel hose yourself.
+    const me = useAdventureSession.getState().playerSnapshot;
+    const ground = Math.max(0, heightAt(me.x, me.z));
+    return { x: me.x, z: me.z, y: ground + 1.1, ground };
+  }
   const site = buckysSiteAt(ride.x, ride.z, 4) ?? BUCKYS_SITE;
   const L = site.layout;
   const ground = siteGround(site);
@@ -865,7 +871,10 @@ export function BuckysPumps() {
     }
     // Parked at a pump in a ride: remind the kid how Hank's pumps work.
     const p = s.playerSnapshot;
-    const at = store.mode === "vehicle" ? fuelStopAt(p.x, p.z) : null;
+    // (Only at Bucky's: a whole airport or army base is a depot, and stopping
+    // there is not asking for gas.)
+    const stop = store.mode === "vehicle" ? fuelStopAt(p.x, p.z) : null;
+    const at = stop === "depot" ? null : stop;
     if (at && Math.abs(p.speed) < 1 && !nagged.current) {
       nagged.current = true;
       // Any electric ride (every Tesla) is pointed to the chargers.
@@ -922,7 +931,8 @@ function setRideFuel(rideId: string, level: number) {
   });
 }
 
-function startFill(payload: string): Filling | null {
+/** Start a fill-up from a "buckys:fill" payload ("pump:<id>", "charger:<id>" or "depot:<id>"). */
+export function startFill(payload: string): Filling | null {
   const store = useFourWheeler3dStore.getState();
   const split = payload.indexOf(":");
   const stop = payload.slice(0, split) as FuelStop,
@@ -930,7 +940,7 @@ function startFill(payload: string): Filling | null {
   const ride = Object.hasOwn(store.progress.adventure.fleet, rideId)
     ? store.progress.adventure.fleet[rideId]
     : undefined;
-  if (!ride || (stop !== "pump" && stop !== "charger")) return null;
+  if (!ride || (stop !== "pump" && stop !== "charger" && stop !== "depot")) return null;
   const level = fuelLevel(ride);
   const blocked = fuelBlocker(
     store.mode,

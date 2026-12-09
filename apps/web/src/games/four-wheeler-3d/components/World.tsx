@@ -69,6 +69,7 @@ import { ArmyRide, armyCameraId } from "./army/ArmyRide";
 import { Marina } from "./Marina";
 import { Roadside } from "./Roadside";
 import { ToyHaulerRuntime } from "./ToyHaulerRuntime";
+import { BackDoorRuntime } from "./BackDoorRuntime";
 import { HarvestRuntime } from "./HarvestRuntime";
 import { HarvestFx } from "./HarvestFx";
 import { DockTram } from "./DockTram";
@@ -175,6 +176,8 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
             <Roadside />
             {/* The toy hauler's vault, patio, ramp and garage (lib/toyHauler.ts). */}
             <ToyHaulerRuntime />
+            {/* Tailgates, ramp gates and rear doors that open (lib/backDoors.ts). */}
+            <BackDoorRuntime />
             <HarvestRuntime />
             <HarvestFx />
             <SpeedStrip />

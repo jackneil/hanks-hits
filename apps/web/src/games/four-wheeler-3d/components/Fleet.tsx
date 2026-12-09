@@ -27,6 +27,8 @@ import { VehicleModel } from "./models";
 import { WheelModel, treadFor, rimColorFor } from "./models/WheelModel";
 import type { FleetVehicle } from "../lib/adventureTypes";
 import { TransportModel } from "./models/TransportModel";
+import { DeckTrailerColliders } from "./DeckTrailerColliders";
+import { isDriveOnTrailer } from "../lib/backDoors";
 import { TrailerModel } from "./models/TrailerModel";
 import { RvExtrasModel } from "./models/RvExtrasModel";
 import { ToyHaulerColliders } from "./ToyHaulerModel";
@@ -265,7 +267,7 @@ export function ParkedVehicle({
         rotation={[0, v.heading, 0]}
       >
         <CuboidCollider args={[half[0], half[1], half[2]]} position={[0, half[1], 0]} />
-        {!collisionOnly && <ArmyModel type={v.type} paint={v.paint} mud={v.mud} />}
+        {!collisionOnly && <ArmyModel type={v.type} id={v.id} paint={v.paint} mud={v.mud} />}
       </RigidBody>
     );
   }
@@ -301,6 +303,9 @@ export function ParkedVehicle({
           args={[rvSpec.width / 2, rvSpec.height / 2, rvSpec.length / 2]}
           position={[0, -0.56 + rvSpec.height / 2, 0]}
         />
+      ) : isDriveOnTrailer(v.type) ? (
+        // A deck trailer: drive up its ramp once its vault is open (lib/backDoors.ts).
+        <DeckTrailerColliders vehicle={v} />
       ) : (
         <CuboidCollider
           args={[

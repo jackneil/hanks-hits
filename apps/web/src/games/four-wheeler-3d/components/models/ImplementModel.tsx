@@ -20,6 +20,7 @@ import { bar, combine, rounded, type Point } from "./modelGeometry";
 import { trailerLength } from "../../lib/activities";
 import { implementFamily, implementSpec } from "../../lib/implements";
 import { buildFarmTool, cropTub, tipperTop } from "./farmToolParts";
+import { BackDoorModel } from "./BackDoorModel";
 import type { FleetVehicle } from "../../lib/adventureTypes";
 import { useFourWheeler3dStore } from "../../lib/store";
 import {
@@ -280,7 +281,7 @@ export function implementParts(
     const mid = (front - 0.1 + back) / 2,
       long = front - 0.1 - back;
     box("frame", [0.9, 0.18, long], [0, -0.12, mid], 0.03);
-    // The tub: floor, two sides, front wall and tailgate, with stiffener ribs.
+    // The tub: floor, two sides and the front wall, with stiffener ribs.
     box("paint", [tubW, 0.08, long], [0, floor, mid], 0.02);
     for (const s of [-1, 1]) {
       box(
@@ -310,15 +311,14 @@ export function implementParts(
       [0, (top + floor) / 2, front - 0.1],
       0.02,
     );
-    box("paint", [tubW, top - floor, 0.07], [0, (top + floor) / 2, back], 0.02);
-    // Tailgate hinge and the grain chute in its middle.
+    // The tailgate's hinge. The tailgate itself (with the grain chute in its
+    // middle) swings open on it: BackDoorModel.tsx, lib/backDoors.ts.
     tube(
       "steel",
       [-tubW / 2, top, back - 0.05],
       [tubW / 2, top, back - 0.05],
       0.04,
     );
-    box("frame", [0.4, 0.3, 0.12], [0, 0.35, back - 0.05], 0.02);
     // The tipping ram up front lifts the tub to dump grain out the back.
     tube("steel", [0, -0.1, front - 0.25], [0, 0.9, front - 0.2], 0.08);
     // A ladder so the kid can climb up and peek at the grain.
@@ -577,6 +577,8 @@ export function ImplementModel({ vehicle: v }: { vehicle: FleetVehicle }) {
       {v.type === "spreader" && (
         <SpreaderTop v={v} paint={colors.paint[0]} />
       )}
+      {/* A crop trailer's tailgate or back door swings open (lib/backDoors.ts). */}
+      <BackDoorModel type={v.type} id={v.id} paint={v.paint} mud={v.mud} />
       {cropTrailer && grain > 0 && spec && (
         <GrainHeap fill={grain / capacity} tub={cropTub(family, length, spec)} />
       )}

@@ -305,6 +305,37 @@
   }
 }
 
+/* A phone or tablet held upright: left of the hand brake lever and above
+   the context buttons (lib/hudLayout.ts ARMY_LAYOUT hands the numbers over
+   as CSS variables on .fw-mobile), so FIRE and Aim never cover BRAKE or
+   Hop off. */
+@media (min-height: 521px) {
+  .fw-mobile .fw-army-fire {
+    right: var(--fw-army-fire-right);
+    bottom: var(--fw-army-fire-bottom);
+    width: var(--fw-army-fire-size);
+    height: var(--fw-army-fire-size);
+  }
+  .fw-mobile .fw-army-aim {
+    right: var(--fw-army-aim-right);
+    bottom: var(--fw-army-aim-bottom);
+    width: var(--fw-army-aim-width);
+    min-width: 0;
+    height: var(--fw-army-aim-height);
+    padding: 0 6px;
+  }
+  .fw-mobile .fw-army-fly {
+    right: var(--fw-army-fly-right);
+    bottom: var(--fw-army-fly-bottom);
+    width: var(--fw-army-fly-width);
+  }
+  .fw-mobile .fw-army-fly button {
+    min-width: 0;
+    width: 100%;
+    padding: 0 6px;
+  }
+}
+
 /* Phones (short screens): the toolbar sits higher, and the bar drops its
    words so it fits between the map and the FIRE button. */
 @media (max-height: 520px) {
