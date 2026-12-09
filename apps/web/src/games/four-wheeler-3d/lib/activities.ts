@@ -6,18 +6,19 @@ import type {
   AdventurePosition,
   FleetVehicle,
 } from "./adventureTypes";
-import { isLandVehicle, isWaterVehicle, isTrailer } from "./catalog";
+import { isWaterVehicle, isTrailer } from "./catalog";
 import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 import { LANDMARKS, WONDERLAND } from "./landmarks";
 import { mudSpeedFactor } from "./parts";
 import { mudRating, mudSpeedKept } from "./mudRig";
 import { inSwamp, swampSpeed } from "./swamp";
-import { tuningFor } from "./vehicles";
 import {
   clampGooseneckSwing,
   couplerAhead,
   gooseneckPoint,
   hasGooseneck,
+  isTowRide,
+  rideLength,
   HEAVY_TOW_HINT,
   NEEDS_PICKUP_HINT,
   isGooseneckTrailer,
@@ -123,7 +124,8 @@ export function trailerLength(t: FleetVehicle) {
               : 2.45;
 }
 export function hitchPosition(v: FleetVehicle) {
-  const l = tuningFor(v.type).chassis.length / 2 + 0.45;
+  // Army rides use their real length (they have no driving tuning).
+  const l = rideLength(v.type) / 2 + 0.45;
   return {
     x: v.position.x - Math.sin(v.heading) * l,
     z: v.position.z - Math.cos(v.heading) * l,
@@ -245,7 +247,7 @@ export function toggleHitch(
   activeId: string | null,
 ): ActivityResult {
   const car = activeId ? a.fleet[activeId] : null;
-  if (!car || !isLandVehicle(car.type))
+  if (!car || !isTowRide(car.type))
     return {
       adventure: a,
       message: "Enter a land vehicle to hitch equipment.",
@@ -291,6 +293,11 @@ export function toggleHitch(
         : "Trailer hitched. Press T to detach.",
   };
 }
+/** May this ride go on this vehicle-carrying trailer? */
+export function canCarry(trailerType: string, rideType: string): boolean {
+  if (isWaterVehicle(rideType)) return trailerType === "boattrailer";
+  return isTowRide(rideType);
+}
 export function loadOrUnload(
   a: AdventureProgress,
   position: AdventurePosition,
@@ -298,18 +305,18 @@ export function loadOrUnload(
 ): ActivityResult {
   const car = activeId ? a.fleet[activeId] : null;
   const trailers = Object.values(a.fleet)
-    .filter((v) => v.capacity > 0 && trailerReach(v, position) < 9)
+    .filter((v) => v.capacity > 0 && v.id !== activeId && trailerReach(v, position) < 9)
     .sort((l, r) => trailerReach(l, position) - trailerReach(r, position));
   if (car) {
-    const trailer = trailers.find((t) =>
-      isWaterVehicle(car.type)
-        ? t.type === "boattrailer"
-        : isLandVehicle(car.type) && t.type !== "boattrailer",
-    );
+    // Hank: "every single car can get on any of the trailers". Boats ride
+    // the boat trailer; every land ride (army ones too) rides any of them.
+    const trailer = trailers.find((t) => canCarry(t.type, car.type));
     if (!trailer)
       return {
         adventure: a,
-        message: "Bring the vehicle beside a compatible trailer.",
+        message: isTowRide(car.type) || isWaterVehicle(car.type)
+          ? "Park right beside a trailer to load up. \u{1F69A}"
+          : "Only cars, trucks and boats ride on trailers.",
       };
     if (
       car.hitch ||

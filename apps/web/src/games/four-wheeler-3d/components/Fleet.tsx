@@ -9,10 +9,7 @@ import {
 } from "@react-three/rapier";
 import { useFourWheeler3dStore } from "../lib/store";
 
-/** Rapier groups (members << 16 | filter). A towed trailer is only in group 15
- * and only touches group 15, so ride chassis (groups 0-14, StuntPark.tsx
- * RIDE_BODY_GROUPS) pass through it; default colliders (people) still hit it. */
-const TOWED_TRAILER_GROUPS = ((0x8000 << 16) >>> 0) + 0x8000;
+import { TOWED_TRAILER_GROUPS } from "../lib/gooseneck";
 const ALL_GROUPS = 0xffffffff;
 import { RV_TRAILER_SPECS } from "../lib/rvTownData";
 import { useHillCarry } from "../lib/hillWinch";

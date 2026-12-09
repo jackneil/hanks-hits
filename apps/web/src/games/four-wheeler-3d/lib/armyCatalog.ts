@@ -158,6 +158,11 @@ export const MILITARY_TYPES: readonly string[] = MILITARY.map((x) => x.type);
 export function militarySpec(type: string): MilitarySpec | undefined {
   return MILITARY.find((x) => x.type === type);
 }
+/** Army rides that drive on the ground (tanks, the Humvee, army trucks...). */
+export function isArmyGround(type: string): boolean {
+  const cls = militarySpec(type)?.cls;
+  return cls === "wheeled" || cls === "tracked";
+}
 /** True for every military-only ride (tanks, turrets, army jets...). */
 export function isMilitaryType(type: string): boolean {
   return type.startsWith("army-") && MILITARY_TYPES.includes(type);

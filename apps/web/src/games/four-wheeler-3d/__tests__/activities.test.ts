@@ -78,11 +78,12 @@ describe("equipment preserves ownership and physical trailer constraints", () =>
     expect(next.fleet.car.hitch).toBeNull();
     expect(next.fleet.trailer.cargo).toEqual(["boat"]);
   });
-  it("rejects wrong trailer kinds, full trailers and towing a trailer while loading", () => {
+  it("rejects full trailers and towing a trailer while loading (any car fits any trailer)", () => {
     const a = setup();
     a.fleet.trailer.position.z = -3;
+    // Hank: "every single car can get on any of the trailers", the boat trailer too.
     a.fleet.trailer.type = "boattrailer";
-    expect(loadOrUnload(a, { x: 0, y: 0, z: 0 }, "car").adventure).toBe(a);
+    expect(loadOrUnload(a, { x: 0, y: 0, z: 0 }, "car").adventure.fleet.trailer.cargo).toEqual(["car"]);
     a.fleet.trailer.type = "trailer";
     a.fleet.trailer.capacity = 1;
     a.fleet.trailer.cargo = ["other"];

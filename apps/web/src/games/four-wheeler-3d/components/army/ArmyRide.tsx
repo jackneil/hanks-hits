@@ -38,6 +38,7 @@ import { heightAt } from "../../lib/terrain";
 import { createTransportState, stepTransport, transportTuning } from "../../lib/transport";
 import { sounds } from "../../lib/sounds";
 import { militarySpec } from "../../lib/armyCatalog";
+import { TOWED_TRAILER_GROUPS } from "../../lib/gooseneck";
 import {
   ARMY_TRANSPORT_TUNING,
   PATROL_BOAT_BASE,
@@ -352,7 +353,11 @@ export function ArmyRide({
             { x: dx, y: 0, z: dz },
             rapier.QueryFilterFlags.EXCLUDE_SENSORS,
             undefined,
-            (c) => c.shape.type !== rapier.ShapeType.HeightField && c.parent()?.handle !== chassis.handle,
+            // Never blocked by its own towed trailer (lib/gooseneck.ts).
+            (c) =>
+              c.shape.type !== rapier.ShapeType.HeightField &&
+              c.parent()?.handle !== chassis.handle &&
+              c.collisionGroups() !== TOWED_TRAILER_GROUPS,
           );
           const m = controller.computedMovement();
           mx = m.x;

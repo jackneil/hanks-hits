@@ -14,7 +14,6 @@ import { useFrame } from "@react-three/fiber";
 import { useAdventureSession } from "../lib/adventureSession";
 import { useFourWheeler3dStore } from "../lib/store";
 import { heightAt } from "../lib/terrain";
-import { tuningFor } from "../lib/vehicles";
 import type { AdventureProgress, FleetVehicle } from "../lib/adventureTypes";
 import {
   byTheVault,
@@ -244,7 +243,8 @@ export function ToyHaulerRuntime() {
         }
         continue;
       }
-      if (!parkedInside(at, tuningFor(ride.type).chassis.length / 2, me.speed)) continue;
+      // rideSize: army rides (the Humvee) have their own size, no driving tuning.
+      if (!parkedInside(at, rideSize(ride.type).length / 2, me.speed)) continue;
       const r = loadToyHauler(a, id, ride.id);
       store.setHint(r.message);
       if (!r.ok) continue;

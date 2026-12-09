@@ -12,6 +12,8 @@
  * Pure helpers only: the model is components/models/GooseneckHitch.tsx.
  */
 import { RV_TRAILER_SPECS } from "./rvTownData";
+import { isLandVehicle } from "./catalog";
+import { isArmyGround, militarySpec } from "./armyCatalog";
 import { parkedPose, tuningFor, type VehicleTuning } from "./vehicles";
 
 type Placed = { type: string; position: { x: number; z: number }; heading: number };
@@ -93,3 +95,25 @@ export function isHeavyTow(rideType: string, trailerType: string | undefined): b
 }
 
 export const HEAVY_TOW_HINT = "That's a heavy load! Take it slow \u{1F422}";
+
+/**
+ * Every ride that drives on land has a bumper hitch and may ride a trailer:
+ * the game's land rides and every army ground ride (Hank: "the army Humvee
+ * and all of the army cars should have trailer hitches").
+ */
+export function isTowRide(type: string): boolean {
+  return isLandVehicle(type) || isArmyGround(type);
+}
+
+/** Bumper to bumper (m): an army ride's real size, else its chassis. */
+export function rideLength(type: string): number {
+  return militarySpec(type)?.length ?? tuningFor(type).chassis.length;
+}
+
+/**
+ * Rapier groups (members << 16 | filter) for a trailer on the hitch. It is
+ * only in group 15 and only touches group 15, so ride chassis (groups 0-14,
+ * StuntPark.tsx RIDE_BODY_GROUPS) pass through it; default colliders (people)
+ * still hit it. Army rides skip it in their own movement checks.
+ */
+export const TOWED_TRAILER_GROUPS = ((0x8000 << 16) >>> 0) + 0x8000;
