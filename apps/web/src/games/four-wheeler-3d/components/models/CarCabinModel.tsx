@@ -232,36 +232,42 @@ const gaugePanel = () =>
 let red: THREE.Material | null = null;
 let bezel: THREE.Material | null = null;
 const bezelMaterial = () => (bezel ??= new THREE.MeshStandardMaterial({ color: "#0a0b0d", roughness: 0.35, metalness: 0.4 }));
+let dark: THREE.Material | null = null;
+/** A screen with the car off: black glass with a little shine. */
+const darkMaterial = () => (dark ??= new THREE.MeshStandardMaterial({ color: "#050608", roughness: 0.12, metalness: 0.2 }));
 const redMaterial = () => (red ??= new THREE.MeshStandardMaterial({ color: "#d01c1c", roughness: 0.3, metalness: 0.2 }));
 
 /** One screen with a thin black bezel, facing the seats (-z), tipped back by `tilt`. */
-function Screen({ f, at, tilt = 0.2, yaw = 0 }: { f: Face; at: Point; tilt?: number; yaw?: number }) {
+function Screen({ f, at, tilt = 0.2, yaw = 0, off = false }: { f: Face; at: Point; tilt?: number; yaw?: number; off?: boolean }) {
   const [w, h] = f.size;
   return (
     <group position={at} rotation={[tilt, Math.PI + yaw, 0]}>
       <mesh material={bezelMaterial()} position={[0, 0, -0.006]}>
         <boxGeometry args={[w + 0.016, h + 0.016, 0.01]} />
       </mesh>
-      <mesh material={f.material}>
+      <mesh material={off ? darkMaterial() : f.material}>
         <planeGeometry args={[w, h]} />
       </mesh>
     </group>
   );
 }
 
-/** The screens and gauges of one cabin. */
-export function CabinScreens({ spec }: { spec: CarDoorSpec }) {
+/**
+ * The screens and gauges of one cabin. `off` while the car is off (nobody in
+ * the driver's seat): they show black glass, like a real parked car.
+ */
+export function CabinScreens({ spec, off = false }: { spec: CarDoorSpec; off?: boolean }) {
   const driver = useMemo(() => spec.seats.find((s) => s.driver) ?? spec.seats[0], [spec]);
   const { look, dashZ, dashY } = spec;
   // Behind the wheel: in line with the driver, just over the dash.
   const clusterAt: Point = [driver.x, dashY - 0.075, dashZ - 0.02];
   return (
     <group name="car-cabin-screens">
-      {look.screen === "tesla" && <Screen f={teslaScreen()} at={[0, dashY + 0.13, dashZ - 0.06]} tilt={0.18} />}
-      {look.screen === "portrait" && <Screen f={portraitScreen()} at={[0, dashY - 0.06, dashZ - 0.03]} tilt={0.1} />}
+      {look.screen === "tesla" && <Screen off={off} f={teslaScreen()} at={[0, dashY + 0.13, dashZ - 0.06]} tilt={0.18} />}
+      {look.screen === "portrait" && <Screen off={off} f={portraitScreen()} at={[0, dashY - 0.06, dashZ - 0.03]} tilt={0.1} />}
       {look.screen === "tunnel" && (
         <>
-          <Screen f={tunnelScreen()} at={[0, dashY - 0.3, dashZ - 0.06]} tilt={0.55} />
+          <Screen off={off} f={tunnelScreen()} at={[0, dashY - 0.3, dashZ - 0.06]} tilt={0.55} />
           {look.startCover && (
             // The red flip-up cover over the start button, just behind the screen.
             <mesh material={redMaterial()} position={[0, dashY - 0.4, dashZ - 0.18]} rotation={[0.9, 0, 0]}>
@@ -270,10 +276,10 @@ export function CabinScreens({ spec }: { spec: CarDoorSpec }) {
           )}
         </>
       )}
-      {look.screen === "uconnect" && <Screen f={uconnectScreen()} at={[0, dashY - 0.12, dashZ - 0.03]} tilt={0.15} />}
-      {look.screen === "gauges" && <Screen f={gaugePanel()} at={[0, dashY - 0.08, dashZ - 0.13]} tilt={0.3} />}
+      {look.screen === "uconnect" && <Screen off={off} f={uconnectScreen()} at={[0, dashY - 0.12, dashZ - 0.03]} tilt={0.15} />}
+      {look.screen === "gauges" && <Screen off={off} f={gaugePanel()} at={[0, dashY - 0.08, dashZ - 0.13]} tilt={0.3} />}
       {look.cluster === "digital" && (
-        <Screen f={look.screen === "tunnel" ? lamboCluster() : fordCluster()} at={clusterAt} tilt={0.25} />
+        <Screen off={off} f={look.screen === "tunnel" ? lamboCluster() : fordCluster()} at={clusterAt} tilt={0.25} />
       )}
     </group>
   );
