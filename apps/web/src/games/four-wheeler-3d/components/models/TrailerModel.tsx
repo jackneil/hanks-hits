@@ -10,6 +10,8 @@ import { tuningFor } from "../../lib/vehicles";
 import { isWaterVehicle } from "../../lib/catalog";
 import { VehicleModel } from "./index";
 import { TransportModel } from "./TransportModel";
+import { ArmyModel } from "../army/ArmyModel";
+import { militarySpec } from "../../lib/armyCatalog";
 import type { FleetVehicle } from "../../lib/adventureTypes";
 import { isImplement } from "../../lib/implements";
 import { ImplementModel } from "./ImplementModel";
@@ -219,8 +221,22 @@ function Cargo({
   capacity: number;
   length: number;
 }) {
+  const rows = capacity > 1 ? Math.ceil(capacity / 2) : 1;
+  // An army ride on the deck: its own model, shrunk to fit like any car.
+  const army = militarySpec(v.type);
+  if (army) {
+    const spacing = length / rows,
+      scale = Math.min(1, (spacing * 0.85) / army.length, 1.9 / army.width);
+    return (
+      <group
+        position={[0, 0.1 + Math.floor(index / rows) * 1.5, -length / 2 + spacing * ((index % rows) + 0.5)]}
+        scale={scale}
+      >
+        <ArmyModel type={v.type} paint={v.paint || undefined} mud={v.mud} shadows={false} />
+      </group>
+    );
+  }
   const t = tuningFor(v.type),
-    rows = capacity > 1 ? Math.ceil(capacity / 2) : 1,
     spacing = length / rows,
     scale = Math.min(
       1,

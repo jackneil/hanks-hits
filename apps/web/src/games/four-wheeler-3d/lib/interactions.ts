@@ -23,7 +23,8 @@ import {
 import { displayLabel, vehicleDisplays } from "./storeDisplays";
 import { nearestCow } from "./farmRuntime";
 import { allShelfGoods, type PlacedGood } from "./storeShelves";
-import { isAirVehicle, isLandVehicle, isTrailer } from "./catalog";
+import { isAirVehicle, isTrailer } from "./catalog";
+import { isTowRide } from "./gooseneck";
 import { aircraftUnlocked } from "./economy";
 import { MAX_TARGETS, TARGET_PICKUP_RANGE } from "./hunting";
 import {
@@ -321,7 +322,7 @@ export function trailerInteraction(
 ): Interaction | null {
   if (mode !== "vehicle") return null;
   const car = world.activeVehicleId ? world.fleet[world.activeVehicleId] : null;
-  if (!car || !isLandVehicle(car.type)) return null;
+  if (!car || !isTowRide(car.type)) return null;
   const hitched = car.hitch ? world.fleet[car.hitch] : null;
   if (hitched)
     return {

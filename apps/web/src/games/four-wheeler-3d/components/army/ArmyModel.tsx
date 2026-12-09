@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { bucketMaterial } from "../models/vehicleParts";
 import { armyModelParts } from "./armyGeometry";
 import { CAMO_PAINT } from "../../lib/armyCamo";
+import { isArmyGround, militarySpec } from "../../lib/armyCatalog";
 
 export type ArmyRig = {
   turret: THREE.Group | null;
@@ -50,6 +51,12 @@ function Meshes({
   );
 }
 
+// The bumper hitch: built once, shared by every army ride.
+const HITCH_STEEL = new THREE.MeshStandardMaterial({ color: "#2b2d31", metalness: 0.6, roughness: 0.45 });
+const HITCH_CHROME = new THREE.MeshStandardMaterial({ color: "#d7dadf", metalness: 0.9, roughness: 0.2 });
+const HITCH_BAR = new THREE.BoxGeometry(0.12, 0.1, 0.5);
+const HITCH_BALL = new THREE.SphereGeometry(0.07, 14, 10);
+
 export function ArmyModel({
   type,
   paint = CAMO_PAINT,
@@ -84,9 +91,17 @@ export function ArmyModel({
     });
     return () => onRig(null);
   }, [onRig, type]);
+  const hitchAt = isArmyGround(type) ? -(militarySpec(type)?.length ?? 4) / 2 : null;
   return (
     <group>
       <Meshes parts={m.body} paint={paint} mud={mud} lights={lights} shadows={shadows} />
+      {/* The bumper hitch every army ground ride has (lib/gooseneck.ts isTowRide). */}
+      {hitchAt !== null && (
+        <group position={[0, 0.55, hitchAt]} name="army-hitch">
+          <mesh geometry={HITCH_BAR} material={HITCH_STEEL} position={[0, 0, -0.18]} />
+          <mesh geometry={HITCH_BALL} material={HITCH_CHROME} position={[0, 0.09, -0.36]} />
+        </group>
+      )}
       {m.turret && (
         <group position={m.turretAt} ref={turret}>
           <Meshes parts={m.turret} paint={paint} mud={mud} lights={lights} shadows={shadows} />

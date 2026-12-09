@@ -10,10 +10,13 @@ import {
   toggleHitch,
   trailerBehind,
   withLiveRide,
+  canCarry,
+  loadOrUnload,
   isHitchEcho,
   unhitchForMode,
 } from "../lib/activities";
 import * as catalog from "../lib/catalog";
+import { MILITARY } from "../lib/armyCatalog";
 import { trailerInteraction } from "../lib/interactions";
 import {
   GOOSENECK_SWING,
@@ -291,10 +294,13 @@ describe("Hank: every single car should have a hitch", () => {
         const id = Array.isArray(e) ? e[0] : typeof e === "string" ? e : (e as { key?: string; id?: string })?.key ?? (e as { id?: string })?.id;
         if (typeof id === "string") all.add(id);
       }
-  const land = [...all].filter((t) => catalog.isLandVehicle(t));
+  // ...plus every army ride that drives on the ground (Humvee, trucks, tanks).
+  const army = MILITARY.filter((x) => x.cls === "wheeled" || x.cls === "tracked").map((x) => x.type);
+  const land = [...[...all].filter((t) => catalog.isLandVehicle(t)), ...army];
 
   it("finds the land rides, Teslas and King of the Sea included", () => {
-    for (const t of ["kingofsea", "tesla", "teslas", "teslax", "teslay", "cybertruck", "truck", "atv", "utv"]) expect(land).toContain(t);
+    for (const t of ["kingofsea", "tesla", "teslas", "teslax", "teslay", "cybertruck", "truck", "atv", "utv", "army-humvee", "army-mrap", "army-truck", "army-tank"]) expect(land).toContain(t);
+    for (const t of ["army-fighterjet", "army-patrolboat", "army-aaturret"]) expect(land).not.toContain(t);
   });
 
   for (const car of land)
@@ -340,5 +346,51 @@ describe("Hank: every single car should have a hitch", () => {
     expect(unhitchForMode({ ...king, hitch: null }, "aircraft")).toBeNull();
     for (const f of ["SeaCar.tsx", "RoadsterFlight.tsx"])
       expect(readFileSync(join(__dirname, "..", "components", f), "utf8")).toMatch(/unhitchForMode\(v, to\)/);
+  });
+});
+
+describe("Hank: every single car can get on any of the trailers (especially the army cars)", () => {
+  const all = new Set<string>();
+  for (const value of Object.values(catalog))
+    if (Array.isArray(value))
+      for (const e of value) {
+        const id = Array.isArray(e) ? e[0] : typeof e === "string" ? e : (e as { key?: string; id?: string })?.key ?? (e as { id?: string })?.id;
+        if (typeof id === "string") all.add(id);
+      }
+  const army = MILITARY.filter((x) => x.cls === "wheeled" || x.cls === "tracked").map((x) => x.type);
+  const land = [...[...all].filter((t) => catalog.isLandVehicle(t)), ...army];
+  // Every trailer that carries rides, at the size the stores sell it.
+  const carriers: [string, number][] = [["trailer", 4], ["trailer", 1], ["megatrailer", 12], ["boattrailer", 1]];
+
+  for (const [tt, capacity] of carriers)
+    it(`every land ride (army too) loads onto a ${tt} (capacity ${capacity})`, () => {
+      const refused: string[] = [];
+      for (const car of land) {
+        expect(canCarry(tt, car)).toBe(true);
+        const trailer = ride("tl", tt, 0, -4, 0, { capacity, cargo: [] });
+        const a = world([ride("car", car, 3, -4, 0, { parked: false }), trailer], "car");
+        const r = loadOrUnload(a, { x: 3, y: 0, z: -4 }, "car");
+        if (!r.adventure.fleet.tl.cargo.includes("car")) refused.push(`${car}: ${r.message}`);
+        else expect(r.exitVehicle).toBe(true);
+      }
+      expect(refused).toEqual([]);
+    });
+
+  it("boats still go on the boat trailer only", () => {
+    expect(canCarry("boattrailer", "boat")).toBe(true);
+    expect(canCarry("megatrailer", "boat")).toBe(false);
+  });
+
+  it("the Humvee hitches by its bumper, a real length behind its middle", () => {
+    const hv = ride("car", "army-humvee", 0, 0, 0);
+    expect(hitchPosition(hv).z).toBeCloseTo(-(4.9 / 2 + 0.45));
+    const trailer = ride("tb", "trailer", 0, -30);
+    const a = withLiveRide(world([hv, trailer], "car"), backedUpTo("army-humvee", trailer));
+    expect(trailerInteraction(a, "vehicle")?.label).toBe("Hitch to trailer");
+    expect(toggleHitch(a, "car").adventure.fleet.car.hitch).toBe("tb");
+  });
+
+  it("army rides never get a gooseneck (not pickups)", () => {
+    for (const t of army) expect(hasGooseneck(t)).toBe(false);
   });
 });
