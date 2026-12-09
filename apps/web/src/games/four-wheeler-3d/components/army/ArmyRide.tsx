@@ -519,7 +519,7 @@ export function ArmyRide({
         position={[0, flies ? half[1] - deck : half[1] + 0.25, 0]}
       />
       <group ref={visual} position={[0, flies ? -deck : 0, 0]}>
-        <ArmyModel type={vehicle.type} paint={vehicle.paint} mud={vehicle.mud} onRig={setRig} lights rotorBlur={flies} />
+        <ArmyModel type={vehicle.type} id={vehicle.id} paint={vehicle.paint} mud={vehicle.mud} onRig={setRig} lights rotorBlur={flies} />
       </group>
       {/* Where the shell will land (world space, outside the ride). */}
       <AimRing ringRef={aimRing} />
