@@ -68,6 +68,18 @@ describe("multiplayer on the live gateway", () => {
     for (const raw of [...a.raw, ...b.raw]) expect(raw).not.toMatch(/secret-account|127\.0\.0\.1|userId/);
   });
 
+  it("lets one ticket open only two sockets", async () => {
+    const host = await setup();
+    const ticket = issueLiveTicket(null, "test-secret");
+    const first = connect(host, null, { ticket }), second = connect(host, null, { ticket });
+    await Promise.all([once(first.ws, "open"), once(second.ws, "open")]);
+    const third = connect(host, null, { ticket });
+    await expect(once(third.ws, "open")).rejects.toThrow(/429/);
+    // A fresh ticket (what a reconnect fetches) works.
+    const fresh = connect(host, null);
+    await once(fresh.ws, "open");
+  });
+
   it("refuses other sites, the wrong protocol and forged tickets", async () => {
     const host = await setup();
     for (const c of [

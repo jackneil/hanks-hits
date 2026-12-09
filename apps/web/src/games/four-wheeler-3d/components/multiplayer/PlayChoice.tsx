@@ -17,6 +17,8 @@ export type PlayView = "menu" | "friends" | "pin" | "everybody";
 export const NAME_WARNING = "Pick a fun nickname. Don't use your real name! 🛡️";
 export const NAME_REJECTED = "Let's pick a different one!";
 export const NO_BAD_WORDS = "Oops, no bad words! 🧼";
+/** A nickname that looks like a first and last name ("Jake Smith"). */
+export const REAL_NAME = "That looks like a real name! Pick a fun nickname instead. 🛡️";
 export const EVERYBODY_NOTE = "Other players can see your character, your nickname and your chat. Keep personal stuff private!";
 
 /** The nickname box: pre-filled, suggestions, bad words vanish as you type. */
@@ -25,6 +27,8 @@ export function NicknamePicker({ rejected }: { rejected: boolean }) {
   // Fresh ideas each time the picker appears (it is remounted after a "no").
   const [chips] = useState(() => suggestNicknames(3));
   const [oops, setOops] = useState(false);
+  const check = checkName(nickname);
+  const realName = !check.ok && check.reason === "realname";
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
   const flashOops = () => {
@@ -65,7 +69,8 @@ export function NicknamePicker({ rejected }: { rejected: boolean }) {
       )}
       {rejected && (
         <p className="fw-mp-error" role="alert">
-          {NAME_REJECTED} Try one of these:
+          {realName ? REAL_NAME : NAME_REJECTED}{" "}
+          Try one of these:
         </p>
       )}
       <div className="fw-mp-chips" aria-label="Nickname ideas">

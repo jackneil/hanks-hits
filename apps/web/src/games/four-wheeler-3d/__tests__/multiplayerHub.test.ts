@@ -141,21 +141,48 @@ describe("brute force and rate limits", () => {
     expect(last(later.conn, "no")!.code).toBe("bad_pin");
   });
 
-  it("slows guessers down when the whole server sees too many wrong PINs, but never locks out real players", () => {
-    const { join } = setup({ limits: { pinFailuresGlobalPerWindow: 3 } });
+  it("past the server-wide wrong-PIN limit, every PIN join waits in one slow line; friends still get in", () => {
+    const { hub, join, advance } = setup({ limits: { pinFailuresGlobalPerWindow: 3 } });
     const host = join("7.7.7.7");
     host.send({ t: "join", how: "new", ...me });
     const pin = last(host.conn, "hi")!.pin!;
     const wrong = pin === "111111" ? "222222" : "111111";
     for (let i = 0; i < 3; i++) join(`7.0.0.${i}`).send({ t: "join", how: "pin", pin: wrong, ...me });
-    // A guesser who already missed waits...
-    const again = join("7.0.0.0");
-    again.send({ t: "join", how: "pin", pin: wrong, ...me });
-    expect(last(again.conn, "no")!.code).toBe("slow");
-    // ...but a kid with the right PIN and no misses still gets in.
+    // Fresh addresses are no longer exempt: nobody gets an instant answer.
+    const guesser = join("7.1.1.1");
+    guesser.send({ t: "join", how: "pin", pin: wrong, ...me });
     const friend = join("7.9.9.9");
     friend.send({ t: "join", how: "pin", pin, ...me });
+    expect(guesser.conn.got).toEqual([]);
+    expect(friend.conn.got).toEqual([]);
+    expect(hub.stats().pinQueue).toBe(2);
+    // One waiting join per address.
+    const twin = join("7.1.1.1");
+    twin.send({ t: "join", how: "pin", pin: wrong, ...me });
+    expect(last(twin.conn, "no")!.code).toBe("slow");
+    // After the wait, checked in order, one a second.
+    advance(LIMITS.pinSlowMs);
+    hub.tick();
+    expect(last(guesser.conn, "no")!.code).toBe("bad_pin");
+    expect(friend.conn.got).toEqual([]);
+    advance(1000);
+    hub.tick();
     expect(last(friend.conn, "hi")!.pin).toBe(pin);
+  });
+
+  it("many addresses guessing at once get about one check a second past the limit", () => {
+    // Scaled down to run fast: 300 addresses, a 1-minute window, a limit of 50.
+    const limits = { windowMs: 60_000, pinFailuresGlobalPerWindow: 50 };
+    const { hub, join, advance } = setup({ limits });
+    let next = 100000;
+    const sockets = Array.from({ length: 300 }, (_, ip) => join(`10.0.${ip >> 8}.${ip & 255}`));
+    for (let t = 0; t < limits.windowMs; t += 1000) {
+      for (const s of sockets) s.send({ t: "join", how: "pin", pin: String(next++), ...me });
+      advance(1000);
+      hub.tick();
+    }
+    const guesses = sockets.reduce((sum, s) => sum + s.conn.got.filter((m) => m.t === "no" && m.code === "bad_pin").length, 0);
+    expect(guesses).toBeLessThanOrEqual(limits.pinFailuresGlobalPerWindow + limits.windowMs / 1000 + 2);
   });
 
   it("counts a whole IPv6 /64 as one address", async () => {
@@ -301,17 +328,33 @@ describe("chat", () => {
     expect(b.conn.got.some((m) => m.t === "no")).toBe(false);
   });
 
-  it("blocks a phone number sent a few digits at a time", () => {
+  it("blocks a phone number sent a few digits at a time, in digits or words", () => {
+    for (const lines of [["call 555", "then 123", "then 4567"], ["five five five", "one two three four"], ["555 12", "and 34", "and 56"]]) {
+      const { join, advance } = setup();
+      const a = join("1.0.0.1"), b = join("1.0.0.2");
+      a.send({ t: "join", how: "new", ...me });
+      b.send({ t: "join", how: "pin", pin: last(a.conn, "hi")!.pin!, ...me });
+      for (const text of lines) {
+        a.send({ t: "c", text });
+        advance(2000);
+      }
+      const heard = b.conn.got.filter((m) => m.t === "c").map((m) => (m as { text: string }).text);
+      const digits = heard.join(" ").replace(/five|one|two|three|four/g, "1").replace(/\D/g, "");
+      expect(digits.length, lines.join(" / ")).toBeLessThan(7);
+      expect(last(a.conn, "no")!.code).toBe("chat_blocked");
+    }
+  });
+
+  it("lets numbers through again after a few minutes", () => {
     const { join, advance } = setup();
     const a = join("1.0.0.1"), b = join("1.0.0.2");
     a.send({ t: "join", how: "new", ...me });
     b.send({ t: "join", how: "pin", pin: last(a.conn, "hi")!.pin!, ...me });
-    a.send({ t: "c", text: "555" });
+    a.send({ t: "c", text: "I got 1500 coins" });
     advance(2000);
-    a.send({ t: "c", text: "123-4" });
-    expect(b.conn.got.filter((m) => m.t === "c").map((m) => (m as { text: string }).text)).toEqual(["555"]);
+    a.send({ t: "c", text: "now 2500!" });
     expect(last(a.conn, "no")!.code).toBe("chat_blocked");
-    advance(61_000);
+    advance(3 * 60_000 + 1);
     a.send({ t: "c", text: "I have 3 trucks" });
     expect(last(b.conn, "c")!.text).toBe("I have 3 trucks");
   });
@@ -360,6 +403,8 @@ describe("bumps", () => {
 
   it("relays a nearby bump to the other player only, clamped", () => {
     const { a, b, advance } = pair();
+    a.send(state(-1, 0));
+    advance(100);
     a.send(state(0, 0));
     advance(100);
     b.send(state(2, 0));
@@ -386,11 +431,247 @@ describe("bumps", () => {
 
   it("rate-limits bumps", () => {
     const { a, b, advance } = pair();
+    a.send(state(-1, 0));
+    advance(100);
     a.send(state(0, 0));
     advance(100);
     b.send(state(1, 0));
     for (let i = 0; i < 5; i++) a.send({ t: "b", to: b.id, dx: 1, dz: 0, s: 0.5 });
     expect(b.conn.got.filter((m) => m.t === "b")).toHaveLength(1);
+  });
+});
+
+describe("bumps, anti-cheat", () => {
+  it("ignores a bump right after teleporting next to someone", () => {
+    const ctx = setup();
+    const a = ctx.join("1.0.0.1"), b = ctx.join("1.0.0.2");
+    a.send({ t: "join", how: "new", ...me });
+    b.send({ t: "join", how: "pin", pin: last(a.conn, "hi")!.pin!, ...me });
+    b.send(state(1000, 1000));
+    a.send(state(-2000, -2000));
+    ctx.advance(100);
+    a.send(state(1000.5, 1000));
+    a.send({ t: "b", to: b.id, dx: 1, dz: 0, s: 1 });
+    expect(last(b.conn, "b")).toBeUndefined();
+  });
+
+  it("bumps one player at most every 1.5 s, from everyone together", () => {
+    const ctx = setup();
+    const host = ctx.join("1.0.0.1");
+    host.send({ t: "join", how: "new", ...me });
+    const pin = last(host.conn, "hi")!.pin!;
+    const others = [ctx.join("1.0.0.2"), ctx.join("1.0.0.3"), ctx.join("1.0.0.4")];
+    for (const o of others) o.send({ t: "join", how: "pin", pin, ...me });
+    host.send(state(0, 0));
+    for (const o of others) o.send(state(1, 0));
+    ctx.advance(100);
+    for (const o of others) o.send(state(1, 0.5));
+    for (const o of others) o.send({ t: "b", to: host.id, dx: 1, dz: 0, s: 1 });
+    expect(host.conn.got.filter((m) => m.t === "b")).toHaveLength(1);
+    ctx.advance(LIMITS.bumpTargetMs);
+    for (const o of others) o.send(state(1, 0));
+    others[1].send({ t: "b", to: host.id, dx: 1, dz: 0, s: 1 });
+    expect(host.conn.got.filter((m) => m.t === "b")).toHaveLength(2);
+  });
+});
+
+describe("hidden players", () => {
+  it("a hidden player sees no one, and their chat, horn and bumps go nowhere", () => {
+    const ctx = setup();
+    const a = ctx.join("1.0.0.1"), b = ctx.join("1.0.0.2");
+    a.send({ t: "join", how: "new", ...me });
+    b.send({ t: "join", how: "pin", pin: last(a.conn, "hi")!.pin!, ...me });
+    a.send(state(0, 0));
+    b.send({ ...state(1, 0), a: "hidden" });
+    ctx.hub.tick();
+    const seen = b.conn.got.filter((m) => m.t === "w").flatMap((m) => (m as { s: { id: string }[] }).s.map((p) => p.id));
+    expect(seen).not.toContain(a.id);
+    ctx.advance(2000);
+    b.send({ t: "c", text: "hello" });
+    b.send({ t: "h" });
+    b.send({ t: "q", q: "hi" });
+    b.send({ t: "b", to: a.id, dx: 1, dz: 0, s: 1 });
+    expect(a.conn.got.some((m) => ["c", "h", "q", "b"].includes(m.t))).toBe(false);
+    // Back in the world: they get everyone's pose again.
+    ctx.advance(100);
+    b.send(state(1, 0));
+    ctx.hub.tick();
+    const after = b.conn.got.filter((m) => m.t === "w").flatMap((m) => (m as { s: { id: string }[] }).s.map((p) => p.id));
+    expect(after).toContain(a.id);
+  });
+});
+
+describe("snapshots", () => {
+  it("sends only poses that changed, and a newcomer gets everyone", () => {
+    const ctx = setup();
+    const a = ctx.join("1.0.0.1"), b = ctx.join("1.0.0.2");
+    a.send({ t: "join", how: "new", ...me });
+    const pin = last(a.conn, "hi")!.pin!;
+    b.send({ t: "join", how: "pin", pin, ...me });
+    a.send(state(0, 0));
+    b.send(state(5, 0));
+    ctx.hub.tick();
+    const count = () => b.conn.got.filter((m) => m.t === "w").length;
+    const before = count();
+    ctx.advance(100);
+    a.send(state(0.01, 0)); // under 5 cm: not a change
+    b.send(state(5, 0));
+    ctx.hub.tick();
+    expect(count()).toBe(before);
+    ctx.advance(100);
+    a.send(state(1, 0));
+    ctx.hub.tick();
+    const lastW = last(b.conn, "w")!;
+    expect(lastW.s.map((p) => p.id)).toEqual([a.id]);
+    const c = ctx.join("1.0.0.3");
+    c.send({ t: "join", how: "pin", pin, ...me });
+    ctx.hub.tick();
+    expect(last(c.conn, "w")!.s.map((p) => p.id).sort()).toEqual([a.id, b.id].sort());
+  });
+});
+
+describe("host controls (PIN games)", () => {
+  function game() {
+    const ctx = setup();
+    const host = ctx.join("1.0.0.1");
+    host.send({ t: "join", how: "new", ...me });
+    const pin = last(host.conn, "hi")!.pin!;
+    const friend = ctx.join("1.0.0.2");
+    friend.send({ t: "join", how: "pin", pin, ...me });
+    return { ...ctx, host, friend, pin };
+  }
+
+  it("tells everyone who the host is", () => {
+    const { host, friend } = game();
+    expect(last(host.conn, "hi")!.host).toBe(host.id);
+    expect(last(friend.conn, "hi")!.host).toBe(host.id);
+  });
+
+  it("the host can remove a player, who cannot come back to that PIN", () => {
+    const { host, friend, join, pin, hub } = game();
+    host.send({ t: "k", to: friend.id });
+    expect(last(friend.conn, "no")!.code).toBe("removed");
+    expect(last(host.conn, "rm")!.id).toBe(friend.id);
+    expect(hub.roomByPin(pin)!.size).toBe(1);
+    const again = join("1.0.0.2");
+    again.send({ t: "join", how: "pin", pin, ...me });
+    expect(last(again.conn, "no")!.code).toBe("removed");
+  });
+
+  it("only the host can remove or lock", () => {
+    const { host, friend, hub, pin } = game();
+    friend.send({ t: "k", to: host.id });
+    friend.send({ t: "l", on: true });
+    expect(hub.roomByPin(pin)).toMatchObject({ size: 2, locked: false });
+  });
+
+  it("a locked game takes no new players, but a dropped player comes back", () => {
+    const { host, friend, join, pin, hub } = game();
+    const back = last(friend.conn, "hi")!.back!;
+    host.send({ t: "l", on: true });
+    expect(last(friend.conn, "room")).toEqual({ t: "room", host: host.id, locked: true });
+    const stranger = join("9.9.9.9");
+    stranger.send({ t: "join", how: "pin", pin, ...me });
+    expect(last(stranger.conn, "no")!.code).toBe("locked");
+    hub.disconnect(friend.id);
+    const returning = join("1.0.0.2");
+    returning.send({ t: "join", how: "pin", pin, back, ...me });
+    expect(last(returning.conn, "hi")!.pin).toBe(pin);
+    host.send({ t: "l", on: false });
+    stranger.send({ t: "join", how: "pin", pin, ...me });
+    expect(last(stranger.conn, "hi")!.pin).toBe(pin);
+  });
+
+  it("the maker is host again after a reconnect", () => {
+    const { host, friend, join, pin, hub } = game();
+    const back = last(host.conn, "hi")!.back!;
+    hub.disconnect(host.id);
+    expect(last(friend.conn, "room")!.host).toBe(friend.id);
+    const again = join("1.0.0.1");
+    again.send({ t: "join", how: "pin", pin, back, ...me });
+    expect(last(again.conn, "hi")!.host).toBe(again.id);
+    expect(last(friend.conn, "room")!.host).toBe(again.id);
+  });
+
+  it("limits the PIN games one address keeps open", () => {
+    const { join, advance } = setup({ limits: { roomsPerIpLive: 2, roomsPerIpPerWindow: 50 } });
+    const made = [0, 1, 2].map(() => {
+      const s = join("4.4.4.4");
+      s.send({ t: "join", how: "new", ...me });
+      advance(1000);
+      return s;
+    });
+    expect(last(made[2].conn, "no")!.code).toBe("slow");
+  });
+});
+
+describe("idle and old sockets", () => {
+  it("closes a socket that never joins, one that goes quiet, and every socket after about an hour", () => {
+    const { hub, join, advance } = setup();
+    const lurker = join("1.0.0.1");
+    const quiet = join("1.0.0.2");
+    quiet.send({ t: "join", how: "everybody", ...me });
+    const busy = join("1.0.0.3");
+    busy.send({ t: "join", how: "everybody", ...me });
+    advance(LIMITS.joinTimeoutMs + 1);
+    hub.tick();
+    expect(lurker.conn.closed?.code).toBe(1008);
+    expect(quiet.conn.closed).toBeNull();
+    for (let t = 0; t < LIMITS.idleMs; t += 30_000) {
+      advance(30_000);
+      busy.send(state(t / 1000, 0));
+      hub.tick();
+    }
+    expect(quiet.conn.closed?.code).toBe(4000);
+    expect(busy.conn.closed).toBeNull();
+    for (let t = 0; t < LIMITS.socketLifeMs * 1.2; t += 30_000) {
+      advance(30_000);
+      busy.send(state(t / 1000, 1));
+      hub.tick();
+    }
+    expect(busy.conn.closed?.code).toBe(4000);
+  });
+});
+
+describe("chat strikes", () => {
+  it("three blocked lines in five minutes pause typed chat for ten; quick chat still works", () => {
+    const { join, advance } = setup();
+    const a = join("1.0.0.1"), b = join("1.0.0.2");
+    a.send({ t: "join", how: "new", ...me });
+    b.send({ t: "join", how: "pin", pin: last(a.conn, "hi")!.pin!, ...me });
+    for (const text of ["what is your address", "send me a pic", "are u alone"]) {
+      a.send({ t: "c", text });
+      advance(2000);
+    }
+    expect(last(a.conn, "no")!.code).toBe("chat_paused");
+    a.send({ t: "c", text: "hello friend" });
+    expect(last(a.conn, "no")!.code).toBe("chat_paused");
+    expect(b.conn.got.some((m) => m.t === "c")).toBe(false);
+    advance(2000);
+    a.send({ t: "q", q: "hi" });
+    expect(last(b.conn, "q")!.q).toBe("hi");
+    advance(LIMITS.chatPauseMs);
+    a.send({ t: "c", text: "hello friend" });
+    expect(last(b.conn, "c")!.text).toBe("hello friend");
+  });
+
+  it("a second pause takes a player out of Play with everybody for a while", () => {
+    const { join, advance } = setup();
+    const kid = join("1.0.0.1"), bad = join("2.2.2.2");
+    kid.send({ t: "join", how: "everybody", ...me });
+    bad.send({ t: "join", how: "everybody", ...me });
+    for (let round = 0; round < 2; round++) {
+      for (let i = 0; i < 3; i++) {
+        bad.send({ t: "c", text: "whats your snap" });
+        advance(2000);
+      }
+      advance(LIMITS.chatPauseMs);
+    }
+    expect(last(bad.conn, "no")!.code).toBe("removed");
+    expect(last(kid.conn, "rm")!.id).toBe(bad.id);
+    const again = join("2.2.2.2");
+    again.send({ t: "join", how: "everybody", ...me });
+    expect(last(again.conn, "no")!.code).toBe("removed");
   });
 });
 
@@ -409,7 +690,7 @@ describe("privacy on the wire", () => {
     a.send({ t: "b", to: b.id, dx: 1, dz: 0, s: 0.4 });
     hub.tick();
     hub.disconnect(b.id);
-    const allowed = new Set(["t", "id", "room", "pin", "freeChat", "name", "players", "p", "r", "s", "x", "y", "z", "h", "v", "a", "e", "text", "q", "from", "dx", "dz", "code"]);
+    const allowed = new Set(["t", "id", "room", "pin", "freeChat", "name", "players", "p", "r", "s", "x", "y", "z", "h", "v", "a", "e", "text", "q", "from", "dx", "dz", "code", "host", "locked", "back"]);
     const walk = (value: unknown): void => {
       if (Array.isArray(value)) return value.forEach(walk);
       if (value && typeof value === "object")

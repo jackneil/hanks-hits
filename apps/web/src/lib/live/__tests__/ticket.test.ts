@@ -23,3 +23,11 @@ describe("live tickets", () => {
     expect(isNewerRelease({ id: "c", builtAt: "300" }, current)).toBe(false);
   });
 });
+
+describe("ticket nonce", () => {
+  it("makes every ticket unique, even in the same millisecond", () => {
+    const a = issueLiveTicket(null, "secret", 1000), b = issueLiveTicket(null, "secret", 1000);
+    expect(a).not.toBe(b);
+    expect(verifyLiveTicket(a, "secret", 1001)?.userId).toBeNull();
+  });
+});

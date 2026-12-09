@@ -145,7 +145,7 @@ describe("personal and contact info", () => {
 });
 
 describe("nicknames", () => {
-  it.each(["Speedy Moose 42", "Turbo Fox", "Hank", "Moose 🦊", "Truck Kid 7"])("allows %s", (name) => {
+  it.each(["Speedy Moose 42", "Turbo Fox", "Hank", "Moose 🦊", "Truck Kid 42", "Snappy Duck 5", "Instant Fox 42"])("allows %s", (name) => {
     expect(checkName(name)).toEqual({ ok: true, name });
   });
 
@@ -186,5 +186,116 @@ describe("nicknames", () => {
       expect(checkName(name)).toEqual({ ok: true, name });
     }
     expect(new Set(suggestNicknames(3)).size).toBe(3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The independent review's bypasses (all of these got through before).
+// ---------------------------------------------------------------------------
+
+describe("review bypasses: chat", () => {
+  it.each([
+    // Social handles, short forms and leetspeak.
+    "my sc is jake123", "ig jake123", "my ig is jakey", "my snp is jake123", "find me on rblx jakey",
+    "d1sc0rd jakey", "disc jakey#1234", "add me on sc", "jakeATgmailDOTcom", "jake at gee mail",
+    // Spelled-out numbers in one line.
+    "fifty five fifty five twelve thirty four", "five hundred fifty five, twelve thirty four",
+    "fyve fyve fyve too free for", "fivefivefive onetwothree fourfivesix seven", "my numbr starts w 555",
+    // Where you live.
+    "im from ohio", "i'm from dallas texas", "which state ru in", "whr do u live", "where do you reside",
+    "my house is on maple", "one two three maple street", "im in texas",
+    // Age, school.
+    "asl", "a/s/l", "how oId are you", "age?", "wat skool u go 2",
+    // Cameras.
+    "show me ur face", "turn on ur cam", "lets video chat",
+    // Getting a kid alone, and secrets.
+    "are u alone", "is your mom home", "our little secret", "dnt tell ur mom",
+  ])("blocks %s", (text) => {
+    expect(checkChat(text)).toMatchObject({ ok: false });
+  });
+
+  it.each([
+    rot("sipx"), rot("sphx"), rot("frttf"), rot("frpxf"), rot("avddn"), rot("avoon"), rot("gneq"),
+  ].map((w) => w.toLowerCase()))("removes the variant %s", (word) => {
+    expect(hasProfanity(word)).toBe(true);
+    expect(checkChat(`you ${word}`)).not.toEqual({ ok: true, text: `you ${word}` });
+  });
+
+  it.each(["kill your self", "unalive yourself", "neck yourself", "g o d i e", "kys", "go die"])(
+    "blocks the self-harm line %s",
+    (text) => {
+      expect(checkChat(text)).toEqual({ ok: false, reason: "mean" });
+    },
+  );
+
+  it.each([
+    "ig ill race you", "i guess ig", "disc golf is fun", "I have 3 trucks", "my team is the best",
+    "lets go to the farm", "the steam train is cool", "epic jump", "we are going to win", "four wheeler time",
+    "check out this secret cave", "my 4x4 is fast", "I love Ohio State football", "I love minecraft",
+  ])("still lets %s through", (text) => {
+    expect(checkChat(text).ok, text).toBe(true);
+  });
+
+  it.each(["my roblox is CoolKid99", "r o b l o x jakey", "add me on fortnite", "find me on rblx jakey", "my xbox name is jake"])(
+    "blocks the game account line %s",
+    (text) => {
+      expect(checkChat(text)).toMatchObject({ ok: false });
+    },
+  );
+});
+
+describe("review bypasses: nicknames", () => {
+  it.each([
+    "SnapJake123", "Jake on IG", "IG jake123", "Jake Ohio", "Jake Dallas TX", "Jake 9", "Jake Age 9",
+    "Grade 4 Jake", "Fifth Grader", "Mrs Smith class", "Lincoln Elem", "Jake Five Five", "Ni66a", "Truck Kid 7",
+  ])("refuses %s", (name) => {
+    expect(checkName(name).ok).toBe(false);
+  });
+
+  it.each(["Jake Smith", "Hank Neil"])("asks for a fun name instead of the real-looking %s", (name) => {
+    expect(checkName(name)).toEqual({ ok: false, reason: "realname" });
+  });
+
+  it("never refuses a suggestion, including number ones", () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    for (let i = 0; i < 2000; i++) {
+      const name = suggestNickname(rand);
+      expect(checkName(name), name).toEqual({ ok: true, name });
+    }
+  });
+});
+
+describe("filter speed (the gateway also serves every page)", () => {
+  /** The best of a few batches, so a busy test machine does not fail it. */
+  const msPerCall = (fn: () => unknown) => {
+    for (let i = 0; i < 20; i++) fn();
+    let best = Infinity;
+    for (let batch = 0; batch < 5; batch++) {
+      const t0 = performance.now();
+      for (let i = 0; i < 40; i++) fn();
+      best = Math.min(best, (performance.now() - t0) / 40);
+    }
+    return best;
+  };
+  const L = "bcdghjklmnpqrvwxyz";
+  const worst = {
+    spacedConsonants: Array.from({ length: 60 }, (_, i) => L[(i * 7) % L.length]).join(" "),
+    spacedA: "a ".repeat(60),
+    spacedDots: Array.from({ length: 60 }, (_, i) => "abcdefghijklmnopqrstuvwxyz"[(i * 11) % 26]).join("."),
+    spacedWithBadWord: (F + "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz").slice(0, 60).split("").join(" "),
+    longWord: "a".repeat(120),
+    numberWords: "five ".repeat(24),
+    ligatures: "ﷺ".repeat(240),
+  };
+
+  it("checks a 60-letter spaced-out line in under 2 ms", () => {
+    expect(msPerCall(() => checkChat(worst.spacedConsonants))).toBeLessThan(2);
+  });
+
+  it.each(Object.entries(worst))("keeps every filter function fast on %s", (_label, line) => {
+    for (const fn of [checkChat, scrubTyping, hasProfanity, maskProfanity, personalInfo])
+      expect(msPerCall(() => fn(line)), fn.name).toBeLessThan(5);
+    expect(msPerCall(() => checkName(line.slice(0, 16)))).toBeLessThan(5);
   });
 });

@@ -180,7 +180,7 @@ describe("mute", () => {
     let honks = 0;
     return import("../multiplayer/session").then(({ setMultiplayerHooks }) => {
       setMultiplayerHooks({ applyImpulse: () => {}, mode: () => "foot", remoteHorn: () => void honks++, hint: () => {} });
-      handleServerMessage({ t: "hi", id: "meeeeeeeee", room: "friends", pin: "123456", freeChat: true, name: "Me", players: [{ id: "otherrrrrr", name: "Happy Otter 7", r: "foot", p: "#ffffff" }] }, 0);
+      handleServerMessage({ t: "hi", host: null, locked: false, back: null, id: "meeeeeeeee", room: "friends", pin: "123456", freeChat: true, name: "Me", players: [{ id: "otherrrrrr", name: "Happy Otter 7", r: "foot", p: "#ffffff" }] }, 0);
       handleServerMessage({ t: "c", id: "otherrrrrr", text: "hello" }, 0);
       expect(useMultiplayerStore.getState().chat.map((c) => c.text)).toEqual(["hello"]);
       toggleMute("otherrrrrr");
@@ -198,7 +198,7 @@ describe("mute", () => {
   });
 
   it("shows a blocked line only to the sender, as a kind note", () => {
-    handleServerMessage({ t: "hi", id: "meeeeeeeee", room: "everybody", pin: null, freeChat: true, name: "Me", players: [] }, 0);
+    handleServerMessage({ t: "hi", host: null, locked: false, back: null, id: "meeeeeeeee", room: "everybody", pin: null, freeChat: true, name: "Me", players: [] }, 0);
     handleServerMessage({ t: "no", code: "chat_blocked" }, 0);
     expect(useMultiplayerStore.getState().chat.at(-1)).toMatchObject({ system: true, text: "That message isn't allowed. Keep personal stuff private! 🛡️" });
   });

@@ -103,17 +103,26 @@ Client to server:
 
 | `t` | Fields | Notes |
 |---|---|---|
-| `join` | `how: new\|pin\|everybody`, `pin?` (6 digits), `name`, `ride`, `paint` | name checked by `checkName` |
+| `join` | `how: new\|pin\|everybody`, `pin?` (6 digits), `back?` (rejoin key), `name`, `ride`, `paint` | name checked by `checkName` |
 | `s` | `x y z h v a r p` | pose; clamped to the world (±2100 m, y -80..1500, speed ±400) |
 | `e` | `e: wave\|thumbs\|party\|laugh` | emote |
 | `h` | | horn |
 | `c` | `text` (≤120 chars after cleaning) | typed chat |
 | `q` | `q` (quick chat id) | preset phrase |
 | `b` | `to, dx, dz, s` | bump request |
+| `k` | `to` | host only, PIN games: remove a player |
+| `l` | `on` | host only, PIN games: lock or unlock (no new joins) |
 
-Server to client: `hi` (your id, room kind, PIN, free chat on/off, players),
-`add`, `rm`, `w` (snapshot), `e`, `h`, `c`, `q`, `b` (only to the bumped
-player), `no` (refusal code).
+Server to client: `hi` (your id, room kind, PIN, free chat on/off, players,
+host, locked, your rejoin key), `room` (host or lock changed), `add`, `rm`,
+`w` (snapshot: only the poses that changed by 5 cm or 0.01 rad; a newcomer
+gets everyone), `e`, `h`, `c`, `q`, `b` (only to the bumped player), `no`
+(refusal code).
+
+The rejoin key is a random 16-character key per player per PIN game. A
+dropped phone, a deploy within the 2-minute grace, or the hourly socket
+refresh sends it back, so the player gets into the game even if it is
+locked, and the game's maker is host again.
 
 What a player is on the wire: a random 10-character id made by the server per
 connection, the nickname, ride type, paint colour, pose, animation and emote.
@@ -126,44 +135,80 @@ every outbound message and fails on any other field.
    2..16 characters, letters, digits, spaces and a few single-code-point emoji
    only. Rejected: bad words (with leetspeak), emails, URLs, `www`, @handles,
    5+ digits, birth years (1980-2039), street words (street, st, road, rd,
-   ave, ...), "my name is". A
-   rejection says "Let's pick a different one!" and offers suggestions.
+   ave, ...), school and age words (grade, class, elem, age, Mrs, 5th, ...),
+   US states and capitalised state codes ("Jake Ohio", "Jake TX"), app names
+   even inside words ("SnapJake123", "Jake on IG"), two or more number words,
+   your own word plus a number 4-17 ("Jake 9" reads as an age), "my name is".
+   A rejection says "Let's pick a different one!" and offers suggestions.
+   Two capitalised words that are not from the suggestion lists ("Jake
+   Smith") get a softer "That looks like a real name! Pick a fun nickname
+   instead. 🛡️" with suggestions.
    Suggestions are "Adjective Animal 42" from curated lists.
 2. **Bad words:** a curated list (`multiplayer/blocklist.ts`, ROT13-encoded so
    the repo does not show them) of stems (matched inside words) and whole
    words, plus phrases. Matching folds case, accents, look-alike letters,
-   leetspeak (`1 ! 3 4 @ 5 $ 7 0`), stretched letters, `f*ck` stars,
+   leetspeak (`1 ! 3 4 @ 5 $ 7 0 6`), sound-alikes (v→u, q→g), stretched letters, `f*ck` stars,
    s-p-a-c-e-d and two-piece splits. An allowlist protects innocent words
    (class, pass, assist, Scunthorpe, shiitake, cocktail, ...). Typing: a bad
    word is removed from the chat box and nickname box the moment it is typed
    (a word still being typed waits only if it could still become an allowed
    word). Server: anything that gets through is masked with stars.
+   Telling someone to hurt themselves ("kys", "kill your self", "unalive
+   yourself", "neck yourself", "g o d i e") blocks the whole line.
+   **Speed:** the s-p-a-c-e-d check only looks as far as the longest blocked
+   word, so a full 120-character line costs well under 2 ms (it was ~55 ms,
+   which let 48 sockets stall every page). A test holds every filter function
+   to a time budget.
 3. **Personal info is never relayed, in any room:** phone-like digit runs (5+
    digits, spaced or dashed, or number words), emails, links, @handles, social
    apps (snap, insta, discord, tiktok, ...), street addresses, and questions
    like "where do you live", "how old are you", "send a pic", "what school",
-   "don't tell your parents", gaming handles (roblox, fortnite, xbox, ...),
-   "what state are you in", "wya". Digits in any script count as digits, and
-   number-only lines are added up over a minute, so a phone number sent in
-   pieces is caught. Every invisible character (format, combining, tag,
+   "don't tell your parents", "what state are you in", "wya", "asl", "i'm
+   from ...", cameras ("show me ur face", "turn on ur cam", "video chat"),
+   getting a kid alone ("are u alone", "is your mom home", "our little
+   secret"), with txt-speak spelled out first (whr, ru, dnt, skool, ...).
+   Messaging apps (snap, insta, discord, ...) are always blocked, also
+   s p a c e d or in leetspeak ("d1sc0rd"); game names and short forms kids
+   also just talk about (roblox, minecraft, xbox, ig, sc, disc) only next to an
+   account-looking name or in "my roblox", "add me on xbox". Digits in any
+   script count, number words count ("fifty five fifty five twelve thirty
+   four" is 8 digits), and every digit and number word a player sends is added
+   up over 3 minutes: past 6, number lines are refused, so at most 6 digits of
+   a phone number ever get out in pieces. Every invisible character (format, combining, tag,
    blank-looking letters) is stripped before any check. Blocked lines are
    never sent on; only the sender
    sees "That message isn't allowed. Keep personal stuff private! 🛡️".
-4. **Chat:** typed chat in PIN rooms always; in public rooms while
+4. **Strikes:** every blocked line (personal info or mean) is a strike. Three
+   in 5 minutes pause that player's typed chat for 10 minutes ("Chat paused
+   for a bit 🛡️"; quick chat still works). A second pause in "Play with
+   everybody" takes them out of it, and their address cannot come back to
+   everybody for 30 minutes. The split-number check does not count as a
+   strike (kids talk about coins and scores).
+5. **Chat:** typed chat in PIN rooms always; in public rooms while
    `MULTIPLAYER_PUBLIC_FREE_CHAT` is on (default). Quick chat (32 friendly
    phrases) and four emotes everywhere. 120 characters, one line per 1.5 s.
-5. **Mute:** every other player's tag has 🔇 Mute (also in the chat panel's
-   player list). Muting hides their chat, emotes and horn for you and removes
-   their lines from your log.
-6. **No storage, no logs:** chat, names and positions are relayed in memory
+6. **Mute and Report:** every other player's tag has 🔇 Mute and 🚩 Report
+   (also in the chat panel's player list). Muting hides their chat, emotes and
+   horn for you and removes their lines from your log. Report also hides and
+   mutes them for you for the rest of the session (not drawn, not solid,
+   bumps ignored). Report is local only: nothing is sent or logged.
+7. **Host controls (PIN games):** the player who made the game is the host.
+   They get 🚪 Remove player on every tag and in the player list (the removed
+   player's address cannot come back to that PIN) and 🔒 Lock game (no new
+   players; people who were already in can reconnect with their rejoin key).
+   If the host leaves, the next player is host until the maker returns.
+8. **No storage, no logs:** chat, names and positions are relayed in memory
    only. Nothing is written to the database or the console (errors log only an
    error name).
-7. **No hurting anyone:** a bump is only applied if the bumper is visible, not
-   muted, within 8 m in *your own* view, and you are not already stumbling;
-   the server also checks 14 m between relayed positions. Bumps are a capped shove (≤4 m/s on foot, ≤2.5 m/s in
+9. **No hurting anyone:** a bump is only applied if the bumper is visible, not
+   muted or reported, within 8 m in *your own* view, and you are not already
+   stumbling. The server relays a bump only if the two players are within 14 m
+   now **and** were within 28 m one pose earlier (a teleport right onto
+   someone does not count), and one player is bumped at most every 1.5 s by
+   everyone together. Bumps are a capped shove (≤4 m/s on foot, ≤2.5 m/s in
    a ride) or a 1.4 s stumble with stars and a "Bonk! 💫" puff, then you pop
    back up. No damage, no health, no death.
-8. **No shooting players:** every trigger (hunting rifle and bow, army rifle on
+10. **No shooting players:** every trigger (hunting rifle and bow, army rifle on
    foot, every ride gun: tank and light tank guns, autocannon, machine guns,
    howitzer, rocket salvo, flak, mortar, helicopter rockets, jet guns, drone
    missile) calls `guardFire` first (`multiplayer/fireGuard.ts`). If the line
@@ -173,9 +218,16 @@ every outbound message and fails on any other field.
    "remotePlayer"` is `pass`; the rifle only looks for animals and targets).
    There is no "hit player" message in the protocol. Carry ("Try to lift") only
    ever picks things it recognises, never a remote player.
-9. **"Play with everybody" note:** "Other players can see your character, your
+11. **Hidden players:** a player off in space or on the train is `hidden`. The
+    server sends a hidden player nobody else's position and drops their chat,
+    quick chat, emotes, horn and bumps, so nobody can lurk invisibly.
+12. **Sockets cannot pile up:** a socket must join within 10 s; a joined socket
+    that sends no position for 3 minutes is closed; every socket is closed
+    after about an hour (the game reconnects on its own with a fresh ticket
+    and its rejoin key). A live ticket opens at most 2 sockets.
+13. **"Play with everybody" note:** "Other players can see your character, your
    nickname and your chat. Keep personal stuff private!"
-10. **Crash safety:** the room server runs in the same process as the website,
+14. **Crash safety:** the room server runs in the same process as the website,
     so every message, tick and sweep is wrapped: a bug closes one socket, never
     the site.
 
@@ -191,10 +243,13 @@ every outbound message and fails on any other field.
 | Broadcast | 10 Hz per room, only when changed |
 | Chat (typed or quick) | 1 per 1.5 s, 120 chars |
 | Emote / horn / bump | 1 per 1 s / 0.8 s / 0.4 s |
-| Bump range (relayed positions) | 14 m |
-| Sockets | 24 per IP (an IPv6 /64 counts as one IP), 1500 in total |
-| Rooms | 1000 in total; 6 new PIN rooms per IP per 10 min |
-| Wrong PINs | 5 per socket (then closed), 8 per IP per 10 min; past 400 server-wide per 10 min, only addresses that already missed are slowed |
+| Bump range (relayed positions) | 14 m now, 28 m one pose earlier; one player bumped at most every 1.5 s |
+| Sockets | 24 per IP (an IPv6 /64 counts as one IP), 1500 in total, 2 per live ticket |
+| Socket lifetime | join within 10 s; closed after 3 min with no position; about 1 h max (reconnects on its own) |
+| Rooms | 1000 in total; 6 new PIN rooms per IP per 10 min; 8 open at once per IP (empty ones waiting count) |
+| Wrong PINs | 5 per socket (then closed), 8 per IP per 10 min; past 400 server-wide per 10 min, **every** PIN join waits 4 s in one line checked 1 a second server-wide (128 waiting at most, one per IP) |
+| Chat strikes | 3 blocked lines in 5 min pause typed chat 10 min; 2 pauses end "everybody" for the address for 30 min |
+| Split numbers | 7 digits or number words in 3 min stop number lines |
 | Empty PIN room | kept 2 min (a dropped phone can come back), then the PIN expires |
 | PIN lifetime | 6 h after the room was made (no new joins after that) |
 | Heartbeat | ping every 15 s, a missed pong drops the socket |
@@ -203,14 +258,29 @@ PIN brute force: with 1,000,000 PINs and, say, 100 live rooms, one guess finds
 some room with probability 1/10,000. One IP gets 8 wrong guesses per 10 min
 (about 1,150 a day: an 11% chance a day of landing in *some* stranger's room,
 where it would see nicknames and chat, never identity). The server-wide cap of
-400 wrong guesses per 10 min bounds a botnet to about 58,000 guesses a day.
+400 wrong guesses per 10 min, after which every PIN is checked in one line at
+1 a second, bounds a botnet to about 400 + 600 = 1,000 checks per 10 minutes
+(about 144,000 a day) however many addresses it has. Measured: 2,000
+addresses trying a new PIN every second for 10 minutes got 942 checks (the
+review measured 2,350 before this). Real friends still get in, a few seconds
+slower, while an attack is going on. The real defence against a stranger who
+guesses a PIN is the host: they see the newcomer, can remove them, and can
+lock the game once everyone is in.
 
-## Open decision (Jack)
+## Open decisions (Jack)
 
-A typed nickname can still be a real first and last name ("Sam Smith"); the
-filter cannot tell. The warning says not to, birth years and "my name is" are
-blocked. If that is not enough for "Play with everybody", the simple fix is:
-public rooms only accept the suggested names (or one word plus a number).
+- A typed nickname can still be a real name in a form the filter does not
+  recognise (all lowercase "jake smith", or a single first name). "Jake
+  Smith" style names get a soft refusal with suggestions. If that is not
+  enough for "Play with everybody", the simple fix is: public rooms only
+  accept the suggested names.
+- **X-Real-IP:** every per-IP limit (sockets, rooms, wrong PINs, chat bans)
+  keys on `X-Real-IP`, exactly as the rest of the live gateway does on
+  master. That is only safe if Railway's edge always sets it and a client
+  cannot send its own. If a client can, one machine can look like thousands of
+  addresses; the server-wide limits (1500 sockets, the PIN line at 1 a
+  second, 2 sockets per ticket) still hold. Jack should confirm this on
+  Railway; this branch does not change how the IP is read.
 
 ## Environment (Jack)
 

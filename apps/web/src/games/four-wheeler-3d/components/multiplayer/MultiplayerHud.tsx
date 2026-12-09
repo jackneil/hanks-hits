@@ -18,6 +18,9 @@ import {
   sendEmote,
   sendQuickChat,
   stopMultiplayer,
+  removePlayer,
+  reportPlayer,
+  setLocked,
   toggleMute,
   useMultiplayerStore,
 } from "../../multiplayer/session";
@@ -62,6 +65,9 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
   const freeChat = useMultiplayerStore((s) => s.freeChat);
   const roster = useMultiplayerStore((s) => s.roster);
   const muted = useMultiplayerStore((s) => s.muted);
+  const reported = useMultiplayerStore((s) => s.reported);
+  const locked = useMultiplayerStore((s) => s.locked);
+  const isHost = useMultiplayerStore((s) => s.room === "friends" && s.host !== null && s.host === s.myId);
   const chat = useMultiplayerStore((s) => s.chat);
   const alert = useMultiplayerStore((s) => s.alert);
   const [open, setOpen] = useState(false);
@@ -99,7 +105,7 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
     if (sendChat(clean)) setText("");
     else flash("Slow down a little! ⏳");
   };
-  const players = Object.values(roster);
+  const players = Object.values(roster).filter((p) => !reported[p.id]);
   const recent = chat.slice(-3);
   // Each line fades away on its own after a few seconds (multiplayer.css).
   const showRecent = !open && recent.length > 0;
@@ -121,6 +127,16 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
           <button type="button" className="fw-mp-small fw-mp-leave" onClick={leave}>
             🚪 Leave game
           </button>
+          {isHost && (
+            <button
+              type="button"
+              className="fw-mp-small"
+              aria-pressed={locked}
+              onClick={() => setLocked(!locked)}
+            >
+              {locked ? "🔒 Locked" : "🔓 Lock game"}
+            </button>
+          )}
         </div>
         {status === "connecting" && <p className="fw-mp-status">Reconnecting… 📡</p>}
         {status === "error" && error && (
@@ -229,6 +245,14 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
                   <button type="button" className="fw-mp-small" onClick={() => toggleMute(p.id)}>
                     {muted[p.id] ? "🔈 Unmute" : "🔇 Mute"}
                   </button>
+                  <button type="button" className="fw-mp-small" aria-label={`Report ${p.name}`} onClick={() => reportPlayer(p.id)}>
+                    🚩 Report
+                  </button>
+                  {isHost && (
+                    <button type="button" className="fw-mp-small" aria-label={`Remove ${p.name} from your game`} onClick={() => removePlayer(p.id)}>
+                      🚪 Remove player
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

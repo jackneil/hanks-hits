@@ -45,6 +45,11 @@ export type MultiplayerState = {
   error: RefusalCode | "offline" | "ended" | null;
   roster: Record<string, PublicPlayer>;
   muted: Record<string, true>;
+  /** Players you reported: hidden and muted for you, for this session. Nothing is sent or logged. */
+  reported: Record<string, true>;
+  /** PIN games: who the host is (they can remove players and lock the game). */
+  host: string | null;
+  locked: boolean;
   chat: ChatLine[];
   bubbles: Record<string, Bubble>;
   /** A big, short message in the middle of the screen ("🛑 Do not shoot other people."). */
@@ -55,7 +60,7 @@ export type MultiplayerState = {
 
 const initial: Omit<MultiplayerState, "nickname"> = {
   status: "off", how: null, room: null, pin: null, freeChat: false, myId: null, error: null,
-  roster: {}, muted: {}, chat: [], bubbles: {}, bonk: null, alert: null,
+  roster: {}, muted: {}, reported: {}, chat: [], bubbles: {}, bonk: null, alert: null, host: null, locked: false,
 };
 
 export const useMultiplayerStore = create<MultiplayerState>()(() => ({ ...initial, nickname: suggestNickname() }));
@@ -75,6 +80,9 @@ export const REFUSALS: Record<RefusalCode | "offline" | "ended", string> = {
   name: "Let's pick a different one!",
   chat_blocked: BLOCKED_CHAT,
   chat_off: "Typed chat is off here. Try quick chat! 💬",
+  chat_paused: "Chat paused for a bit 🛡️",
+  removed: "You're out of that game. Want to play by yourself or start a new one?",
+  locked: "That game is locked. Ask your friend to unlock it!",
   offline: "Can't reach the other players right now. Want to play by yourself?",
   ended: "That game ended. Start a new one!",
 };
@@ -92,7 +100,7 @@ export function setMultiplayerHooks(next: Hooks) {
 }
 
 let socket: WebSocket | null = null;
-let joinRequest: { how: JoinHow; pin?: string } | null = null;
+let joinRequest: { how: JoinHow; pin?: string; back?: string } | null = null;
 let ride: () => { ride: RideType; paint: string } = () => ({ ride: "foot", paint: "#e0241f" });
 let retries = 0;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -140,11 +148,15 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
       // A rejoin keeps who you muted.
       useMultiplayerStore.setState({
         status: "in", room: msg.room, pin: msg.pin, freeChat: msg.freeChat, myId: msg.id,
-        nickname: msg.name, error: null, roster,
+        nickname: msg.name, error: null, roster, host: msg.host, locked: msg.locked,
       });
-      if (msg.room === "friends" && msg.pin) joinRequest = { how: "pin", pin: msg.pin };
+      // A reconnect goes back into this game, even if the host locked it.
+      if (msg.room === "friends" && msg.pin) joinRequest = { how: "pin", pin: msg.pin, back: msg.back ?? undefined };
       return;
     }
+    case "room":
+      useMultiplayerStore.setState({ host: msg.host, locked: msg.locked });
+      return;
     case "add":
       useMultiplayerStore.setState((s) => ({ roster: { ...s.roster, [msg.p.id]: msg.p } }));
       return;
@@ -163,7 +175,7 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
       const roster = { ...state.roster };
       let changed = false;
       for (const p of msg.s) {
-        if (p.id === state.myId) continue;
+        if (p.id === state.myId || state.reported[p.id]) continue;
         let buffer = remoteBuffers.get(p.id);
         if (!buffer) remoteBuffers.set(p.id, (buffer = new SnapshotBuffer()));
         buffer.push({ at: now, x: p.x, y: p.y, z: p.z, h: p.h, v: p.v, a: p.a });
@@ -211,8 +223,18 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
       return;
     }
     case "no":
-      if (msg.code === "chat_blocked" || msg.code === "chat_off") {
+      if (msg.code === "chat_blocked" || msg.code === "chat_off" || msg.code === "chat_paused") {
         addChat({ id: null, name: "", text: REFUSALS[msg.code], mine: true, system: true });
+        return;
+      }
+      // The host took you out (or you were taken out of everybody): you are
+      // not in the room any more, so stop and say so. No coming back to it.
+      if (msg.code === "removed" && joined) {
+        joinRequest = null;
+        joined = false;
+        hangUp();
+        for (const id of [...remoteBuffers.keys()]) forget(id);
+        useMultiplayerStore.setState({ ...initial, nickname: state.nickname, status: "error", error: "removed" });
         return;
       }
       // Refused before getting in: show why and hang up.
@@ -257,7 +279,7 @@ async function open() {
       const name = useMultiplayerStore.getState().nickname;
       const join: ClientMessage =
         joinRequest.how === "pin"
-          ? { t: "join", how: "pin", pin: joinRequest.pin ?? "", name, ride: me.ride, paint: me.paint }
+          ? { t: "join", how: "pin", pin: joinRequest.pin ?? "", ...(joinRequest.back ? { back: joinRequest.back } : {}), name, ride: me.ride, paint: me.paint }
           : { t: "join", how: joinRequest.how, name, ride: me.ride, paint: me.paint };
       ws.send(JSON.stringify(join));
     };
@@ -322,6 +344,31 @@ export function showAlert(text: string) {
 
 export function setNickname(name: string) {
   useMultiplayerStore.setState({ nickname: name });
+}
+
+/** Report: hide and mute this player for you, for the rest of the session. Nothing is sent or logged. */
+export function reportPlayer(id: string) {
+  forget(id);
+  useMultiplayerStore.setState((s) => {
+    const bubbles = { ...s.bubbles };
+    delete bubbles[id];
+    return {
+      reported: { ...s.reported, [id]: true },
+      muted: { ...s.muted, [id]: true },
+      bubbles,
+      chat: s.chat.filter((line) => line.id !== id),
+    };
+  });
+}
+
+/** Host only, PIN games: take a player out. The server checks you are the host. */
+export function removePlayer(id: string): boolean {
+  return send({ t: "k", to: id });
+}
+
+/** Host only, PIN games: no new players can join while locked. */
+export function setLocked(on: boolean): boolean {
+  return send({ t: "l", on });
 }
 
 export function toggleMute(id: string) {

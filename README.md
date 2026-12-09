@@ -157,7 +157,7 @@ The Docker entrypoint runs the WebSocket gateway and Next.js together. It uses t
 
 ### Four-Wheeler multiplayer
 
-Four-Wheeler Adventure 3D can be played by yourself, with friends (a six-digit PIN), or with everybody. The same gateway serves it on `/api/play`, with in-memory rooms in that one process, so it needs `dev:live` locally and the Docker entrypoint in production. `MULTIPLAYER=off` switches it off; `MULTIPLAYER_PUBLIC_FREE_CHAT=off` limits "Play with everybody" to quick chat. Design, safety model and limits: [`design/games/four-wheeler-3d-multiplayer.md`](design/games/four-wheeler-3d-multiplayer.md).
+Four-Wheeler Adventure 3D can be played by yourself, with friends (a six-digit PIN), or with everybody. The same gateway serves it on `/api/play`, with in-memory rooms in that one process, so it needs `dev:live` locally and the Docker entrypoint in production. `MULTIPLAYER=off` switches it off; `MULTIPLAYER_PUBLIC_FREE_CHAT=off` limits "Play with everybody" to quick chat. Its per-IP limits read `X-Real-IP` like the rest of the gateway, so Railway's edge must be the one setting it. Design, safety model and limits: [`design/games/four-wheeler-3d-multiplayer.md`](design/games/four-wheeler-3d-multiplayer.md).
 
 ### How a game is structured
 

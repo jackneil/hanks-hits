@@ -6,6 +6,28 @@ import { LIMITS, PLAY_PATH, PLAY_PROTOCOL } from "../../src/games/four-wheeler-3
 import { PlayHub } from "../../src/games/four-wheeler-3d/multiplayer/server/hub";
 
 /**
+ * Sockets opened with each live ticket, until the ticket expires. One page
+ * load (or one reconnect) fetches one ticket, so a ticket may open only
+ * LIMITS.socketsPerTicket sockets: a copied ticket cannot open a hundred.
+ */
+export class TicketUses {
+  private readonly uses = new Map<string, { count: number; expires: number }>();
+  constructor(private readonly max: number) {}
+  /** Count one more socket for this ticket; false if it has had its share. */
+  take(ticket: string, expires: number, now = Date.now()): boolean {
+    const use = this.uses.get(ticket);
+    if (use && use.count >= this.max) return false;
+    this.uses.set(ticket, { count: (use?.count ?? 0) + 1, expires });
+    if (this.uses.size > 50_000) this.sweep(now);
+    return true;
+  }
+  sweep(now = Date.now()) {
+    for (const [ticket, use] of this.uses) if (use.expires <= now) this.uses.delete(ticket);
+  }
+  get size() { return this.uses.size; }
+}
+
+/**
  * Four-Wheeler Adventure 3D multiplayer, on its own WebSocket server and
  * path (/api/play, subprotocol hh-play), next to the notifications socket.
  * Its own payload cap, heartbeat and limits; the notifications socket is
@@ -30,6 +52,7 @@ export function createPlayServer(options: PlayOptions) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: LIMITS.maxPayload,
     perMessageDeflate: false, handleProtocols: () => PLAY_PROTOCOL });
   const alive = new Map<WebSocket, boolean>();
+  const tickets = new TicketUses(LIMITS.socketsPerTicket);
   const reject = (socket: Duplex, status: number) => socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\n\r\n`);
 
   function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
@@ -38,11 +61,12 @@ export function createPlayServer(options: PlayOptions) {
     const token = protocols.find(part => part.startsWith("ticket."))?.slice(7) ?? "";
     // The ticket only proves the page came from this site. Its account id is
     // deliberately dropped here: multiplayer never knows who anyone is.
-    if (!options.originAllowed(req) || !protocols.includes(PLAY_PROTOCOL) || !verifyLiveTicket(token, options.secret)) {
-      reject(socket, 403); return;
-    }
+    const ticket = options.originAllowed(req) && protocols.includes(PLAY_PROTOCOL) ? verifyLiveTicket(token, options.secret) : null;
+    if (!ticket) { reject(socket, 403); return; }
+    // X-Real-IP as the rest of the gateway trusts it (set by Railway's edge).
     const ip = String(req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "unknown");
     if (!hub.admit(ip)) { reject(socket, 429); return; }
+    if (!tickets.take(token, ticket.expires)) { reject(socket, 429); return; }
     sockets.handleUpgrade(req, socket, head, ws => {
       const id = hub.connect({
         send: data => {
@@ -78,7 +102,7 @@ export function createPlayServer(options: PlayOptions) {
       if (!ok) { ws.terminate(); continue; }
       alive.set(ws, false); ws.ping();
     }
-    try { hub.sweep(); } catch { /* counters only */ }
+    try { hub.sweep(); tickets.sweep(); } catch { /* counters only */ }
   }, LIMITS.heartbeatMs);
   heartbeat.unref();
 

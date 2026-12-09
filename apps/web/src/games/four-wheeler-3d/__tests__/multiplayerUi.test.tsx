@@ -6,7 +6,7 @@ vi.mock("@/shared/components/ReadAloudButton", () => ({
 }));
 
 import { StartScreen } from "../components/StartScreen";
-import { PinPad, NAME_WARNING, NO_BAD_WORDS } from "../components/multiplayer/PlayChoice";
+import { PinPad, NAME_WARNING, NO_BAD_WORDS, REAL_NAME } from "../components/multiplayer/PlayChoice";
 import { MultiplayerHud } from "../components/multiplayer/MultiplayerHud";
 import { useFourWheeler3dStore } from "../lib/store";
 import { handleServerMessage, showAlert, stopMultiplayer, useMultiplayerStore } from "../multiplayer/session";
@@ -112,7 +112,7 @@ describe("the PIN pad", () => {
 describe("in the game", () => {
   it("shows the PIN big at the top left, with Share and Leave game", () => {
     act(() => {
-      handleServerMessage({ t: "hi", id: "meeeeeeeee", room: "friends", pin: "482913", freeChat: true, name: "Speedy Moose 42", players: [] }, 0);
+      handleServerMessage({ t: "hi", host: null, locked: false, back: null, id: "meeeeeeeee", room: "friends", pin: "482913", freeChat: true, name: "Speedy Moose 42", players: [] }, 0);
     });
     const { container } = render(<MultiplayerHud onHint={() => {}} />);
     const pin = screen.getByTestId("fw-mp-pin");
@@ -125,7 +125,7 @@ describe("in the game", () => {
 
   it("shows the do-not-shoot message big in the middle", () => {
     act(() => {
-      handleServerMessage({ t: "hi", id: "meeeeeeeee", room: "everybody", pin: null, freeChat: true, name: "Me", players: [] }, 0);
+      handleServerMessage({ t: "hi", host: null, locked: false, back: null, id: "meeeeeeeee", room: "everybody", pin: null, freeChat: true, name: "Me", players: [] }, 0);
       showAlert("🛑 Do not shoot other people.");
     });
     render(<MultiplayerHud onHint={() => {}} />);
@@ -135,7 +135,7 @@ describe("in the game", () => {
   it("Leave game goes back to playing alone", () => {
     const hints: string[] = [];
     act(() => {
-      handleServerMessage({ t: "hi", id: "meeeeeeeee", room: "everybody", pin: null, freeChat: true, name: "Me", players: [] }, 0);
+      handleServerMessage({ t: "hi", host: null, locked: false, back: null, id: "meeeeeeeee", room: "everybody", pin: null, freeChat: true, name: "Me", players: [] }, 0);
     });
     render(<MultiplayerHud onHint={(t) => hints.push(t)} />);
     fireEvent.click(screen.getByRole("button", { name: /Leave game/ }));
@@ -145,7 +145,7 @@ describe("in the game", () => {
 
   it("deletes bad words in the chat box as they are typed", () => {
     act(() => {
-      handleServerMessage({ t: "hi", id: "meeeeeeeee", room: "friends", pin: "111111", freeChat: true, name: "Me", players: [] }, 0);
+      handleServerMessage({ t: "hi", host: null, locked: false, back: null, id: "meeeeeeeee", room: "friends", pin: "111111", freeChat: true, name: "Me", players: [] }, 0);
     });
     render(<MultiplayerHud onHint={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
@@ -157,7 +157,7 @@ describe("in the game", () => {
 
   it("keeps personal info on the device: a blocked line only the sender sees", () => {
     act(() => {
-      handleServerMessage({ t: "hi", id: "meeeeeeeee", room: "friends", pin: "111111", freeChat: true, name: "Me", players: [] }, 0);
+      handleServerMessage({ t: "hi", host: null, locked: false, back: null, id: "meeeeeeeee", room: "friends", pin: "111111", freeChat: true, name: "Me", players: [] }, 0);
     });
     render(<MultiplayerHud onHint={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
@@ -169,7 +169,7 @@ describe("in the game", () => {
 
   it("offers quick chat and the four emotes in every room; typed chat only when allowed", () => {
     act(() => {
-      handleServerMessage({ t: "hi", id: "meeeeeeeee", room: "everybody", pin: null, freeChat: false, name: "Me", players: [{ id: "otherrrrrr", name: "Happy Otter 7", r: "atv", p: "#ff0000" }] }, 0);
+      handleServerMessage({ t: "hi", host: null, locked: false, back: null, id: "meeeeeeeee", room: "everybody", pin: null, freeChat: false, name: "Me", players: [{ id: "otherrrrrr", name: "Happy Otter 7", r: "atv", p: "#ff0000" }] }, 0);
     });
     render(<MultiplayerHud onHint={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
@@ -177,5 +177,66 @@ describe("in the game", () => {
     expect(screen.getByRole("button", { name: "Race me! 🏁" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /^Emote / })).toHaveLength(4);
     expect(screen.getByRole("button", { name: "🔇 Mute" })).toBeInTheDocument();
+  });
+});
+
+describe("host controls and reporting", () => {
+  const friend = { id: "friendxxxx", name: "Happy Otter 7", r: "atv" as const, p: "#ff0000" };
+
+  it("the host gets Lock game and Remove player; a guest does not", () => {
+    act(() => {
+      handleServerMessage({ t: "hi", host: "meeeeeeeee", locked: false, back: "abcdefghijklmnop", id: "meeeeeeeee", room: "friends", pin: "111111", freeChat: true, name: "Me", players: [friend] }, 0);
+    });
+    const { unmount } = render(<MultiplayerHud onHint={() => {}} />);
+    expect(screen.getByRole("button", { name: "🔓 Lock game" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
+    expect(screen.getByRole("button", { name: "Remove Happy Otter 7 from your game" })).toBeInTheDocument();
+    act(() => handleServerMessage({ t: "room", host: "meeeeeeeee", locked: true }, 0));
+    expect(screen.getByRole("button", { name: "🔒 Locked" })).toHaveAttribute("aria-pressed", "true");
+    unmount();
+    act(() => handleServerMessage({ t: "room", host: friend.id, locked: true }, 0));
+    render(<MultiplayerHud onHint={() => {}} />);
+    expect(screen.queryByRole("button", { name: /Lock game|Locked/ })).not.toBeInTheDocument();
+  });
+
+  it("Report hides and mutes a player for you, and nothing is sent", () => {
+    act(() => {
+      handleServerMessage({ t: "hi", host: null, locked: false, back: null, id: "meeeeeeeee", room: "everybody", pin: null, freeChat: true, name: "Me", players: [friend] }, 0);
+      handleServerMessage({ t: "c", id: friend.id, text: "hello" }, 0);
+    });
+    render(<MultiplayerHud onHint={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Report Happy Otter 7" }));
+    const state = useMultiplayerStore.getState();
+    expect(state.reported[friend.id]).toBe(true);
+    expect(state.muted[friend.id]).toBe(true);
+    expect(state.chat.some((line) => line.id === friend.id)).toBe(false);
+    expect(screen.queryByRole("button", { name: "Report Happy Otter 7" })).not.toBeInTheDocument();
+    act(() => handleServerMessage({ t: "c", id: friend.id, text: "are you there" }, 0));
+    expect(useMultiplayerStore.getState().chat.some((line) => line.id === friend.id)).toBe(false);
+  });
+
+  it("being removed ends the game and says so", () => {
+    act(() => {
+      handleServerMessage({ t: "hi", host: friend.id, locked: false, back: null, id: "meeeeeeeee", room: "friends", pin: "111111", freeChat: true, name: "Me", players: [friend] }, 0);
+      handleServerMessage({ t: "no", code: "removed" }, 0);
+    });
+    expect(useMultiplayerStore.getState()).toMatchObject({ status: "error", error: "removed", roster: {} });
+  });
+
+  it("a chat pause shows as a line only you see", () => {
+    act(() => {
+      handleServerMessage({ t: "hi", host: null, locked: false, back: null, id: "meeeeeeeee", room: "everybody", pin: null, freeChat: true, name: "Me", players: [] }, 0);
+      handleServerMessage({ t: "no", code: "chat_paused" }, 0);
+    });
+    expect(useMultiplayerStore.getState().chat.at(-1)).toMatchObject({ text: "Chat paused for a bit 🛡️", system: true });
+  });
+
+  it("asks for a fun nickname instead of a real-looking name", () => {
+    openChoices();
+    fireEvent.click(screen.getByRole("button", { name: /Play with everybody/ }));
+    fireEvent.change(screen.getByLabelText(NAME_WARNING), { target: { value: "Jake Smith" } });
+    fireEvent.click(screen.getByRole("button", { name: /Let's go|Join/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent(REAL_NAME);
   });
 });

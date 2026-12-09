@@ -42,6 +42,8 @@ import {
   setMultiplayerHooks,
   setPresenceSource,
   showAlert,
+  removePlayer,
+  reportPlayer,
   toggleMute,
   useMultiplayerStore,
 } from "../../multiplayer/session";
@@ -89,7 +91,8 @@ function localPresence(): { ride: RideType; paint: string; anim: Anim } {
 
 export function MultiplayerLayer() {
   const status = useMultiplayerStore((s) => s.status);
-  const ids = useMultiplayerStore((s) => Object.keys(s.roster).join(","));
+  // Players you reported are gone for you: not drawn, not solid, not heard.
+  const ids = useMultiplayerStore((s) => Object.keys(s.roster).filter((id) => !s.reported[id]).join(","));
   if (status !== "in" && status !== "connecting") return null;
   return (
     <>
@@ -261,6 +264,8 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
   const player = useMultiplayerStore((s) => s.roster[id]);
   const muted = useMultiplayerStore((s) => Boolean(s.muted[id]));
   const bubble = useMultiplayerStore((s) => s.bubbles[id]);
+  // PIN games: the host gets a Remove button on every tag.
+  const canRemove = useMultiplayerStore((s) => s.room === "friends" && s.host !== null && s.host === s.myId);
   const { playerPos } = useGameContext();
   const group = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
@@ -400,6 +405,25 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
               >
                 {muted ? "🔈" : "🔇"}
               </button>
+              <button
+                type="button"
+                className="fw-mp-mute"
+                aria-label={`Report ${player.name}`}
+                title="Report: hide this player for you"
+                onClick={() => reportPlayer(id)}
+              >
+                🚩
+              </button>
+              {canRemove && (
+                <button
+                  type="button"
+                  className="fw-mp-mute"
+                  aria-label={`Remove ${player.name} from your game`}
+                  onClick={() => removePlayer(id)}
+                >
+                  🚪
+                </button>
+              )}
             </div>
           </div>
         </Html>

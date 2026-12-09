@@ -65,6 +65,34 @@ export const LIMITS = {
   pinTtlMs: 6 * 60 * 60_000,
   /** Server ping interval, ms; a socket that misses one pong is dropped. */
   heartbeatMs: 15_000,
+  /** When wrong PINs pass the server-wide limit, every PIN join waits this long, ms... */
+  pinSlowMs: 4000,
+  /** ...and PINs are checked at most this many a second, server-wide, in order. */
+  pinChecksPerSecondBusy: 1,
+  /** PIN joins waiting in that line at most (then "busy"); one per IP. */
+  pinQueueMax: 128,
+  /** PIN rooms one IP may have open at once (empty ones waiting for a friend count). */
+  roomsPerIpLive: 8,
+  /** A socket must join a room this soon after connecting, ms. */
+  joinTimeoutMs: 10_000,
+  /** A joined socket that sends no position this long is closed, ms. */
+  idleMs: 3 * 60_000,
+  /** Every socket is closed after this long; the game reconnects on its own, ms. */
+  socketLifeMs: 60 * 60_000,
+  /** Sockets one live ticket may open (a reconnect fetches a new ticket). */
+  socketsPerTicket: 2,
+  /** One player can be bumped at most this often, by anyone, ms. */
+  bumpTargetMs: 1500,
+  /** Blocked chat lines in this window... */
+  chatStrikeWindowMs: 5 * 60_000,
+  /** ...this many of them pause that player's typed chat... */
+  chatStrikes: 3,
+  /** ...for this long, ms. */
+  chatPauseMs: 10 * 60_000,
+  /** Chat pauses before a player is taken out of "Play with everybody". */
+  pausesBeforeRemoval: 2,
+  /** How long that removal lasts for the address, ms. */
+  publicBanMs: 30 * 60_000,
 } as const;
 
 /** The world is 4000 m square around the origin (lib/constants.ts WORLD). */
@@ -151,7 +179,8 @@ const playerId = z.string().regex(/^[a-z0-9]{10}$/);
 /** Everything a browser may send. `.strict()` drops unknown fields. */
 export const clientMessage = z.discriminatedUnion("t", [
   // A PIN only (and always) with "pin".
-  z.object({ t: z.literal("join"), how: z.enum(["new", "pin", "everybody"]), pin: pin.optional(), name, ride, paint })
+  // `back`: the rejoin key from "hi", so a dropped player gets back into a locked game.
+  z.object({ t: z.literal("join"), how: z.enum(["new", "pin", "everybody"]), pin: pin.optional(), back: z.string().regex(/^[A-Za-z0-9_-]{16}$/).optional(), name, ride, paint })
     .strict()
     .refine((m) => (m.how === "pin") === (m.pin !== undefined)),
   z.object({
@@ -164,6 +193,9 @@ export const clientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("c"), text: z.string().min(1).max(LIMITS.chatChars * 2) }).strict(),
   z.object({ t: z.literal("q"), q: z.enum(QUICK_CHAT_IDS) }).strict(),
   z.object({ t: z.literal("b"), to: playerId, dx: finite, dz: finite, s: finite }).strict(),
+  // Host only, PIN games: remove a player, lock the game.
+  z.object({ t: z.literal("k"), to: playerId }).strict(),
+  z.object({ t: z.literal("l"), on: z.boolean() }).strict(),
 ]);
 export type ClientMessage = z.infer<typeof clientMessage>;
 
@@ -179,11 +211,15 @@ export type RefusalCode =
   | "busy" // the server is full
   | "name" // the nickname is not allowed
   | "chat_blocked" // that chat message is not allowed (only the sender sees this)
-  | "chat_off"; // typed chat is switched off in this room
+  | "chat_off" // typed chat is switched off in this room
+  | "chat_paused" // too many blocked lines: typed chat is paused for a while
+  | "removed" // the host took you out of their game, or you were taken out of everybody
+  | "locked"; // the host locked this game
 
 /** Everything the server sends. */
 export type ServerMessage =
-  | { t: "hi"; id: string; room: RoomKind; pin: string | null; freeChat: boolean; name: string; players: PublicPlayer[] }
+  | { t: "hi"; id: string; room: RoomKind; pin: string | null; freeChat: boolean; name: string; players: PublicPlayer[]; host: string | null; locked: boolean; back: string | null }
+  | { t: "room"; host: string | null; locked: boolean }
   | { t: "add"; p: PublicPlayer }
   | { t: "rm"; id: string }
   | { t: "w"; s: PlayerState[] }
@@ -203,15 +239,25 @@ export function wrapAngle(a: number): number {
   return ((((a + Math.PI) % t) + t) % t) - Math.PI;
 }
 
-/** Keep a reported pose inside the world, rounded to centimeters. */
+/** Snap to a step (5 cm for positions): fewer digits on the wire, and tiny jitter is no change. */
+const step = (v: number, size: number) => round(Math.round(v / size) * size, 2);
+
+/** Keep a reported pose inside the world, snapped to 5 cm and 0.01 rad. */
 export function clampState(m: { x: number; y: number; z: number; h: number; v: number }) {
   return {
-    x: round(clamp(m.x, -BOUNDS.half, BOUNDS.half)),
-    y: round(clamp(m.y, BOUNDS.minY, BOUNDS.maxY)),
-    z: round(clamp(m.z, -BOUNDS.half, BOUNDS.half)),
-    h: round(wrapAngle(m.h), 3),
-    v: round(clamp(m.v, -BOUNDS.maxSpeed, BOUNDS.maxSpeed), 1),
+    x: step(clamp(m.x, -BOUNDS.half, BOUNDS.half), 0.05),
+    y: step(clamp(m.y, BOUNDS.minY, BOUNDS.maxY), 0.05),
+    z: step(clamp(m.z, -BOUNDS.half, BOUNDS.half), 0.05),
+    h: round(wrapAngle(m.h), 2),
+    v: step(clamp(m.v, -BOUNDS.maxSpeed, BOUNDS.maxSpeed), 0.5),
   };
+}
+
+/** Did a pose change enough to be worth sending again? */
+export function stateChanged(a: Omit<PlayerState, "id">, b: Omit<PlayerState, "id"> | undefined): boolean {
+  if (!b) return true;
+  return a.a !== b.a || a.r !== b.r || a.p !== b.p || Math.abs(a.x - b.x) >= 0.05 || Math.abs(a.y - b.y) >= 0.05 ||
+    Math.abs(a.z - b.z) >= 0.05 || Math.abs(wrapAngle(a.h - b.h)) >= 0.01 || Math.abs(a.v - b.v) >= 0.5;
 }
 
 /** A bump's push: a unit direction on the ground and a strength 0..1. */

@@ -10,12 +10,21 @@
  * Privacy: a member is known only by a random id made here, per connection.
  * The hub never sees an account id, an email or a name from the account, and
  * it never sends anyone's IP (it keeps the IP only to count limits).
+ *
+ * Safety, besides the text filter: blocked chat lines count as strikes (3 in
+ * 5 minutes pause typed chat for 10; two pauses take a player out of "Play
+ * with everybody"), PIN guessing is limited per socket, per IP and
+ * server-wide (past the server-wide limit every PIN join waits in one slow
+ * line), the host of a PIN game can remove players and lock the game, idle
+ * and old sockets are closed, a hidden player sees no one and cannot chat,
+ * and bumps need two players who really were next to each other.
  */
 import { randomBytes, randomInt } from "node:crypto";
 import {
   clampBump,
   clampState,
   LIMITS,
+  stateChanged,
   parseClientMessage,
   type Anim,
   type PlayerState,
@@ -58,6 +67,17 @@ type Member = {
   r: RideType;
   p: string;
   state: PlayerState | null;
+  /** The pose before `state`, for the bump check. */
+  prevState: PlayerState | null;
+  /** The pose each other member last got from us (delta snapshots). */
+  needsFull: boolean;
+  connectedAt: number;
+  /** This socket is closed (and the game reconnects) after this long: an hour, give or take. */
+  lifeMs: number;
+  joinedAt: number;
+  /** The rejoin key sent in "hi", and the one this socket came back with. */
+  back: string | null;
+  backWith: string | null;
   tokens: number;
   tokensAt: number;
   strikes: number[];
@@ -66,9 +86,17 @@ type Member = {
   lastEmote: number;
   lastHorn: number;
   lastBump: number;
+  /** When anyone last bumped this player. */
+  lastBumped: number;
   pinFailures: number;
-  /** Digits sent in number-only chat lines lately (a phone number split up). */
+  /** Waiting in the slow PIN line. */
+  pinWaiting: boolean;
+  /** Digits sent in chat lately (a phone number split up over several lines). */
   digits: { at: number; n: number }[];
+  /** Blocked chat lines lately, and the chat pause they caused. */
+  chatBlocks: number[];
+  chatPausedUntil: number;
+  chatPauses: number;
 };
 
 type Room = {
@@ -80,6 +108,18 @@ type Room = {
   createdAt: number;
   emptySince: number | null;
   dirty: boolean;
+  /** PIN games: who may remove players and lock it; the address that made it. */
+  host: string | null;
+  creatorIp: string | null;
+  locked: boolean;
+  /** Addresses the host removed: they cannot come back into this game. */
+  banned: Set<string>;
+  /** Rejoin keys of everyone who was in this game (a dropped phone comes back, even when locked). */
+  backKeys: Set<string>;
+  /** The maker's rejoin key: coming back with it makes you host again. */
+  hostBack: string | null;
+  /** What each player's pose was when it was last sent to the room. */
+  sent: Map<string, PlayerState>;
 };
 
 export type HubOptions = {
@@ -101,6 +141,9 @@ export function randomPlayerId(): string {
   return id;
 }
 
+/** Close codes the game knows: reconnect quietly after these. */
+export const CLOSE_REFRESH = 4000;
+
 export class PlayHub {
   private readonly members = new Map<string, Member>();
   private readonly rooms = new Map<string, Room>();
@@ -108,7 +151,14 @@ export class PlayHub {
   private readonly ipSockets = new Map<string, number>();
   private readonly ipCreates = new Map<string, number[]>();
   private readonly ipPinFailures = new Map<string, number[]>();
+  private readonly publicBans = new Map<string, number>();
   private globalPinFailures: number[] = [];
+  /** The slow PIN line, used only while the server-wide wrong-PIN limit is hit. */
+  private pinQueue: { m: Member; pin: string; due: number }[] = [];
+  private readonly pinQueueIps = new Set<string>();
+  private pinTokens = 0;
+  private pinTokensAt = 0;
+  private lastReap = 0;
   private roomCounter = 0;
   private readonly now: () => number;
   private readonly pinNumber: () => number;
@@ -136,10 +186,11 @@ export class PlayHub {
     while (this.members.has(id)) id = this.playerId();
     const now = this.now();
     this.members.set(id, {
-      id, conn, ip, room: null, name: "", r: "foot", p: "#e0241f", state: null,
-      tokens: this.limits.messageBurst, tokensAt: now, strikes: [],
+      id, conn, ip, room: null, name: "", r: "foot", p: "#e0241f", state: null, prevState: null, needsFull: true,
+      connectedAt: now, lifeMs: this.limits.socketLifeMs * (0.9 + Math.random() * 0.2), joinedAt: 0, back: null, backWith: null, tokens: this.limits.messageBurst, tokensAt: now, strikes: [],
       lastState: -Infinity, lastChat: -Infinity, lastEmote: -Infinity, lastHorn: -Infinity,
-      lastBump: -Infinity, pinFailures: 0, digits: [],
+      lastBump: -Infinity, lastBumped: -Infinity, pinFailures: 0, pinWaiting: false, digits: [],
+      chatBlocks: [], chatPausedUntil: 0, chatPauses: 0,
     });
     this.ipSockets.set(ip, (this.ipSockets.get(ip) ?? 0) + 1);
     return id;
@@ -167,93 +218,115 @@ export class PlayHub {
     const msg = parseClientMessage(raw);
     if (!msg) return this.strike(m, now);
     if (msg.t === "join") {
-      if (m.room) return;
+      if (m.room || m.pinWaiting) return;
       const name = checkName(msg.name);
       if (!name.ok) return this.refuse(m, "name");
       m.name = name.name;
       m.r = msg.ride as RideType;
       m.p = msg.paint.toLowerCase();
+      m.backWith = msg.back ?? null;
       if (msg.how === "new") return this.createRoom(m, now);
       if (msg.how === "pin") return this.joinPin(m, msg.pin ?? "", now);
       return this.joinEverybody(m, now);
     }
     const room = m.room;
     if (!room) return;
+    // A hidden player (off in space) is not in the world: no chat, no horn, no bumps.
+    const hidden = m.state?.a === "hidden";
     switch (msg.t) {
       case "s": {
         if (now - m.lastState < 1000 / this.limits.stateHz) return;
         m.lastState = now;
         m.r = msg.r as RideType;
         m.p = msg.p.toLowerCase();
+        const wasHidden = m.state?.a === "hidden";
+        m.prevState = m.state;
         m.state = { id: m.id, ...clampState(msg), a: msg.a as Anim, r: m.r, p: m.p };
+        // Back from hiding: this player gets everyone's pose again.
+        if (wasHidden && m.state.a !== "hidden") m.needsFull = true;
         room.dirty = true;
         return;
       }
       case "e":
-        if (now - m.lastEmote < this.limits.emoteMs) return;
+        if (hidden || now - m.lastEmote < this.limits.emoteMs) return;
         m.lastEmote = now;
         return this.broadcast(room, { t: "e", id: m.id, e: msg.e });
       case "h":
-        if (now - m.lastHorn < this.limits.hornMs) return;
+        if (hidden || now - m.lastHorn < this.limits.hornMs) return;
         m.lastHorn = now;
         return this.broadcast(room, { t: "h", id: m.id }, m.id);
       case "q":
-        if (now - m.lastChat < this.limits.chatMs) return;
+        if (hidden || now - m.lastChat < this.limits.chatMs) return;
         m.lastChat = now;
         return this.broadcast(room, { t: "q", id: m.id, q: msg.q });
-      case "c": {
-        if (now - m.lastChat < this.limits.chatMs) return;
+      case "c":
+        if (hidden || now - m.lastChat < this.limits.chatMs) return;
         m.lastChat = now;
-        if (!this.freeChat(room)) return this.refuse(m, "chat_off");
-        const checked = checkChat(msg.text);
-        // Only the sender hears about a blocked line. Its words go nowhere.
-        if (!checked.ok) return this.refuse(m, "chat_blocked");
-        // A phone number sent a few digits at a time ("555", "123", "4567").
-        const digits = numberDigits(msg.text);
-        if (digits) {
-          m.digits = m.digits.filter((d) => now - d.at < 60_000);
-          m.digits.push({ at: now, n: digits });
-          if (m.digits.reduce((sum, d) => sum + d.n, 0) >= 5) return this.refuse(m, "chat_blocked");
-        }
-        return this.broadcast(room, { t: "c", id: m.id, text: checked.text });
-      }
-      case "b": {
-        if (now - m.lastBump < this.limits.bumpMs) return;
-        const target = room.members.get(msg.to);
-        if (!target || target === m || !m.state || !target.state) return;
-        // Anti-cheat: only players actually next to each other can bump.
-        const gap = Math.hypot(m.state.x - target.state.x, m.state.y - target.state.y, m.state.z - target.state.z);
-        if (gap > this.limits.bumpRange) return;
-        const push = clampBump(msg);
-        if (!push) return;
-        m.lastBump = now;
-        return this.sendTo(target, { t: "b", from: m.id, ...push });
-      }
+        return this.chat(m, room, msg.text, now);
+      case "b":
+        if (hidden) return;
+        return this.bump(m, room, msg, now);
+      case "k":
+        return this.removePlayer(m, room, msg.to);
+      case "l":
+        if (room.kind !== "friends" || room.host !== m.id) return;
+        room.locked = msg.on;
+        return this.broadcast(room, { t: "room", host: room.host, locked: room.locked });
     }
   }
 
-  /** The 10 Hz beat: send changed rooms their snapshot, expire empty PINs. */
+  /** The 10 Hz beat: send what changed, expire empty PINs, run the slow PIN line, close idle sockets. */
   tick(): void {
     const now = this.now();
+    this.runPinQueue(now);
+    if (now - this.lastReap >= 1000) {
+      this.lastReap = now;
+      this.reap(now);
+    }
     for (const room of this.rooms.values()) {
       if (room.members.size === 0) {
         const expired = room.kind === "everybody" || now - (room.emptySince ?? now) >= this.limits.emptyRoomGraceMs;
         if (expired) this.deleteRoom(room);
         continue;
       }
-      if (!room.dirty) continue;
+      const fresh = [...room.members.values()].some((m) => m.needsFull);
+      if (!room.dirty && !fresh) continue;
       room.dirty = false;
-      const states: PlayerState[] = [];
-      for (const member of room.members.values()) if (member.state) states.push(member.state);
-      const frame = JSON.stringify({ t: "w", s: states } satisfies ServerMessage);
-      for (const member of room.members.values())
-        if (member.conn.buffered() < 64 * 1024) member.conn.send(frame);
+      // Only poses that changed since they were last sent (5 cm, 0.01 rad).
+      const changed: PlayerState[] = [];
+      const all: PlayerState[] = [];
+      for (const member of room.members.values()) {
+        if (!member.state) continue;
+        all.push(member.state);
+        if (stateChanged(member.state, room.sent.get(member.id))) {
+          changed.push(member.state);
+          room.sent.set(member.id, member.state);
+        }
+      }
+      const deltaFrame = changed.length ? JSON.stringify({ t: "w", s: changed } satisfies ServerMessage) : null;
+      for (const member of room.members.values()) {
+        if (member.conn.buffered() >= 64 * 1024) {
+          member.needsFull = true; // skipped: catch up with everything next time
+          continue;
+        }
+        // A hidden player sees only themselves.
+        if (member.state?.a === "hidden") {
+          member.needsFull = true;
+          continue;
+        }
+        if (member.needsFull) {
+          member.needsFull = false;
+          const others = all.filter((st) => st.a !== "hidden" || st.id === member.id);
+          if (others.length) member.conn.send(JSON.stringify({ t: "w", s: others } satisfies ServerMessage));
+        } else if (deltaFrame) member.conn.send(deltaFrame);
+      }
     }
   }
 
   /** Forget old limit counters so the maps cannot grow forever. */
   sweep(): void {
-    const cutoff = this.now() - this.limits.windowMs;
+    const now = this.now();
+    const cutoff = now - this.limits.windowMs;
     for (const map of [this.ipCreates, this.ipPinFailures])
       for (const [ip, times] of map) {
         const kept = times.filter((t) => t > cutoff);
@@ -261,16 +334,17 @@ export class PlayHub {
         else map.delete(ip);
       }
     this.globalPinFailures = this.globalPinFailures.filter((t) => t > cutoff);
+    for (const [ip, until] of this.publicBans) if (until <= now) this.publicBans.delete(ip);
   }
 
   stats() {
-    return { sockets: this.members.size, rooms: this.rooms.size, pins: this.pins.size };
+    return { sockets: this.members.size, rooms: this.rooms.size, pins: this.pins.size, pinQueue: this.pinQueue.length };
   }
 
   /** Test and operator view of one room, by PIN. */
   roomByPin(pin: string) {
     const room = this.pins.get(pin);
-    return room ? { kind: room.kind, size: room.members.size, emptySince: room.emptySince } : null;
+    return room ? { kind: room.kind, size: room.members.size, emptySince: room.emptySince, host: room.host, locked: room.locked } : null;
   }
 
   shardSizes(): number[] {
@@ -282,6 +356,8 @@ export class PlayHub {
     this.members.clear();
     this.rooms.clear();
     this.pins.clear();
+    this.pinQueue = [];
+    this.pinQueueIps.clear();
   }
 
   // -------------------------------------------------------------------------
@@ -302,9 +378,87 @@ export class PlayHub {
     return kept;
   }
 
+  private chat(m: Member, room: Room, text: string, now: number) {
+    if (!this.freeChat(room)) return this.refuse(m, "chat_off");
+    if (now < m.chatPausedUntil) return this.refuse(m, "chat_paused");
+    const checked = checkChat(text);
+    // Only the sender hears about a blocked line. Its words go nowhere.
+    if (!checked.ok) {
+      if (checked.reason === "empty") return;
+      return this.chatStrike(m, room, now);
+    }
+    // A phone number sent a few digits at a time ("555", "then 123", "4567"):
+    // every digit and number word counts, for a few minutes.
+    const digits = numberDigits(text);
+    if (digits) {
+      m.digits = m.digits.filter((d) => now - d.at < 3 * 60_000);
+      if (m.digits.reduce((sum, d) => sum + d.n, 0) + digits >= 7) return this.refuse(m, "chat_blocked");
+      m.digits.push({ at: now, n: digits });
+    }
+    return this.broadcast(room, { t: "c", id: m.id, text: checked.text });
+  }
+
+  /** A blocked line. Three in five minutes pause typed chat; two pauses end "everybody". */
+  private chatStrike(m: Member, room: Room, now: number) {
+    m.chatBlocks = m.chatBlocks.filter((t) => now - t < this.limits.chatStrikeWindowMs);
+    m.chatBlocks.push(now);
+    if (m.chatBlocks.length < this.limits.chatStrikes) return this.refuse(m, "chat_blocked");
+    m.chatBlocks = [];
+    m.chatPausedUntil = now + this.limits.chatPauseMs;
+    m.chatPauses += 1;
+    this.refuse(m, "chat_paused");
+    if (room.kind === "everybody" && m.chatPauses >= this.limits.pausesBeforeRemoval) {
+      this.publicBans.set(m.ip, now + this.limits.publicBanMs);
+      this.leave(m);
+      this.refuse(m, "removed");
+    }
+  }
+
+  private bump(m: Member, room: Room, msg: { to: string; dx: number; dz: number; s: number }, now: number) {
+    if (now - m.lastBump < this.limits.bumpMs) return;
+    const target = room.members.get(msg.to);
+    if (!target || target === m || !m.state || !target.state || target.state.a === "hidden") return;
+    // Anyone bumps one player at most every 1.5 s, all together.
+    if (now - target.lastBumped < this.limits.bumpTargetMs) return;
+    // Anti-cheat: only players actually next to each other can bump, now and
+    // one pose earlier (a teleport right onto someone does not count).
+    const gap = (a: PlayerState, b: PlayerState) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    if (gap(m.state, target.state) > this.limits.bumpRange) return;
+    if (!m.prevState || gap(m.prevState, target.state) > this.limits.bumpRange * 2) return;
+    const push = clampBump(msg);
+    if (!push) return;
+    m.lastBump = now;
+    target.lastBumped = now;
+    return this.sendTo(target, { t: "b", from: m.id, ...push });
+  }
+
+  /** The host takes a player out of their PIN game. They cannot come back to it. */
+  private removePlayer(m: Member, room: Room, to: string) {
+    if (room.kind !== "friends" || room.host !== m.id || to === m.id) return;
+    const target = room.members.get(to);
+    if (!target) return;
+    room.banned.add(target.ip);
+    if (target.back) room.backKeys.delete(target.back);
+    this.leave(target);
+    this.refuse(target, "removed");
+  }
+
+  /** Close sockets that never joined, went quiet, or are simply old (the game reconnects). */
+  private reap(now: number) {
+    for (const m of this.members.values()) {
+      if (!m.room && !m.pinWaiting && now - m.connectedAt > this.limits.joinTimeoutMs) m.conn.close(1008, "Join a game first");
+      else if (m.room && now - Math.max(m.joinedAt, m.lastState) > this.limits.idleMs) m.conn.close(CLOSE_REFRESH, "Idle");
+      else if (now - m.connectedAt > m.lifeMs) m.conn.close(CLOSE_REFRESH, "Refresh");
+    }
+  }
+
   private createRoom(m: Member, now: number) {
     const creates = this.recent(this.ipCreates, m.ip, now);
     if (creates.length >= this.limits.roomsPerIpPerWindow) return this.refuse(m, "slow");
+    // PIN rooms one address keeps open at once, the empty ones waiting for a friend included.
+    let live = 0;
+    for (const room of this.pins.values()) if (room.creatorIp === m.ip) live++;
+    if (live >= this.limits.roomsPerIpLive) return this.refuse(m, "slow");
     if (this.rooms.size >= this.limits.roomsTotal) return this.refuse(m, "busy");
     let pin = "";
     for (let tries = 0; tries < 64 && (!pin || this.pins.has(pin)); tries++)
@@ -312,32 +466,59 @@ export class PlayHub {
     if (this.pins.has(pin)) return this.refuse(m, "busy");
     creates.push(now);
     const room = this.newRoom("friends", pin, 0, now);
+    room.creatorIp = m.ip; // enter() makes the maker the host
     this.pins.set(pin, room);
-    this.enter(m, room);
+    this.enter(m, room, now);
   }
 
   private joinPin(m: Member, pin: string, now: number) {
     const fails = this.recent(this.ipPinFailures, m.ip, now);
+    if (fails.length >= this.limits.pinFailuresPerIpPerWindow) return this.refuse(m, "slow");
     this.globalPinFailures = this.globalPinFailures.filter((t) => now - t < this.limits.windowMs);
-    // The server-wide cap slows guessers only: an address with no wrong PIN
-    // lately still gets in, so nobody can lock every kid out of PIN games.
-    const guessing = fails.length > 0 || m.pinFailures > 0;
-    if (fails.length >= this.limits.pinFailuresPerIpPerWindow || (guessing && this.globalPinFailures.length >= this.limits.pinFailuresGlobalPerWindow))
-      return this.refuse(m, "slow");
+    if (this.globalPinFailures.length < this.limits.pinFailuresGlobalPerWindow) return this.checkPin(m, pin, now);
+    // Someone is guessing PINs from many addresses: every PIN join now waits
+    // in one line, checked a few a second, server-wide. Real friends still
+    // get in (a little slower); guessers get very few tries.
+    if (this.pinQueueIps.has(m.ip)) return this.refuse(m, "slow");
+    if (this.pinQueue.length >= this.limits.pinQueueMax) return this.refuse(m, "busy");
+    m.pinWaiting = true;
+    this.pinQueueIps.add(m.ip);
+    this.pinQueue.push({ m, pin, due: now + this.limits.pinSlowMs });
+  }
+
+  private runPinQueue(now: number) {
+    const rate = this.limits.pinChecksPerSecondBusy;
+    this.pinTokens = Math.min(rate, this.pinTokens + ((now - this.pinTokensAt) / 1000) * rate);
+    this.pinTokensAt = now;
+    while (this.pinQueue.length && this.pinQueue[0].due <= now && this.pinTokens >= 1) {
+      const { m, pin } = this.pinQueue.shift()!;
+      this.pinQueueIps.delete(m.ip);
+      m.pinWaiting = false;
+      if (!this.members.has(m.id) || m.room) continue;
+      this.pinTokens -= 1;
+      this.checkPin(m, pin, now);
+    }
+  }
+
+  private checkPin(m: Member, pin: string, now: number) {
     const room = this.pins.get(pin);
     if (!room || now - room.createdAt > this.limits.pinTtlMs) {
-      fails.push(now);
+      this.recent(this.ipPinFailures, m.ip, now).push(now);
       this.globalPinFailures.push(now);
       m.pinFailures += 1;
       this.refuse(m, "bad_pin");
       if (m.pinFailures >= this.limits.pinFailuresPerSocket) m.conn.close(1008, "Too many tries");
       return;
     }
+    if (room.banned.has(m.ip)) return this.refuse(m, "removed");
+    const comingBack = m.backWith !== null && room.backKeys.has(m.backWith);
+    if (room.locked && !comingBack) return this.refuse(m, "locked");
     if (room.members.size >= this.limits.friendsRoomSize) return this.refuse(m, "full");
-    this.enter(m, room);
+    this.enter(m, room, now);
   }
 
   private joinEverybody(m: Member, now: number) {
+    if ((this.publicBans.get(m.ip) ?? 0) > now) return this.refuse(m, "removed");
     // Fill the lowest-numbered shard with room, so players meet each other.
     const shards = [...this.rooms.values()].filter((r) => r.kind === "everybody").sort((a, b) => a.shard - b.shard);
     let room = shards.find((r) => r.members.size < this.limits.publicRoomSize);
@@ -347,21 +528,45 @@ export class PlayHub {
       for (const r of shards) if (r.shard === shard) shard++;
       room = this.newRoom("everybody", null, shard, now);
     }
-    this.enter(m, room);
+    this.enter(m, room, now);
   }
 
   private newRoom(kind: RoomKind, pin: string | null, shard: number, now: number): Room {
-    const room: Room = { id: `r${++this.roomCounter}`, kind, pin, shard, members: new Map(), createdAt: now, emptySince: null, dirty: false };
+    const room: Room = {
+      id: `r${++this.roomCounter}`, kind, pin, shard, members: new Map(), createdAt: now, emptySince: null, dirty: false,
+      host: null, creatorIp: null, locked: false, banned: new Set(), sent: new Map(), backKeys: new Set(), hostBack: null,
+    };
     this.rooms.set(room.id, room);
     return room;
   }
 
-  private enter(m: Member, room: Room) {
+  private enter(m: Member, room: Room, now: number) {
     const others: PublicPlayer[] = [...room.members.values()].map((o) => this.publicPlayer(o));
     room.members.set(m.id, m);
     room.emptySince = null;
+    m.back = null;
+    if (room.kind === "friends") {
+      // Keep your rejoin key if you came back with one; otherwise a new one.
+      m.back = m.backWith !== null && room.backKeys.has(m.backWith) ? m.backWith : randomBytes(12).toString("base64url");
+      room.backKeys.add(m.back);
+      // The host coming back (a dropped phone, the hourly refresh) is host again;
+      // a PIN game whose host left gets the next player as host.
+      const hostReturns = room.hostBack !== null && m.back === room.hostBack;
+      if (hostReturns || !room.host || !room.members.has(room.host)) {
+        const changed = room.host !== m.id && others.length > 0;
+        room.host = m.id;
+        // The game's maker keeps the host key for good.
+        if (room.hostBack === null) room.hostBack = m.back;
+        if (changed) this.broadcast(room, { t: "room", host: room.host, locked: room.locked }, m.id);
+      }
+    }
     m.room = room;
-    this.sendTo(m, { t: "hi", id: m.id, room: room.kind, pin: room.pin, freeChat: this.freeChat(room), name: m.name, players: others });
+    m.joinedAt = now;
+    m.needsFull = true;
+    this.sendTo(m, {
+      t: "hi", id: m.id, room: room.kind, pin: room.pin, freeChat: this.freeChat(room), name: m.name, players: others,
+      host: room.host, locked: room.locked, back: m.back,
+    });
     this.broadcast(room, { t: "add", p: this.publicPlayer(m) }, m.id);
     room.dirty = true;
   }
@@ -370,9 +575,19 @@ export class PlayHub {
     const room = m.room;
     if (!room) return;
     room.members.delete(m.id);
+    room.sent.delete(m.id);
     m.room = null;
     m.state = null;
+    m.prevState = null;
     this.broadcast(room, { t: "rm", id: m.id });
+    if (room.host === m.id) {
+      const next = room.members.values().next().value;
+      room.host = next?.id ?? null;
+      // Someone else is host for now; the maker coming back is host again.
+      if (next) {
+        this.broadcast(room, { t: "room", host: room.host, locked: room.locked });
+      }
+    }
     if (room.members.size === 0) {
       if (room.kind === "everybody") this.deleteRoom(room);
       else room.emptySince = this.now();
