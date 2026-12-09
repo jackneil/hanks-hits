@@ -18,6 +18,8 @@
  *   - the army base and war: the army builder's own hints
  */
 
+import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
+
 export type FeatureHintId =
   | "fuel-hop-out"
   | "wrong-pump-gas"
@@ -40,7 +42,11 @@ export const FEATURE_HINTS: Record<FeatureHintId, string> = {
   "stunt-fans": "🌬️ Turn Fans ON to drive the half circle upside down!",
   "stunt-not-tesla":
     "🚀 Only a Tesla Roadster with Fans ON can hang on up there. Buy one at the dealership!",
-  "spreader-fill": "🌱 Press E to pour a bag of grass seed into the spreader.",
+  get "spreader-fill"() {
+    return isCoarsePointer()
+      ? "🌱 Walk up to the spreader and tap its button to pour in a bag of grass seed."
+      : "🌱 Press E to pour a bag of grass seed into the spreader.";
+  },
   "grass-growing": "🌱 Grass takes 2 game days to grow. Sleep at home to skip time!",
   "lift-winch":
     "💪 Too heavy to lift! Use a winch instead: walk to the front of a ride and tap Open Winch.",

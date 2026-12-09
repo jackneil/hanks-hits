@@ -1,5 +1,8 @@
+import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { defineUntouchedProgress, markSaved, settleOnLoad } from "@/shared/lib/untouchedProgress";
 import {
   type Card,
   type Difficulty,
@@ -10,6 +13,7 @@ import {
   createCards,
   calculateStars,
 } from "./constants";
+import { playSound } from "./sounds";
 
 // Progress that gets saved to database
 // Index signature required for AppProgressData compatibility
@@ -36,6 +40,8 @@ export type MemoryMatchProgress = {
 
 // Current game state
 export type GameState = {
+  /** Transient recording boundary, never part of saved progress. */
+  clipRunId: number;
   // Game board
   cards: Card[];
   flippedCards: number[]; // indices of currently flipped cards (max 2)
@@ -82,7 +88,7 @@ type GameActions = {
 };
 
 const defaultProgress: MemoryMatchProgress = {
-  updatedAt: Date.now(),
+  updatedAt: 0, // Untouched until a player action stamps it (shared/lib/progressStamp.ts).
   bestTimes: {
     easy: null,
     medium: null,
@@ -100,10 +106,25 @@ const defaultProgress: MemoryMatchProgress = {
   theme: "animals",
 };
 
+// The difficulty and theme pickers did not stamp the time before the
+// sync-time fix.
+const UNTOUCHED = defineUntouchedProgress("memory-match", {
+  defaults: defaultProgress,
+  timeKey: "updatedAt",
+  ignore: ["difficulty", "theme", "soundEnabled"],
+  // getProgress() adds the pickers, which the save keeps beside progress.
+  progressOf: (saved) => ({
+    ...(saved.progress as object),
+    difficulty: saved.difficulty ?? defaultProgress.difficulty,
+    theme: saved.theme ?? defaultProgress.theme,
+  }),
+});
+
 export const useMemoryMatchStore = create<GameState & GameActions>()(
   persist(
     (set, get) => ({
       // Initial state
+      clipRunId: 0,
       cards: createCards("medium", "animals"),
       flippedCards: [],
       matchedPairs: 0,
@@ -136,6 +157,7 @@ export const useMemoryMatchStore = create<GameState & GameActions>()(
         const isPlaying = true;
 
         // Flip the card
+        playSound("flip");
         const newCards = [...state.cards];
         newCards[cardIndex] = { ...card, isFlipped: true };
         const newFlippedCards = [...state.flippedCards, cardIndex];
@@ -172,6 +194,7 @@ export const useMemoryMatchStore = create<GameState & GameActions>()(
               const totalPairs = DIFFICULTIES[currentState.difficulty].pairs;
               const isWon = newMatchedPairs >= totalPairs;
 
+              playSound(isWon ? "win" : "match");
               if (isWon) {
                 const timeEnded = Date.now();
                 const elapsedTime = timeEnded - (currentState.timeStarted ?? timeEnded);
@@ -179,8 +202,13 @@ export const useMemoryMatchStore = create<GameState & GameActions>()(
                 const stars = calculateStars(moves, totalPairs);
                 const isPerfect = stars === 3;
 
-                // Update progress
-                const newProgress = { ...currentState.progress };
+                // Update progress. Copy the nested record and list: a change
+                // in place changed the previous state (and the defaults).
+                const newProgress = {
+                  ...currentState.progress,
+                  bestTimes: { ...currentState.progress.bestTimes },
+                  unlockedThemes: [...currentState.progress.unlockedThemes],
+                };
                 newProgress.updatedAt = Date.now();
                 newProgress.gamesPlayed += 1;
                 newProgress.gamesWon += 1;
@@ -228,6 +256,7 @@ export const useMemoryMatchStore = create<GameState & GameActions>()(
             }, TIMING.MATCH_CELEBRATION_MS);
           } else {
             // No match - flip cards back after delay
+            playSound("miss");
             setTimeout(() => {
               const currentState = get();
               const resetCards = [...currentState.cards];
@@ -254,8 +283,15 @@ export const useMemoryMatchStore = create<GameState & GameActions>()(
         const state = get();
         const newDifficulty = difficulty ?? state.difficulty;
         const newTheme = theme ?? state.theme;
+        // A new choice (the pickers) is a player's change of the synced
+        // settings: it stamps the time. The same choice keeps it.
+        const changed = newDifficulty !== state.difficulty || newTheme !== state.theme;
 
         set({
+          clipRunId: get().clipRunId + 1,
+          ...(changed
+            ? { progress: { ...state.progress, difficulty: newDifficulty, theme: newTheme, updatedAt: Date.now() } }
+            : {}),
           cards: createCards(newDifficulty, newTheme),
           flippedCards: [],
           matchedPairs: 0,
@@ -357,12 +393,21 @@ export const useMemoryMatchStore = create<GameState & GameActions>()(
       },
     }),
     {
+      storage: createOwnerPersistStorage("memory-match-progress", "memory-match"),
+      skipHydration: true,
       name: "memory-match-progress",
-      partialize: (state) => ({
-        progress: state.progress,
-        difficulty: state.difficulty,
-        theme: state.theme,
-      }),
+      // A save of the code before the sync-time fix gets the real time of
+      // its progress. The version stays, so that code still loads a new
+      // save (shared/lib/untouchedProgress.ts).
+      merge: settleOnLoad(UNTOUCHED),
+      partialize: (state) =>
+        markSaved({
+          progress: state.progress,
+          difficulty: state.difficulty,
+          theme: state.theme,
+        }),
     }
   )
 );
+
+bindPersistedStore("memory-match-progress", useMemoryMatchStore.persist, () => useMemoryMatchStore.setState({}));

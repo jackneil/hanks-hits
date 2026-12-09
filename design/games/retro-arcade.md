@@ -27,7 +27,7 @@ CLICK a game to start
     |
 PLAY with on-screen controls (mobile) or keyboard (desktop)
     |
-SAVE progress (auto-save to localStorage/DB)
+SAVE progress (save states stay on this device in IndexedDB)
     |
 RETURN later and continue where you left off
 ```
@@ -48,12 +48,13 @@ RETURN later and continue where you left off
 |---------|-----------------|-------|
 | **NES** | `nes` | 8-bit Nintendo, great homebrew scene |
 | **SNES** | `snes` | 16-bit, more complex games |
-| **Game Boy** | `gb` | Portable classic, massive homebrew library |
+| **Game Boy** | `mgba` | Portable classic, massive homebrew library. mGBA also plays Game Boy Color games. |
 | **Game Boy Advance** | `gba` | 32-bit handheld, excellent homebrew |
 | **Genesis/Mega Drive** | `segaMD` | Sega's 16-bit powerhouse |
-| **Nintendo 64** | `n64` | 3D era, limited but interesting homebrew |
+| **Nintendo 64** | `mupen64plus_next` | 3D era, limited but interesting homebrew. The core is pinned: for `n64`, EmulatorJS picks `parallel_n64` on an iPhone, and that core does not start there. |
+| **Atari 2600** | `atari2600` | Classic games from 1977 on, with a built-in catalog |
 
-### Why These Six?
+### Why These Seven?
 
 - **Best homebrew availability** - These systems have the most active homebrew communities
 - **Performance** - All run smoothly on mobile browsers (N64 is the most demanding)
@@ -86,7 +87,17 @@ EmulatorJS provides built-in virtual gamepad support. The overlay adapts to each
 └─────────────────────────────────────────┘
 ```
 
-**Touch targets**: 60x60px minimum (kid fingers)
+**Touch targets**: 48 px minimum for each control (over the 44 px rule of
+the site). `public/emulator/index.html` changes the EmulatorJS layout:
+- No two controls overlap on a 320x568, 360x640, 390x844 or 844x390 screen,
+  on each console. The Super Nintendo X, Y, A and B diamond is 150 px. On a
+  screen under 360 px, the six Genesis buttons are 6 px apart.
+- No control has 10% or more of its area on the picture of the game.
+- In portrait, the menu opens above the bottom row, so it never covers the
+  menu button, and a second tap on the menu button closes the menu.
+
+`gamepad-layout.test.ts` lays out the gamepad of each console on these four
+screens and checks these rules.
 **Haptic feedback**: Vibrate on button press (if supported)
 **Opacity**: Semi-transparent (70%) so game is always visible
 
@@ -164,17 +175,28 @@ N64 has analog stick and unique layout:
 
 EmulatorJS is designed as a plugin that runs in a container element. **Critical for Next.js/React**: We must use an **iframe** approach because EmulatorJS manipulates the DOM directly and conflicts with React's virtual DOM.
 
-#### CDN Setup
+#### Self-Hosted EmulatorJS Files
 
 ```javascript
 // Base configuration
-EJS_pathtodata = "https://cdn.emulatorjs.org/stable/data/";
+EJS_pathtodata = "/emulator/ejs/4.2.3/";
 ```
 
-Use the `stable` version for reliability. Options:
-- `stable` - Tested, recommended for production
-- `latest` - Current code, stable cores
-- `nightly` - Bleeding edge, may break
+The site serves its own copy of EmulatorJS 4.2.3 from `apps/web/public/emulator/ejs/4.2.3/`. Do not load EmulatorJS from the EmulatorJS CDN. The emulator page runs in the same origin as the clip library (IndexedDB `hh-clips` and OPFS `lib/`). A script from another site in that origin can read every clip on the device.
+
+- The files come from the official release asset `4.2.3.7z` on GitHub. `manifest.json` in the folder records the source URL, the size and the SHA-256 of each file.
+- The folder holds the loader, the bundle and its CSS, the decompression helpers, the localization files, and the cores for each console in `lib/constants.ts`. Each core has a WebGL 2 build and a legacy (WebGL 1) build.
+- The emulator CSP (in `public/emulator/index.html` and in `next.config.ts`) allows no other host in `connect-src`. When a core file is missing, EmulatorJS downloads the core from its CDN and runs it. The CSP blocks that download.
+- The emulator page accepts only the systems of Retro Arcade and ROMs from this site (`/api/roms` or a `blob:` URL of this site).
+
+Three tests check this: `emulator-pin.test.ts` (paths and CSP), `emulator-selfhost.test.ts` (the SHA-256 of each file and the core list) and `emulator-page.test.ts` (the page script).
+
+To change the version:
+
+1. Run `node scripts/vendor-emulatorjs.mjs <version>` in `apps/web`.
+2. Change the two paths in `public/emulator/index.html`.
+3. Change the version in the three tests.
+4. Play a game on each console.
 
 #### Iframe Approach (Required for React/Next.js)
 
@@ -203,7 +225,7 @@ Create a standalone HTML template that loads EmulatorJS:
     EJS_core = params.get('core') || 'nes';
     EJS_gameUrl = params.get('rom');
     EJS_gameName = params.get('name') || 'Game';
-    EJS_pathtodata = "https://cdn.emulatorjs.org/stable/data/";
+    EJS_pathtodata = "/emulator/ejs/4.2.3/";
 
     // Kid-friendly defaults
     EJS_volume = 0.5;
@@ -225,7 +247,7 @@ Create a standalone HTML template that loads EmulatorJS:
       window.parent.postMessage({ type: 'ready' }, '*');
     };
   </script>
-  <script src="https://cdn.emulatorjs.org/stable/data/loader.js"></script>
+  <script src="/emulator/ejs/4.2.3/loader.js"></script>
 </body>
 </html>
 ```
@@ -350,29 +372,61 @@ async function getRomUrl(key: string) {
 
 ### Save State Management
 
-Save states are binary blobs. Store them as base64 in the progress data:
+> This section replaces the first plan (base64 save states in the cloud
+> progress). That plan lost every save: the old message code turned the
+> EmulatorJS save object into an empty string.
 
-```typescript
-// Convert ArrayBuffer to base64
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-}
+Save states stay on the device. They never go to localStorage and never go to
+the cloud progress. A Game Boy state is about 200 KB and a Nintendo 64 state
+is about 16 MB. The cloud progress limit is 1 MB, and each upload costs the
+server money.
 
-// Convert base64 back to ArrayBuffer
-function base64ToArrayBuffer(base64: string): ArrayBuffer {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer;
-}
-```
+- **Store**: IndexedDB database `hh-retro-arcade-saves`, object store
+  `states`, key `[owner, gameId, slot]`
+  (`src/games/retro-arcade/lib/saveStates.ts`). Each record holds a binary
+  Blob. When WebKit cannot store the Blob ("Error preparing Blob/File data"),
+  the store tries once more with an ArrayBuffer.
+- **Owner**: "guest", or "u_" + the first 20 hex characters of
+  SHA-256("hh-retro-states:v1:" + user id) (`lib/ownerKey.ts`). Every read
+  names the owner, so one account on a shared iPad never loads the save of
+  another account.
+- **Slots**: each game keeps two slots. "manual" is the Save State button of
+  EmulatorJS. "auto" is the moment the kid left the game (Back to Games, or
+  the page went to the background). A new save replaces the old one in the
+  same slot.
+- **Load**: the Load State button loads the "manual" slot. When a game
+  starts, the "auto" slot loads, so the kid continues where they stopped. The
+  restart button in the top bar starts the game again without the "auto"
+  slot.
+- **Messages**: the emulator page sends the bytes as an ArrayBuffer in the
+  postMessage transfer list (no copy, no base64). `lib/emulatorMessages.ts`
+  lists each message.
+- **Failures**: a quota or write failure shows "Your save did not fit. Try
+  deleting an old game save." The message stays until the kid taps OK, and
+  it has a read-aloud button. "Your Game Saves" on the console screen lists
+  each save with its size and a Delete button.
+- **Battery saves**: the in-game save of a cartridge (SRAM) is a different
+  thing. EmulatorJS keeps it in its own IndexedDB, and this design does not
+  change it.
+- **Old data**: localStorage data of version 0 and old cloud progress can
+  hold a `saveStates` field. The store migration and `setProgress` drop it.
+  The server schema drops it from a save before validation, so old clients
+  can still save.
+
+### Uploaded ROMs
+
+- The page keeps an uploaded ROM as a file (`RomSource` in `lib/store.ts`).
+  It never keeps a `blob:` URL of the ROM.
+- Each start of the emulator gets a new object URL for the file.
+  `EmulatorView` makes the URL when it mounts and revokes it when it
+  unmounts. Start over mounts a new `EmulatorView`.
+- The reason: EmulatorJS 4.2.3 revokes a `blob:` game URL after it reads the
+  ROM. The emulator page is on this site, so that revoke kills the URL for
+  the site. A second start with the same URL stays on "Loading emulator..."
+  forever.
+- The file stays in memory for this visit only. "Your ROMs" plays it again
+  after Back to Games. After a page reload, the kid uploads the ROM again.
+  The name and the console go to the progress; the file never does.
 
 ---
 
@@ -522,7 +576,7 @@ Minimal overlay - let the game shine:
 
 ### Design Principles
 
-1. **Big touch targets** - 60x60px minimum for all buttons
+1. **Big touch targets** - 48 px minimum for all controls (see Controls)
 2. **High contrast** - Text readable on any background
 3. **Simple labels** - "Play", "Save", "Exit" - not "Execute ROM"
 4. **Visual console branding** - Each system has distinct color:
@@ -534,6 +588,49 @@ Minimal overlay - let the game shine:
    - N64: Rainbow gradient
 5. **No scary settings** - Hide advanced options, sensible defaults
 6. **Instant feedback** - Loading spinner, "Game starting..." text
+
+### Content Rules (Block and Notice)
+
+Each content rule has an action. The rule file defines the actions on 2026-10-02 (issue #25 had removed all 32 titles on 2026-09-28):
+
+- **block**: sexual content (the Mystique, PlayAround, Multivision and Universal Gamex adult cartridges). No catalog lists the title. The ROM proxy refuses its ROM file.
+- **notice**: mainstream violent classics (for example Mortal Kombat, Doom and Halloween). The catalog lists the title like every other game. The list shows no label, badge, icon or color for it, and it sorts like every other game. When a player opens the title, a heads-up card shows before the emulator loads.
+
+The rules:
+
+- The rules are in `apps/web/src/games/retro-arcade/lib/content-rules.json`. Each rule has a pattern, a category, an action, a reason, and a source (an ESRB rating or a description of the game).
+- One matcher reads the rules (`lib/content-match.ts`). When a title matches a block rule and a notice rule, the block rule applies.
+- A rule reads the display name, the ROM file name, and the id. Old ROM dumps often have short names (for example `custerev.bin`), so the display name alone is not sufficient.
+- A rule also reads each name with no dump tags (from the first `(` or `[` to the end). Thus a rule anchored at the end, such as `^halloween$`, also matches the dump name of an uploaded file: No-Intro `Halloween (USA).a26` and GoodTools `Halloween (1983) (Wizard Video Games) [!].a26`. The TypeScript matcher and `scripts/retro_content_rules.py` use the same steps.
+- Every rule with the category `sexual` must have the action `block`. The catalog test fails when one does not.
+
+The readers that refuse a block rule (and only a block rule):
+
+- The test `__tests__/catalog-content.test.ts` finds each `lib/*catalog*` file. The test fails when a catalog entry matches a block rule. A catalog for a new console gets this check with no test change. The test also fails when a catalog file has no catalog array, or when an entry has no string `id`, `displayName` and `filename`. Thus a catalog with a different entry shape cannot pass with no check.
+- The ROM proxy (`src/app/api/roms/[...path]/route.ts`) returns 404 for a blocked ROM file name before it fetches from the bucket. Thus a blocked title cannot be played from its URL. The proxy serves a notice ROM.
+- The catalog generators (`scripts/upload_snes_roms.py`, `scripts/upload_atari_roms.py`) read the rules through `scripts/retro_content_rules.py`. They do not upload or list a blocked ROM. They upload and list a notice ROM. They do not delete a ROM that is already in the bucket.
+
+The heads-up card:
+
+- The card is `components/ContentNoticeCard.tsx`. It uses `GameNoticeOverlay`: the look and the layout of the shared start card, with the "Read it to me" button and a fit on a phone with no scroll. It is not a start screen, so the start-card checks (`e2e/start-cards`, `e2e/phone`) do not expect it at load. It says: "Heads up!", "This is an old game made for teens and grown-ups. It has fighting and blood.", "Ask a grown-up if you are not sure." It has two buttons of the same size and look: "Play" starts the game, and "Pick another game" closes the card. The card shows each time a player opens the title. It has no "do not show again" choice, because a younger child can use the same device.
+- `Game.tsx` has one gate (`openGame`) in front of the one call of `startGame` (`launchGame`). A catalog card (all, a genre, favorites, a search), a new upload, and the "Your ROMs" list all go through the gate. An uploaded file is matched by its file name. The test `__tests__/content-notice.test.ts` fails when a second caller of `startGame` appears.
+- Each visit to the arcade starts at the list. When the arcade page leaves (for example, the browser's back button while a game runs), it stops the game. Thus the next visit cannot show a running game that skipped the card.
+- A start clears a card that waits for a different game. When the list leaves during the 100 ms loading delay of a tap (Back, or the upload screen), the tap is forgotten. Thus a card never shows later by itself.
+- The card is a question, not a break. It holds no trophy card and no install tip: they wait for the next break, and "Read it to me" reads the words of the card only.
+- On a keyboard, focus goes to "Play" when the card opens. Tab and Shift+Tab stay in the card. Escape is "Pick another game".
+- The emulator page (`public/emulator/index.html`) refuses to start when it is not in a frame. Thus a direct link to the emulator page cannot skip the card.
+- The browser gets only the notice rules, from `lib/content-notice.generated.ts`. The block rules stay out of the browser bundle: only the ROM proxy and the tests import `content-rules.ts`. After you change a notice rule, run `pnpm --filter web generate:content-notice` (`pnpm build` runs it too). The test `content-notice.test.ts` fails when the generated file is old.
+
+To change the rules:
+
+- To add a rule, add the pattern, the category, the action, the reason, the source, and examples to the JSON file. Then run `python3 scripts/retro_content_rules.py`, `pnpm --filter web generate:content-notice`, and the catalog test.
+- Never delete a ROM object from the bucket or a local library. Content rules control catalog visibility and the ROM proxy response only (Jack, 2026-10-02). Cloudflare can retain `.bin` responses, so a separately authorized cache purge may be needed when a proxy rule changes; preserve the source ROM.
+- To identify an unclear Atari 2600 ROM, compare its MD5 with the Stella ROM database (`src/emucore/DefProps.hxx` in the Stella source). Examine each ROM in the catalog, not only the ROMs with unclear names. Block every ROM from these adult publishers:
+  - Mystique (American Multiple Industries)
+  - PlayAround (J.H.M.)
+  - Multivision (Harem)
+  - Universal Gamex (X-Man)
+- Also block the re-releases and hacks of these adult games. Examples are the Dynacom "Beat 'Em & Eat 'Em" and the "Custer's Viagra" hacks.
 
 ---
 
@@ -625,16 +722,9 @@ interface RetroArcadeProgress {
     lastPlayed: number;  // timestamp
   }[];
 
-  // Save states (keyed by gameId)
-  saveStates: {
-    [gameId: string]: {
-      slot1?: string;  // base64 encoded save state
-      slot2?: string;
-      slot3?: string;
-      autoSave?: string;  // Auto-save on exit
-      lastSaved: number;  // timestamp
-    };
-  };
+  // Save states are NOT progress. They stay on this device in IndexedDB
+  // (see "Save State Management"). Old data can hold a saveStates field;
+  // the store and the server schema drop it.
 
   // Custom ROMs (metadata only - actual ROMs in IndexedDB)
   customRoms: {
@@ -678,7 +768,6 @@ import { persist } from 'zustand/middleware';
 interface RetroArcadeState {
   favorites: string[];
   recentlyPlayed: { gameId: string; system: string; lastPlayed: number }[];
-  saveStates: Record<string, { slot1?: string; slot2?: string; slot3?: string; autoSave?: string; lastSaved: number }>;
   customRoms: { id: string; system: string; name: string; addedAt: number }[];
   stats: { totalPlayTime: number; gamesPlayed: number; favoriteSystem: string; lastPlayedAt: number };
   settings: { volume: number; autoSaveOnExit: boolean; showTouchControls: boolean };
@@ -687,8 +776,6 @@ interface RetroArcadeState {
   addFavorite: (gameId: string) => void;
   removeFavorite: (gameId: string) => void;
   addRecentlyPlayed: (gameId: string, system: string) => void;
-  saveSaveState: (gameId: string, slot: string, data: string) => void;
-  loadSaveState: (gameId: string, slot: string) => string | undefined;
   updatePlayTime: (seconds: number) => void;
   updateSettings: (settings: Partial<RetroArcadeState['settings']>) => void;
 }
@@ -698,7 +785,6 @@ export const useRetroArcadeStore = create<RetroArcadeState>()(
     (set, get) => ({
       favorites: [],
       recentlyPlayed: [],
-      saveStates: {},
       customRoms: [],
       stats: { totalPlayTime: 0, gamesPlayed: 0, favoriteSystem: '', lastPlayedAt: 0 },
       settings: { volume: 0.5, autoSaveOnExit: true, showTouchControls: true },
@@ -722,22 +808,6 @@ export const useRetroArcadeStore = create<RetroArcadeState>()(
           }
         };
       }),
-
-      saveSaveState: (gameId, slot, data) => set((state) => ({
-        saveStates: {
-          ...state.saveStates,
-          [gameId]: {
-            ...state.saveStates[gameId],
-            [slot]: data,
-            lastSaved: Date.now()
-          }
-        }
-      })),
-
-      loadSaveState: (gameId, slot) => {
-        const states = get().saveStates[gameId];
-        return states?.[slot as keyof typeof states] as string | undefined;
-      },
 
       updatePlayTime: (seconds) => set((state) => ({
         stats: {
@@ -773,7 +843,6 @@ export function useRetroArcadeSync() {
     getState: () => ({
       favorites: store.favorites,
       recentlyPlayed: store.recentlyPlayed,
-      saveStates: store.saveStates,
       customRoms: store.customRoms,
       stats: store.stats,
       settings: store.settings,
@@ -782,7 +851,7 @@ export function useRetroArcadeSync() {
       // Hydrate store from server data
       useRetroArcadeStore.setState(data);
     },
-    debounceMs: 3000,  // Save states can be large, debounce more
+    debounceMs: 3000,
   });
 }
 ```
@@ -809,7 +878,7 @@ export function useRetroArcadeSync() {
 ### Phase 2: Persistence (Make Progress Stick)
 
 - [ ] Implement save state capture via postMessage
-- [ ] Base64 encoding for save state storage
+- [ ] Save states in IndexedDB, on this device only (never in cloud progress)
 - [ ] Save/Load UI buttons in emulator view
 - [ ] Auto-save on exit feature
 - [ ] `useAuthSync` integration for cloud sync
@@ -857,7 +926,7 @@ export function useRetroArcadeSync() {
 ## References
 
 - [EmulatorJS GitHub](https://github.com/EmulatorJS/EmulatorJS) - Source and documentation
-- [EmulatorJS CDN](https://cdn.emulatorjs.org/) - Hosted assets
+- [EmulatorJS 4.2.3 release](https://github.com/EmulatorJS/EmulatorJS/releases/tag/v4.2.3) - The source of the self-hosted files
 - [EmulatorJS Docs](https://emulatorjs.org/docs/) - Configuration options
 - [Homebrew Hub](https://hh.gbdev.io/) - Game Boy homebrew collection
 - [PDRoms](https://pdroms.de/) - Multi-system homebrew news and files

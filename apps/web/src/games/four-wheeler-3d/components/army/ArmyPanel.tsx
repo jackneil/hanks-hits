@@ -29,6 +29,7 @@ import { ARMY_GARAGE_SPOT } from "../../lib/armyBase";
 import { endWar, startWar, useArmyHud, warTagName } from "../../lib/armySession";
 import { TOTAL_ROBOTS } from "../../lib/armyWar";
 import { boardVehicle } from "../AdventureRuntime";
+import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
@@ -215,7 +216,11 @@ function BriefingHut() {
             <li>💤 A knocked out soldier gets back up at the base.</li>
             <li>🤖 Robots never come back. Destroy all {TOTAL_ROBOTS} to win {money(WAR_PRIZE)}!</li>
             <li>⚠️ If every one of your 50 gets knocked out at least once, the robots win.</li>
-            <li>🚜 Hop in a tank from the Army Garage. Click or press Space to fire.</li>
+            <li>
+              {isCoarsePointer()
+                ? "🚜 Hop in a tank from the Army Garage. Tap FIRE to fire."
+                : "🚜 Hop in a tank from the Army Garage. Click or press Space to fire."}
+            </li>
           </ul>
           <button
             className="fw-primary fw-army-big"

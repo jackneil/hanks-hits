@@ -2,11 +2,16 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { create } from "zustand";
-import { Canvas } from "@react-three/fiber";
+import { Canvas, type RootState } from "@react-three/fiber";
 import { ACESFilmicToneMapping, CustomToneMapping } from "three";
+import { useRunClips } from "@/shared/clips/useRunClips";
+import { adventureClipState } from "./lib/clipState";
 
 import { useAuthSync } from "@/shared/hooks/useAuthSync";
-import { OrientationWarning, PauseMenu, WebGLGate } from "@/shared/components";
+import { useShellHold } from "@/shared/hooks/useShellHold";
+import { wantGameAudio } from "@/shared/lib/audio";
+import { WebGLGate } from "@/shared/components";
+import { useCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 
 import { World } from "./components/World";
 import { installColorGrade } from "./components/colorGrade";
@@ -15,6 +20,7 @@ import { Speedo } from "./components/hud/Speedo";
 import { HintToast } from "./components/hud/HintToast";
 import { MobileControls } from "./components/MobileControls";
 import { useGameControls } from "./hooks/useControls";
+import { useAdventureEscape } from "./hooks/useAdventureEscape";
 import { GameContextProvider, useCreateGameContext } from "./lib/gameContext";
 import { sounds } from "./lib/sounds";
 import { useFourWheeler3dStore, type FourWheeler3dProgress } from "./lib/store";
@@ -31,10 +37,7 @@ import { FishingPanel, RainbowCelebration } from "./components/ui/FishingPanel";
 import { RacePanel, RaceStatus } from "./components/ui/RacePanel";
 import { TrainPanel, TrainHUD } from "./components/ui/TrainPanel";
 import { SpacePanel, SpaceHUD } from "./components/ui/SpacePanel";
-import {
-  ActivitiesPanel,
-  ActivitiesControls,
-} from "./components/ui/ActivitiesPanel";
+import { ActivitiesPanel } from "./components/ui/ActivitiesPanel";
 
 /** Filmic curve plus a warm, sunny grade (see components/colorGrade.ts). */
 const WORLD_TONE_MAPPING = installColorGrade()
@@ -54,6 +57,7 @@ function LiveSpeedo(props: Omit<ComponentProps<typeof Speedo>, "speed">) {
 }
 
 export function FourWheeler3dGame() {
+  useEffect(() => wantGameAudio(), []);
   const gameContext = useCreateGameContext();
 
   // Read the store lazily here. Subscribing to the whole store (`useFourWheeler3dStore()`
@@ -69,9 +73,21 @@ export function FourWheeler3dGame() {
 
   const hasStarted = useFourWheeler3dStore((s) => s.hasStarted);
   const isPaused = useFourWheeler3dStore((s) => s.isPaused);
-  const setPaused = useFourWheeler3dStore((s) => s.setPaused);
+  // The shell holds the game under a shell overlay (the restart question,
+  // the install steps) and in a hidden tab: the physics stand still, like
+  // under the pause menu. Read here, outside the Canvas (its own React
+  // root), and passed down as a prop.
+  const held = useShellHold();
+  const isCoarse = useCoarsePointer();
   const generation = useAdventureSession((s) => s.generation);
   const panel = useAdventureSession((s) => s.panel);
+  const clipCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [clipCanvasReady, setClipCanvasReady] = useState(false);
+  const onCanvasCreated = useCallback(({ gl }: RootState) => {
+    clipCanvasRef.current = gl.domElement;
+    setClipCanvasReady(true);
+  }, []);
+  useRunClips(clipCanvasRef, adventureClipState({ hasStarted, isPaused }, held, clipCanvasReady, panel !== null, generation));
   const racing = useAdventureSession(
     (s) => s.race?.phase === "countdown" || s.race?.phase === "racing",
   );
@@ -101,19 +117,8 @@ export function FourWheeler3dGame() {
     useSpeedoStore.setState({ speed: metersPerSecond });
   }, []);
 
-  // Escape pauses and unpauses, the same as the other 3D game.
-  useEffect(() => {
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.code === "Escape") {
-        const session = useAdventureSession.getState();
-        if (session.panel) session.openPanel(null);
-        else if (session.scope) useAdventureSession.setState({ scope: false });
-        else setPaused(!isPaused);
-      }
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [isPaused, setPaused]);
+  // Escape closes a panel or the scope before the site's pause menu sees it.
+  useAdventureEscape();
 
   // The engine starts on the tap that starts the game, which is the tap the
   // browser needs before it will play any sound at all.
@@ -135,16 +140,20 @@ export function FourWheeler3dGame() {
 
   return (
     <div className="fixed inset-0 bg-black">
-      <OrientationWarning />
-
       <WebGLGate gameName="Four-Wheeler Adventure 3D">
         <GameContextProvider value={gameContext}>
+          {/* On a phone: one pixel per CSS pixel, no shadows and no
+              antialiasing, and the scene renders on demand under the start
+              screen (a real iPhone SE ran 38 fps behind the start screen,
+              phone UX audit 2026-09-29, S15). */}
           <Canvas
             key={canvasKey}
-            shadows
-            dpr={[1, 1.5]}
+            onCreated={onCanvasCreated}
+            shadows={!isCoarse}
+            dpr={isCoarse ? 1 : [1, 1.5]}
+            frameloop={hasStarted ? "always" : "demand"}
             gl={{
-              antialias: true,
+              antialias: !isCoarse,
               powerPreference: "high-performance",
               // Filmic tone curve plus colour grade: real sunlight contrast
               // without blowing out the sky. Exposure suits the sun in Sky.tsx.
@@ -155,7 +164,7 @@ export function FourWheeler3dGame() {
             style={{ touchAction: "none" }}
           >
             <Suspense fallback={null}>
-              <World key={generation} controls={controls} onSpeed={onSpeed} />
+              <World key={generation} controls={controls} onSpeed={onSpeed} held={held} />
               <SceneCapture />
             </Suspense>
             <ContextGuard onDead={renewCanvas} />
@@ -193,7 +202,6 @@ export function FourWheeler3dGame() {
               <RainbowCelebration />
               <TrainHUD />
               <SpaceHUD />
-              {mode !== "space" && mode !== "planet" && <ActivitiesControls />}
               <HuntingScope />
               <Crosshair mobile={controls.isMobile} />
               {controls.isMobile && ["space", "planet"].includes(mode) && (
@@ -207,6 +215,7 @@ export function FourWheeler3dGame() {
                   <MobileControls
                     controls={controls}
                     forwardLabel={mode === "parachute" ? "GLIDE" : undefined}
+                    nos={["vehicle", "boat", "aircraft"].includes(mode)}
                     walking={["foot", "interior", "deck", "stand"].includes(
                       mode,
                     )}
@@ -231,15 +240,6 @@ export function FourWheeler3dGame() {
 
         {!hasStarted && <StartScreen />}
       </WebGLGate>
-
-      <PauseMenu
-        isOpen={isPaused}
-        gameName="Four-Wheeler Adventure 3D"
-        onResume={() => setPaused(false)}
-        onHome={() => {
-          window.location.href = "/";
-        }}
-      />
     </div>
   );
 }

@@ -152,6 +152,7 @@ type HarvestSession = {
   /** What the header is doing this moment (for the HUD and the dust). */
   state: CutCheck;
 };
-const shared = globalThis as typeof globalThis & { __fw3dHarvestSession?: ReturnType<typeof makeHarvest> };
-const makeHarvest = () => create<HarvestSession>()(() => ({ on: null, pouring: null, into: null, state: "off" as CutCheck }));
-export const useHarvestSession = (shared.__fw3dHarvestSession ??= makeHarvest());
+// One store for the whole page, even when a hot reload runs this module again.
+const useFreshHarvestSession = create<HarvestSession>()(() => ({ on: null, pouring: null, into: null, state: "off" as CutCheck }));
+const shared = globalThis as typeof globalThis & { __fw3dHarvestSession?: typeof useFreshHarvestSession };
+export const useHarvestSession = (shared.__fw3dHarvestSession ??= useFreshHarvestSession);

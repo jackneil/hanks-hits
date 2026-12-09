@@ -1,5 +1,9 @@
+import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { stampIfChanged } from "@/shared/lib/progressStamp";
+import { defineUntouchedProgress, markSaved, settleOnLoad } from "@/shared/lib/untouchedProgress";
 import {
   type Direction,
   type Position,
@@ -32,6 +36,8 @@ export type SnakeProgress = {
 };
 
 export type SnakeGameState = {
+  /** Transient recording boundary, never part of saved progress. */
+  clipRunId: number;
   // Game board
   gridSize: number;
 
@@ -49,6 +55,13 @@ export type SnakeGameState = {
 
   // Score
   score: number;
+
+  // The saved best from BEFORE this run. The store raises highScore during
+  // the run (each snack), so at game over a plain compare always reads as a
+  // record; the result card compares against this snapshot instead.
+  bestBeforeRun: number;
+  // True when the last run beat the best from before it.
+  lastRunNewBest: boolean;
 
   // Progress (persisted)
   progress: SnakeProgress;
@@ -83,8 +96,15 @@ const defaultProgress: SnakeProgress = {
   wraparoundWalls: true, // Kid-friendly default
   controlMode: "buttons",
   soundEnabled: true,
-  lastModified: Date.now(),
+  lastModified: 0, // Untouched until a player action stamps it (shared/lib/progressStamp.ts).
 };
+
+// Settings are not progress: a device that changed only a setting holds
+// nothing that must win over the account (shared/lib/untouchedProgress.ts).
+const UNTOUCHED = defineUntouchedProgress("snake", {
+  defaults: defaultProgress,
+  ignore: ["speed", "wraparoundWalls", "controlMode", "soundEnabled"],
+});
 
 function createInitialGameState(): Pick<
   SnakeGameState,
@@ -107,15 +127,21 @@ export const useSnakeStore = create<SnakeGameState & SnakeGameActions>()(
     (set, get) => ({
       // Initial state
       gridSize: GRID_SIZE,
+      clipRunId: 0,
       ...createInitialGameState(),
+      bestBeforeRun: 0,
+      lastRunNewBest: false,
       progress: defaultProgress,
 
       // Start a new game
       startGame: () => {
         const initialState = createInitialGameState();
         set({
+          clipRunId: get().clipRunId + 1,
           ...initialState,
           status: "playing",
+          bestBeforeRun: get().progress.highScore,
+          lastRunNewBest: false,
         });
       },
 
@@ -169,6 +195,7 @@ export const useSnakeStore = create<SnakeGameState & SnakeGameActions>()(
             set({
               status: "game-over",
               direction,
+              lastRunNewBest: state.score > state.bestBeforeRun,
               progress: {
                 ...progress,
                 gamesPlayed: progress.gamesPlayed + 1,
@@ -190,6 +217,7 @@ export const useSnakeStore = create<SnakeGameState & SnakeGameActions>()(
           set({
             status: "game-over",
             direction,
+            lastRunNewBest: state.score > state.bestBeforeRun,
             progress: {
               ...progress,
               gamesPlayed: progress.gamesPlayed + 1,
@@ -242,41 +270,37 @@ export const useSnakeStore = create<SnakeGameState & SnakeGameActions>()(
       // Settings
       setSpeed: (speed: SpeedSetting) => {
         set((state) => ({
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             speed,
-            lastModified: Date.now(),
-          },
+          }),
         }));
       },
 
       setWraparound: (enabled: boolean) => {
         set((state) => ({
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             wraparoundWalls: enabled,
-            lastModified: Date.now(),
-          },
+          }),
         }));
       },
 
       setControlMode: (mode: ControlMode) => {
         set((state) => ({
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             controlMode: mode,
-            lastModified: Date.now(),
-          },
+          }),
         }));
       },
 
       setSoundEnabled: (enabled: boolean) => {
         set((state) => ({
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             soundEnabled: enabled,
-            lastModified: Date.now(),
-          },
+          }),
         }));
       },
 
@@ -285,10 +309,18 @@ export const useSnakeStore = create<SnakeGameState & SnakeGameActions>()(
       setProgress: (data: SnakeProgress) => set({ progress: data }),
     }),
     {
+      storage: createOwnerPersistStorage("snake-game-state", "snake"),
+      skipHydration: true,
       name: "snake-game-state",
-      partialize: (state) => ({
+      // A save of the code before the sync-time fix gets the real time of
+      // its progress. The version stays, so that code still loads a new
+      // save (shared/lib/untouchedProgress.ts).
+      merge: settleOnLoad(UNTOUCHED),
+      partialize: (state) => markSaved({
         progress: state.progress,
       }),
     }
   )
 );
+
+bindPersistedStore("snake-game-state", useSnakeStore.persist, () => useSnakeStore.setState({}));

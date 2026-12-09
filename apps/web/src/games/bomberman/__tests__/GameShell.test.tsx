@@ -67,15 +67,27 @@ describe("BombermanGameShell pause wiring", () => {
     ).toBeInTheDocument();
 
     // ESC opens the shell's pause menu AND pauses the game (onPause wired). The
-    // shell's PauseMenu renders the exact text "PAUSED" (the game's own overlay
+    // shell's PauseMenu renders the exact text "Paused" (the game's own overlay
     // reads "⏸️ PAUSED"), so this matches the shell menu specifically.
     fireEvent.keyDown(window, { key: "Escape" });
     expect(useBombermanStore.getState().gameState).toBe("paused");
-    expect(screen.getByText("PAUSED")).toBeInTheDocument();
+    expect(screen.getByText("Paused")).toBeInTheDocument();
 
     // ESC again resumes both in lockstep (onResume wired).
     fireEvent.keyDown(window, { key: "Escape" });
     expect(useBombermanStore.getState().gameState).toBe("playing");
-    expect(screen.queryByText("PAUSED")).not.toBeInTheDocument();
+    expect(screen.queryByText("Paused")).not.toBeInTheDocument();
+  });
+
+  it("holds the sound switch in the pause menu (the in-game control row is gone)", () => {
+    act(() => {
+      useBombermanStore.setState({ gameState: "playing" });
+    });
+    render(<BombermanGameShell />);
+    expect(screen.queryByRole("button", { name: /Sound on/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: /Sound on/ }));
+    expect(useBombermanStore.getState().progress.settings.soundEnabled).toBe(false);
+    expect(screen.getByRole("button", { name: /Sound off/ })).toBeInTheDocument();
   });
 });

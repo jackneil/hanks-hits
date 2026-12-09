@@ -1,19 +1,127 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>/*hh-audio-shim:begin*/
+;(function () {
+  "use strict";
+  var w = window;
+  if (w.__hhAudioBus) return;
+  var Native = w.AudioContext || w.webkitAudioContext;
+  if (typeof Native !== "function") return;
+
+  var entries = [];
+  var listeners = [];
+
+  function emit(entry) {
+    var current = listeners.slice();
+    for (var i = 0; i < current.length; i++) {
+      try { current[i](entry); } catch (e) { /* one bad listener must not stop the rest */ }
+    }
+  }
+
+  function drop(context) {
+    for (var i = entries.length - 1; i >= 0; i--) {
+      if (entries[i].context === context) entries.splice(i, 1);
+    }
+  }
+
+  function unlock() {
+    for (var i = 0; i < entries.length; i++) {
+      var context = entries[i].context;
+      if (context.state === "running" || context.state === "closed") continue;
+      try {
+        var pending = context.resume();
+        if (pending && typeof pending.catch === "function") pending.catch(function () {});
+      } catch (e) { /* the next gesture tries again */ }
+    }
+  }
+
+  var HHAudioContext = class extends Native {
+    constructor() {
+      super(...arguments);
+      var context = this;
+      var output = context.destination;
+      var bus = context.createGain();
+      bus.connect(output);
+      try {
+        Object.defineProperty(bus, "maxChannelCount", {
+          configurable: true,
+          get: function () { return output.maxChannelCount; }
+        });
+      } catch (e) { /* a missing extra is harmless */ }
+      Object.defineProperty(context, "destination", {
+        configurable: true,
+        enumerable: true,
+        value: bus
+      });
+      try {
+        context.addEventListener("statechange", function () {
+          if (context.state === "closed") drop(context);
+        });
+      } catch (e) { /* an old engine without events keeps the entry */ }
+      var entry = Object.freeze({ context: context, bus: bus, output: output });
+      entries.push(entry);
+      emit(entry);
+    }
+  };
+
+  w.AudioContext = HHAudioContext;
+  if (w.webkitAudioContext) w.webkitAudioContext = HHAudioContext;
+
+  var registry = Object.freeze({
+    version: 1,
+    get entries() { return entries.slice(); },
+    get bus() { return entries.length ? entries[entries.length - 1].bus : null; },
+    subscribe: function (listener) {
+      var existing = entries.slice();
+      for (var i = 0; i < existing.length; i++) {
+        try { listener(existing[i]); } catch (e) { /* ignore */ }
+      }
+      listeners.push(listener);
+      return function () {
+        var index = listeners.indexOf(listener);
+        if (index !== -1) listeners.splice(index, 1);
+      };
+    },
+    unlock: unlock
+  });
+  Object.defineProperty(w, "__hhAudioBus", {
+    configurable: false,
+    enumerable: false,
+    writable: false,
+    value: registry
+  });
+
+  var doc = w.document;
+  if (doc && typeof doc.addEventListener === "function") {
+    var events = ["pointerdown", "pointerup", "touchend", "keydown", "click"];
+    for (var j = 0; j < events.length; j++) {
+      doc.addEventListener(events[j], unlock, { capture: true, passive: true });
+    }
+  }
+})();
+/*hh-audio-shim:end*/</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <!-- SECURITY: Content Security Policy for emulator iframe -->
+  <!-- SECURITY: Content Security Policy for the emulator iframe. This page
+       shares its origin with the clip library, so it loads no code from
+       another site. EmulatorJS comes from /emulator/ejs/<version>/ on this
+       site. connect-src has no https: source on purpose: when a core file
+       is missing, EmulatorJS downloads it from its own CDN and runs it. The
+       same policy is in the /emulator header in next.config.ts. -->
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self';
-                 script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://cdn.emulatorjs.org https://static.cloudflareinsights.com;
-                 style-src 'self' 'unsafe-inline' https://cdn.emulatorjs.org;
+                 script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://static.cloudflareinsights.com;
+                 style-src 'self' 'unsafe-inline';
                  img-src 'self' data: blob: https:;
                  media-src 'self' blob:;
-                 connect-src 'self' https: blob:;
+                 connect-src 'self' blob:;
                  worker-src 'self' blob:;
-                 font-src 'self' data: https://cdn.emulatorjs.org;">
+                 font-src 'self' data:;">
   <title>Retro Arcade Emulator</title>
+  <!-- The licenses and the source code of EmulatorJS and the cores
+       (GPL-3.0 section 6(d)): NOTICE.txt in the same folder as the files. -->
+  <link rel="license" href="/emulator/ejs/4.2.3/NOTICE.txt">
   <style>
     * {
       margin: 0;
@@ -64,6 +172,331 @@
     .hidden {
       display: none !important;
     }
+
+    /* On-screen gamepad of EmulatorJS 4.2.3. Every control is at least
+       48 px, over the 44 px touch rule (the default Start and Select were
+       50x31 px, the menu button 24x24 px), no two controls overlap, and no
+       control covers the picture of the game.
+       - Portrait: EmulatorJS puts the picture at the top
+         (video_top_portrait_viewport), so all controls stay in the space
+         below it. The bottom row holds five 48 px slots: Fast, Select,
+         Start, Slow and the menu button.
+       - Landscape: the picture is in the middle, so the bottom row goes to
+         the two bottom corners and the menu button to the top right.
+       Heights from the bottom of the emulator box: bottom row 8 to 56 px,
+       d-pad and face buttons from 64 px, shoulder buttons above them.
+       The "#game" prefix beats the EmulatorJS stylesheet, which loads
+       later. "!important" only beats the inline top/left/height that
+       EmulatorJS sets on each button. EmulatorJS puts "ejs_small_screen"
+       (box 575 px wide or less) on #game itself, so those rules say
+       "#game.ejs_small_screen". gamepad-layout.test.ts lays the gamepad of
+       each console out on four phone sizes and checks these rules;
+       emulator-page.test.ts checks some of them one by one. */
+    #game .ejs_virtualGamepad_button {
+      box-sizing: border-box;
+      min-width: 48px;
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1 !important;
+    }
+    #game .ejs_virtualGamepad_open {
+      box-sizing: border-box;
+      width: 48px;
+      height: 48px;
+      padding: 12px;
+      top: 0;
+      right: 0;
+    }
+    #game .ejs_virtualGamepad_parent {
+      bottom: 8px;
+    }
+    #game .ejs_virtualGamepad_left,
+    #game .ejs_virtualGamepad_right {
+      bottom: 56px;
+    }
+    /* Shoulder buttons sit just above the d-pad and the face buttons. */
+    #game .ejs_virtualGamepad_left .b_l,
+    #game .ejs_virtualGamepad_right .b_r {
+      top: -56px !important;
+    }
+    #game .ejs_virtualGamepad_bottom {
+      /* Slot k starts at --start + k * (48px + --gap). */
+      --gap: min(calc((100% - 256px) / 4), 24px);
+      --start: calc((100% - 240px - 4 * var(--gap)) / 2);
+      left: 0;
+      width: 100%;
+      margin-left: 0;
+      bottom: 0;
+      height: 48px;
+    }
+    #game .ejs_virtualGamepad_bottom .ejs_virtualGamepad_button {
+      top: 0 !important;
+      width: 48px;
+    }
+    /* Rewind (off unless the player turns it on in Settings) goes above the
+       middle of the bottom row. */
+    #game .ejs_virtualGamepad_bottom .b_speed_rewind {
+      top: -56px !important;
+      left: calc(50% - 24px) !important;
+      right: auto !important;
+    }
+    @media (orientation: portrait) {
+      #game .ejs_virtualGamepad_bottom .ejs_virtualGamepad_button {
+        right: auto !important;
+      }
+      #game .ejs_virtualGamepad_bottom .b_speed_fast {
+        left: var(--start) !important;
+      }
+      #game .ejs_virtualGamepad_bottom .b_select,
+      #game .ejs_virtualGamepad_bottom .b_mode {
+        left: calc(var(--start) + 48px + var(--gap)) !important;
+      }
+      #game .ejs_virtualGamepad_bottom .b_start,
+      #game .ejs_virtualGamepad_bottom .b_reset {
+        left: calc(var(--start) + 2 * (48px + var(--gap))) !important;
+      }
+      #game .ejs_virtualGamepad_bottom .b_speed_slow {
+        left: calc(var(--start) + 3 * (48px + var(--gap))) !important;
+      }
+      #game .ejs_virtualGamepad_open {
+        top: auto;
+        bottom: 8px;
+        right: calc((100% - 240px - 4 * min(calc((100% - 256px) / 4), 24px)) / 2);
+      }
+    }
+    @media (orientation: landscape) {
+      #game .ejs_virtualGamepad_bottom .b_speed_fast {
+        left: 8px !important;
+        right: auto !important;
+      }
+      #game .ejs_virtualGamepad_bottom .b_select,
+      #game .ejs_virtualGamepad_bottom .b_mode {
+        left: 64px !important;
+        right: auto !important;
+      }
+      #game .ejs_virtualGamepad_bottom .b_start,
+      #game .ejs_virtualGamepad_bottom .b_reset {
+        left: auto !important;
+        right: 64px !important;
+      }
+      #game .ejs_virtualGamepad_bottom .b_speed_slow {
+        left: auto !important;
+        right: 8px !important;
+      }
+    }
+
+    /* The menu bar (Save State, Load State, Restart and more). Its buttons
+       were 32 px (an 18 px icon and 7 px padding). On a small screen the
+       menu is a 300 px popup that stopped at 260 px and cut off the last
+       rows; it now scrolls and can use the height of the box. */
+    #game .ejs_menu_bar .ejs_menu_button {
+      box-sizing: border-box;
+      min-width: 44px;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    #game.ejs_small_screen .ejs_menu_bar .ejs_menu_button {
+      justify-content: flex-start;
+    }
+    #game.ejs_small_screen .ejs_menu_bar {
+      max-height: calc(100% - 16px);
+      overflow-y: auto;
+    }
+    /* In portrait the menu button is in the bottom row (8 to 56 px from
+       the bottom). The menu opens above that row, so it never covers the
+       menu button, and a second tap on the menu button closes the menu.
+       (The EmulatorJS menu is above the menu button, z-index 9999 over
+       999, and started at the bottom of the box.) */
+    @media (orientation: portrait) {
+      #game .ejs_menu_bar {
+        bottom: 64px;
+      }
+      #game.ejs_small_screen .ejs_menu_bar {
+        max-height: calc(100% - 80px);
+      }
+    }
+
+    /* Super Nintendo: X, Y, A and B in a diamond. The default diamond is
+       130 px, so the corners of the 50 px buttons overlap. This diamond is
+       150 px: the four buttons touch only at their corners. */
+    #game .ejs_virtualGamepad_parent:has(.cs_snes) .ejs_virtualGamepad_right {
+      width: 150px;
+      height: 150px;
+    }
+    #game .ejs_virtualGamepad_right .cs_snes.b_x { left: 50px !important; top: 0 !important; }
+    #game .ejs_virtualGamepad_right .cs_snes.b_y { left: 0 !important; top: 50px !important; }
+    #game .ejs_virtualGamepad_right .cs_snes.b_a { left: 100px !important; top: 50px !important; }
+    #game .ejs_virtualGamepad_right .cs_snes.b_b { left: 50px !important; top: 100px !important; }
+
+    /* Sega Genesis: A B C over X Y Z. The default rows are 200 px wide with
+       20 px between the buttons, so on a screen under 360 px they cover the
+       right arm of the d-pad (it ends 135 px from the left). There, the
+       buttons are 6 px apart: the rows start 148 px from the left on a
+       320 px screen. */
+    @media (max-width: 359px) {
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_a,
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_x { right: 112px !important; }
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_b,
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_y { right: 56px !important; }
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_c,
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_z { right: 0 !important; }
+    }
+
+    /* Nintendo 64: two sticks, six face buttons and three triggers. The
+       default layout is 340 px tall. This one is 272 px, so it fits below
+       the picture on a 320x568 phone. The sticks keep their container
+       (EmulatorJS measures them in it); only the container moves. Each
+       stick is a 100 px circle on an edge of that container: the analog
+       stick on the bottom edge (64 to 164 px), the d-pad stick on the top
+       edge (164 to 264 px). */
+    #game .ejs_virtualGamepad_parent:has(.cs_n64) .ejs_virtualGamepad_left {
+      bottom: 106px;
+      height: 100px;
+    }
+    #game .ejs_virtualGamepad_parent:has(.cs_n64) .ejs_virtualGamepad_right {
+      height: 208px;
+    }
+    #game .ejs_virtualGamepad_parent:has(.cs_n64) .ejs_virtualGamepad_top {
+      bottom: 264px;
+    }
+    #game .ejs_virtualGamepad_right .cs_n64.b_a { left: 80px !important; top: 158px !important; }
+    #game .ejs_virtualGamepad_right .cs_n64.b_b { left: 20px !important; top: 158px !important; }
+    #game .ejs_virtualGamepad_right .cs_n64.b_cu { left: 30px !important; top: 0 !important; }
+    #game .ejs_virtualGamepad_right .cs_n64.b_cl { left: -20px !important; top: 50px !important; }
+    #game .ejs_virtualGamepad_right .cs_n64.b_cr { left: 80px !important; top: 50px !important; }
+    #game .ejs_virtualGamepad_right .cs_n64.b_cd { left: 30px !important; top: 100px !important; }
+    #game .ejs_virtualGamepad_top .cs_n64.b_l { left: 128px !important; right: auto !important; top: 0 !important; }
+    #game .ejs_virtualGamepad_top .cs_n64.b_r { left: auto !important; right: 10px !important; top: 0 !important; }
+    /* Z joins the bottom row in the Select slot. The top row line is
+       272 px above the bottom of the box, the bottom row starts 216 px
+       below that line. */
+    #game .ejs_virtualGamepad_top .cs_n64.b_z {
+      top: 216px !important;
+      right: auto !important;
+    }
+    @media (orientation: portrait) {
+      #game .ejs_virtualGamepad_top .cs_n64.b_z {
+        left: calc((100% - 240px - 4 * min(calc((100% - 256px) / 4), 24px)) / 2 + 48px + min(calc((100% - 256px) / 4), 24px)) !important;
+      }
+    }
+    @media (orientation: landscape) {
+      #game .ejs_virtualGamepad_top .cs_n64.b_z {
+        left: 64px !important;
+      }
+    }
+
+    /* Portrait on a short box, such as an iPhone SE in Safari (a 375x549
+       page, a 497 px box): the picture at the full width (328 px tall for
+       the Game Boy) reached down into the d-pad and the shoulder buttons,
+       and the SNES R sat on the picture. There the canvas stops above the
+       controls, and RetroArch fits the picture in the space that is left. A
+       taller box (612 px and more) keeps the whole width for the picture.
+       --hh-pad-portrait is the height the controls of each console need. */
+    #game { --hh-pad-portrait: 248px; }
+    #game:has(.cs_snes) { --hh-pad-portrait: 268px; }
+    #game:has(.cs_n64) { --hh-pad-portrait: 276px; }
+    @media (orientation: portrait) and (max-height: 560px) {
+      #game.hh_gamepad_shown .ejs_canvas_parent {
+        height: calc(100% - var(--hh-pad-portrait));
+      }
+    }
+
+    /* Landscape with the on-screen gamepad. The picture is in the middle and
+       the controls go in a strip on each side (--hh-side wide), so no
+       control covers the picture. On a short phone (568x320, 667x375) the
+       picture fills the height and leaves strips of about 105 px only; there
+       the picture gets smaller to keep the strips free. On a wide screen
+       (844x390) the picture is already narrower than the space between the
+       strips, so it does not change. The page puts "hh_gamepad_shown" on
+       #game while EmulatorJS shows the gamepad (see trackGamepad below), so
+       a computer without the gamepad keeps the whole box for the picture.
+       RetroArch fits the picture in the size of the canvas; it puts the
+       picture at the top of a canvas that is taller than it is wide.
+       Every layout fits a box of 241 px or more: the box is the screen minus
+       the 52 px bar of the game, 268 px on a 568x320 screen and 259 px in
+       Safari on an iPhone SE in landscape (a 667x311 page, measured). */
+    #game { --hh-side: 144px; }
+    #game:has(.cs_snes),
+    #game:has(.cs_n64) { --hh-side: 164px; }
+    #game:has(.cs_segaMD) { --hh-side: 170px; }
+    @media (orientation: landscape) {
+      #game.hh_gamepad_shown .ejs_canvas_parent {
+        position: absolute;
+        top: 0;
+        left: var(--hh-side);
+        right: var(--hh-side);
+        width: auto;
+        height: 100%;
+      }
+      /* The shoulder buttons are 4 px above the d-pad and the face buttons,
+         so the SNES R stays on the screen. R is left of the menu button
+         (top right). */
+      #game .ejs_virtualGamepad_left .b_l,
+      #game .ejs_virtualGamepad_right .b_r {
+        top: -52px !important;
+      }
+      #game .ejs_virtualGamepad_right .b_r {
+        left: auto !important;
+        right: 46px !important;
+      }
+      /* Sega Genesis: the rows of three are 162 px wide (50 px buttons,
+         4 px apart), 8 px from the right edge. */
+      #game .ejs_virtualGamepad_parent:has(.cs_segaMD) .ejs_virtualGamepad_right { right: 8px; }
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_a,
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_x { right: 108px !important; }
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_b,
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_y { right: 54px !important; }
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_c,
+      #game .ejs_virtualGamepad_right .cs_segaMD.b_z { right: 0 !important; }
+      /* Super Nintendo: R goes in the empty top left corner of the diamond
+         (next to X and Y), so the SNES needs 214 px, not 266 px, and fits
+         the 259 px box of Safari on an iPhone SE in landscape. */
+      #game .ejs_virtualGamepad_right .cs_snes.b_r {
+        left: 0 !important;
+        right: auto !important;
+        top: 0 !important;
+        width: 48px;
+      }
+      /* Nintendo 64, 212 px tall. Left strip: a column with the analog stick
+         (4 to 104 px from the bottom) and the d-pad stick above it (108 to
+         208 px), then a column with Fast (8 to 56 px), Z (60 to 108 px) and
+         L (160 to 208 px). The sticks are 100 px circles on the bottom and
+         top edges of their container. Right strip: the bottom row (Start,
+         Slow), then a 3x3 grid of 48 px buttons, 4 px apart (60 to 212 px):
+         R, CU, (empty) / CL, (empty), CR / B, CD, A. The empty top right
+         cell is under the menu button. */
+      #game .ejs_virtualGamepad_parent:has(.cs_n64) .ejs_virtualGamepad_left {
+        left: 4px;
+        width: 100px;
+        bottom: 46px;
+        height: 104px;
+      }
+      #game .ejs_virtualGamepad_parent:has(.cs_n64) .ejs_virtualGamepad_right {
+        right: 8px;
+        width: 152px;
+        bottom: 52px;
+        height: 152px;
+      }
+      #game .ejs_virtualGamepad_parent:has(.cs_n64) .ejs_virtualGamepad_top {
+        bottom: 200px;
+      }
+      #game .ejs_virtualGamepad_right .cs_n64 { width: 48px; height: 48px; }
+      #game .ejs_virtualGamepad_right .cs_n64.b_cu { left: 52px !important; top: 0 !important; }
+      #game .ejs_virtualGamepad_right .cs_n64.b_cl { left: 0 !important; top: 52px !important; }
+      #game .ejs_virtualGamepad_right .cs_n64.b_cr { left: 104px !important; top: 52px !important; }
+      #game .ejs_virtualGamepad_right .cs_n64.b_b { left: 0 !important; top: 104px !important; }
+      #game .ejs_virtualGamepad_right .cs_n64.b_cd { left: 52px !important; top: 104px !important; }
+      #game .ejs_virtualGamepad_right .cs_n64.b_a { left: 104px !important; top: 104px !important; }
+      #game .ejs_virtualGamepad_top .cs_n64.b_l { left: 108px !important; right: auto !important; top: 0 !important; }
+      #game .ejs_virtualGamepad_top .cs_n64.b_z { left: 108px !important; right: auto !important; top: 100px !important; }
+      #game .ejs_virtualGamepad_top .cs_n64.b_r { left: auto !important; right: 112px !important; top: -4px !important; width: 48px; }
+      #game .ejs_virtualGamepad_bottom .cs_n64.b_speed_fast { left: 108px !important; right: auto !important; }
+    }
   </style>
 </head>
 <body>
@@ -79,14 +512,90 @@
     // This prevents messages from being sent to/received from unauthorized origins
     const PARENT_ORIGIN = window.location.origin;
 
-    // SECURITY: Allowed ROM URL patterns
-    // Allow HTTPS URLs from our CDN, Railway, or same origin
+    // SECURITY: Allowed ROM URL patterns. ROMs come from this site only:
+    // the /api/roms proxy or a same-origin blob: URL for an uploaded ROM.
+    // The CSP connect-src ('self' blob:) blocks every other host, so the
+    // page refuses those URLs here with a clear message.
     const ALLOWED_ROM_PATTERNS = [
-      /^https:\/\/[^/]+\.railway\.app\//,  // Railway S3
-      /^https:\/\/storage\.railway\.app\//,  // Railway storage
       new RegExp(`^${window.location.origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`),  // Same origin
       /^\/[^/]/,  // Relative paths (starting with /)
     ];
+
+    // SECURITY: The consoles that Retro Arcade offers, with the EmulatorJS
+    // core (EJS_core) and control layout (EJS_controlScheme) of each. The
+    // site hosts the cores for these consoles only. The values are the same
+    // as ejsCore and ejsControlScheme in
+    // src/games/retro-arcade/lib/constants.ts (emulator-page.test.ts checks).
+    // "coreSystem" marks a core name: the EmulatorJS system that lists the
+    // core. The page pins that core (see pinCore below).
+    const SYSTEM_CONFIG = {
+      nes: { core: 'nes' },
+      snes: { core: 'snes' },
+      // Game Boy and Game Boy Color games run on mGBA. Before, they ran on
+      // Gambatte. RetroArch keeps battery saves in one folder per core, so
+      // the page copies old Gambatte saves to the mGBA folder (see below).
+      gb: {
+        core: 'mgba',
+        controlScheme: 'gb',
+        coreSystem: 'gba',
+        oldSaveFolder: '/data/saves/Gambatte',
+        saveFolder: '/data/saves/mGBA',
+      },
+      gba: { core: 'gba' },
+      segaMD: { core: 'segaMD' },
+      // Nintendo 64 games run on mupen64plus_next on every device. For
+      // "n64", EmulatorJS picks parallel_n64 on an iPhone, and on a real
+      // iPhone that core stopped at boot and hung the tab on a resume (see
+      // constants.ts).
+      n64: { core: 'mupen64plus_next', controlScheme: 'n64', coreSystem: 'n64' },
+      atari2600: { core: 'atari2600' },
+    };
+
+    /**
+     * Copies each battery save (.srm) from oldFolder to newFolder, when
+     * newFolder does not have a save with that name. The old file stays.
+     * A .srm file is the cartridge RAM as it is, so the new core reads it.
+     * Returns the names of the copied files.
+     */
+    function copyOldSaves(FS, oldFolder, newFolder) {
+      if (!FS.analyzePath(oldFolder).exists) return [];
+      const copied = [];
+      for (const name of FS.readdir(oldFolder)) {
+        if (!/\.srm$/i.test(name)) continue;
+        const target = newFolder + '/' + name;
+        if (FS.analyzePath(target).exists) continue;
+        if (!FS.analyzePath(newFolder).exists) FS.mkdir(newFolder);
+        FS.writeFile(target, FS.readFile(oldFolder + '/' + name));
+        copied.push(name);
+      }
+      return copied;
+    }
+
+    /**
+     * Pins the core of a console whose EJS_core is a core name: EmulatorJS
+     * loads that core only. It hides the Core setting, and it removes a core
+     * choice that EmulatorJS kept for this game, because a stored choice
+     * beats EJS_core (preGetSetting "retroarch_core"). EmulatorJS keeps the
+     * settings of a game in localStorage under "ejs-<game id>-<system>-<game
+     * name>-settings" (getLocalStorageKey); the page sets no game id, so the
+     * id is 1.
+     */
+    function pinCore(win, coreSystem, name) {
+      win.EJS_hideSettings = ['retroarch_core'];
+      const key = 'ejs-1-' + coreSystem + '-' + name + '-settings';
+      try {
+        const storage = win.localStorage;
+        const raw = storage ? storage.getItem(key) : null;
+        if (!raw) return;
+        const saved = JSON.parse(raw);
+        if (!saved || !saved.settings || !Object.prototype.hasOwnProperty.call(saved.settings, 'retroarch_core')) return;
+        delete saved.settings.retroarch_core;
+        storage.setItem(key, JSON.stringify(saved));
+      } catch (e) {
+        // The pinned core still loads unless the player picked another one.
+        console.warn('Could not remove the stored core choice', e);
+      }
+    }
 
     function isValidRomUrl(url) {
       if (!url) return false;
@@ -141,7 +650,32 @@
     // SECURITY: Sanitize game name to prevent XSS
     const gameName = (params.get('name') || 'Game').replace(/[<>"'&]/g, '');
 
-    // Validate required parameters
+    // KID SAFETY: this page plays a game only inside Retro Arcade (an iframe
+    // of this site). The arcade is the one gate that starts a game, and it
+    // shows the heads-up card for a mainstream violent classic first (Jack,
+    // 2026-10-02). A direct link to this page must not skip that card, so
+    // the page refuses to start when it is not in a frame.
+    if (window.parent === window) {
+      document.getElementById('loading').innerHTML = `
+        <div class="icon">🕹️</div>
+        <div class="text">Play this game in Retro Arcade</div>
+        <div class="subtext"><a href="/games/retro-arcade" style="display: inline-block; min-height: 44px; padding: 12px 16px; box-sizing: border-box; color: #93c5fd; text-decoration: underline;">Open Retro Arcade</a></div>
+      `;
+      throw new Error('The emulator page runs only inside Retro Arcade');
+    }
+
+    // Validate required parameters. hasOwnProperty: a name such as
+    // "constructor" must not match a property of Object.prototype.
+    const system = Object.prototype.hasOwnProperty.call(SYSTEM_CONFIG, core) ? SYSTEM_CONFIG[core] : null;
+    if (!system) {
+      document.getElementById('loading').innerHTML = `
+        <div class="icon">🚫</div>
+        <div class="text">We cannot play this game here</div>
+        <div class="subtext">Go back and pick a different game.</div>
+      `;
+      throw new Error('Unsupported core: ' + core);
+    }
+
     if (!romUrl) {
       document.getElementById('loading').innerHTML = `
         <div class="icon">⚠️</div>
@@ -163,10 +697,43 @@
 
     // EmulatorJS configuration
     window.EJS_player = '#game';
-    window.EJS_core = core;
+    window.EJS_core = system.core;
+    if (system.controlScheme) window.EJS_controlScheme = system.controlScheme;
+    if (system.coreSystem) pinCore(window, system.coreSystem, gameName);
+
+    // Keep a kid's Game Boy progress after the change of core. EmulatorJS
+    // mounts the saves folder, sends "saveDatabaseLoaded", and only then
+    // loads the game. loader.js sets window.EJS_emulator immediately after it
+    // makes the emulator, so this setter adds the handler in time.
+    if (system.oldSaveFolder) {
+      let emulator;
+      Object.defineProperty(window, 'EJS_emulator', {
+        configurable: true,
+        get: function() { return emulator; },
+        set: function(value) {
+          emulator = value;
+          value.on('saveDatabaseLoaded', function(FS) {
+            try {
+              const copied = copyOldSaves(FS, system.oldSaveFolder, system.saveFolder);
+              if (copied.length > 0) console.log('Copied old saves to ' + system.saveFolder + ': ' + copied.join(', '));
+            } catch (e) {
+              // The game still starts. It does not see the old save.
+              console.warn('Could not copy the old saves', e);
+            }
+          });
+        },
+      });
+    }
     window.EJS_gameUrl = romUrl;
     window.EJS_gameName = gameName;
-    window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
+    // EmulatorJS 4.2.3 is served from this site (issue #22). The files come
+    // from the official release; /emulator/ejs/4.2.3/manifest.json records
+    // the source and the SHA-256 of each file. To change the version, run
+    // apps/web/scripts/vendor-emulatorjs.mjs, change this path and the
+    // loader.js path below, then update the version in the three tests in
+    // src/games/retro-arcade/__tests__/ (emulator-pin, emulator-selfhost,
+    // emulator-page).
+    window.EJS_pathtodata = '/emulator/ejs/4.2.3/';
 
     // Kid-friendly defaults
     window.EJS_volume = 0.5;
@@ -180,8 +747,20 @@
       'shader': 'disabled',  // Disable shaders to avoid rendering issues
     };
 
-    // Button configuration with exit callback
+    // The menu a kid sees. EmulatorJS also lists Cheats, Cache Manager,
+    // Export and Import Save File, Screen Record, Screenshot and Quick
+    // Save/Load: grown-up tools, and the first thing a kid saw over Mario
+    // (phone UX audit 2026-09-29). Save State and Load State stay: the
+    // parent page keeps those saves.
     window.EJS_Buttons = {
+      cheat: false,
+      cacheManager: false,
+      saveSavFiles: false,
+      loadSavFiles: false,
+      screenRecord: false,
+      screenshot: false,
+      quickSave: false,
+      quickLoad: false,
       exitEmulation: {
         visible: true,
         callback: function() {
@@ -200,17 +779,73 @@
     // which is not a real EmulatorJS API and risks breaking the gamepad, so it
     // is deliberately NOT set: the defaults are what we want.
 
+    /**
+     * Keeps "hh_gamepad_shown" on #game while EmulatorJS shows the on-screen
+     * gamepad (the style block uses it for the landscape strips). EmulatorJS
+     * shows the gamepad on a phone and hides it on a computer, and the
+     * player can turn it off in Settings; it sets style.display each time.
+     * When the box changes size, EmulatorJS shows a hidden gamepad for
+     * 250 ms at opacity 0 to measure it; that does not count as shown.
+     */
+    function trackGamepad() {
+      const emulator = window.EJS_emulator;
+      const pad = emulator && emulator.virtualGamepad;
+      const game = document.getElementById('game');
+      if (!pad || !game) return;
+      const update = function() {
+        const shown = pad.style.display !== 'none' && pad.style.opacity !== '0';
+        game.classList.toggle('hh_gamepad_shown', shown);
+      };
+      update();
+      new MutationObserver(update).observe(pad, { attributes: true, attributeFilter: ['style'] });
+    }
+
     // Notify parent when emulator is ready
     // SECURITY: Use specific origin instead of wildcard '*'
     window.EJS_onGameStart = function() {
       document.getElementById('loading').classList.add('hidden');
+      // EmulatorJS opens its menu over the picture for 3 s when a game
+      // starts (on a phone a 300 px grid of buttons). The game starts clean;
+      // the menu button still opens it.
+      try {
+        window.EJS_emulator.menu.close();
+      } catch (e) {
+        console.warn('Could not close the EmulatorJS menu', e);
+      }
       window.parent.postMessage({ type: 'ready' }, PARENT_ORIGIN);
+      try {
+        trackGamepad();
+      } catch (e) {
+        // The game plays; the picture keeps the whole box.
+        console.warn('Could not watch the on-screen gamepad', e);
+      }
     };
 
-    // Handle save states
+    // Save states. The Retro Arcade page (the parent) keeps them on this
+    // device in IndexedDB; this page only moves the bytes. EmulatorJS 4.2.3
+    // calls EJS_onSaveState with { screenshot, format, state }, where state
+    // is a Uint8Array. The bytes go to the parent as an ArrayBuffer in the
+    // transfer list, so a 16 MB state is not copied.
+    // src/games/retro-arcade/lib/emulatorMessages.ts lists every message.
+    function stateBuffer(state) {
+      if (!(state instanceof Uint8Array) || state.byteLength === 0) return null;
+      if (state.byteOffset === 0 && state.byteLength === state.buffer.byteLength) return state.buffer;
+      return state.buffer.slice(state.byteOffset, state.byteOffset + state.byteLength);
+    }
+
+    function gameManager() {
+      const emulator = window.EJS_emulator;
+      return emulator && emulator.gameManager ? emulator.gameManager : null;
+    }
+
     // SECURITY: Use specific origin instead of wildcard '*'
-    window.EJS_onSaveState = function(data) {
-      window.parent.postMessage({ type: 'saveState', data: data }, PARENT_ORIGIN);
+    window.EJS_onSaveState = function(event) {
+      const buffer = stateBuffer(event && event.state);
+      if (!buffer) {
+        window.parent.postMessage({ type: 'saveStateFailed' }, PARENT_ORIGIN);
+        return;
+      }
+      window.parent.postMessage({ type: 'saveState', state: buffer }, PARENT_ORIGIN, [buffer]);
     };
 
     window.EJS_onLoadState = function() {
@@ -218,25 +853,72 @@
     };
 
     // Listen for messages from parent
-    // SECURITY: Validate message origin before processing
+    // SECURITY: Accept a message only from the parent window, on this origin.
     window.addEventListener('message', function(event) {
-      // Only accept messages from same origin
-      if (event.origin !== PARENT_ORIGIN) {
+      if (event.origin !== PARENT_ORIGIN || event.source !== window.parent) {
         console.warn('Ignoring message from unauthorized origin:', event.origin);
         return;
       }
+      const data = event.data;
+      if (!data || typeof data !== 'object') return;
 
-      if (event.data.type === 'loadState' && event.data.data) {
-        // Handle load state from parent
-        if (window.EJS_emulator && window.EJS_emulator.gameManager) {
-          window.EJS_emulator.gameManager.loadState(event.data.data);
+      if (data.type === 'loadState') {
+        const reason = data.reason === 'resume' ? 'resume' : 'manual';
+        const manager = gameManager();
+        if (!manager || !(data.state instanceof ArrayBuffer) || data.state.byteLength === 0) {
+          window.parent.postMessage({ type: 'stateLoadFailed', reason: reason }, PARENT_ORIGIN);
+          return;
         }
+        try {
+          manager.loadState(new Uint8Array(data.state));
+          window.parent.postMessage({ type: 'stateLoaded', reason: reason }, PARENT_ORIGIN);
+        } catch (e) {
+          console.warn('Could not load the save state', e);
+          window.parent.postMessage({ type: 'stateLoadFailed', reason: reason }, PARENT_ORIGIN);
+        }
+        return;
+      }
+
+      // The parent asks for the current state when the kid leaves the game
+      // or the page goes to the background (the "auto" save).
+      if (data.type === 'captureState') {
+        const requestId = typeof data.requestId === 'number' ? data.requestId : 0;
+        let buffer = null;
+        try {
+          const manager = gameManager();
+          buffer = manager ? stateBuffer(manager.getState()) : null;
+        } catch (e) {
+          console.warn('Could not make a save state', e);
+        }
+        window.parent.postMessage(
+          { type: 'capturedState', requestId: requestId, state: buffer },
+          PARENT_ORIGIN,
+          buffer ? [buffer] : []
+        );
       }
     });
 
+    // This pinned, self-hosted release is updated with our verified vendor
+    // command. 4.2.3 otherwise checks the public CDN on localhost during
+    // construction, with no opt-out and no rejection handler. Disable only
+    // that optional check before the loader constructs the emulator; keep
+    // the vendored bytes, normal fetch behavior and same-origin CSP intact.
+    Object.defineProperty(window, 'EmulatorJS', {
+      configurable: true,
+      set: function(Emulator) {
+        Emulator.prototype.checkForUpdates = function() {};
+        Object.defineProperty(window, 'EmulatorJS', {
+          configurable: true,
+          writable: true,
+          value: Emulator,
+        });
+      },
+    });
+
     // Load the EmulatorJS loader script
+
     const script = document.createElement('script');
-    script.src = 'https://cdn.emulatorjs.org/stable/data/loader.js';
+    script.src = '/emulator/ejs/4.2.3/loader.js';
     script.async = true;
     script.onerror = function() {
       document.getElementById('loading').innerHTML = `

@@ -48,9 +48,14 @@ describe("DrawingApp", () => {
   it("fills the game shell content area instead of escaping under the shared header", () => {
     render(<DrawingApp />);
 
-    expect(screen.getByTestId("drawing-app-root")).toHaveClass(
-      "h-[calc(100vh-3rem)]"
-    );
+    // The root is the GameShell play box (h-full), never the screen. The
+    // box itself gets shorter under an install sheet (--bottom-sheet-space),
+    // so the tools stay above the sheet and the canvas takes what is left;
+    // nothing is laid over the canvas (sideways the tools sat on it, so a
+    // stroke drew nothing: phone UX audit 2026-09-29).
+    const root = screen.getByTestId("drawing-app-root");
+    expect(root).toHaveClass("h-full");
+    expect(root.className).not.toMatch(/100vh|h-screen/);
     expect(screen.queryByRole("link", { name: "Back to home" })).not.toBeInTheDocument();
     // The shared GameShell owns the centered app name now - no in-app title.
     expect(

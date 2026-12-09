@@ -1,8 +1,12 @@
+import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 // Oregon Trail - Zustand Store
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { GameState, GamePhase, PaceType, OccupationType, Month, OregonTrailProgress, GameEvent, Supplies } from '../types';
-import { createInitialState, calculateDailyTravel, calculateFoodConsumption, getRandomWeather, updatePartyHealth, applyEventEffect, checkLandmarkReached, checkGameOver, calculateScore, getRiverDepth, attemptRiverCrossing } from './gameLogic';
+import { progressStamp } from '@/shared/lib/progressStamp';
+import { defineUntouchedProgress, markSavedWithSum, persistSettledSave, settleOnLoad } from '@/shared/lib/untouchedProgress';
+import type { GameState, GamePhase, PaceType, OccupationType, Month, GameEvent, Supplies } from '../types';
+import { createInitialState, calculateDailyTravel, calculateFoodConsumption, getRandomWeather, updatePartyHealth, applyEventEffect, checkLandmarkReached, checkGameOver, getRiverDepth, attemptRiverCrossing } from './gameLogic';
 import { getRandomEvent } from './events';
 import { LANDMARKS, STORE_PRICES } from './constants';
 
@@ -44,10 +48,42 @@ function createRiverResultEvent(
 // Index signature required for AppProgressData compatibility
 export type OregonTrailSyncData = GameState & { lastModified: number; [key: string]: unknown };
 
+/**
+ * The fields that sync to the account (the whole journey). A change to one
+ * of them stamps lastModified (progressStamp), so no action has to stamp it
+ * by hand. Before the sync-time fix, getProgress() returned Date.now() on
+ * every read: an untouched store always looked newer than the account and
+ * replaced the journey on the account with the title screen at sign-in.
+ */
+const PROGRESS_FIELDS = [
+  "gamePhase", "gameStarted", "leaderName", "occupation", "party", "departureMonth",
+  "currentDay", "milesTraveled", "currentLandmarkIndex", "pace", "supplies", "weather",
+  "currentEvent", "currentRiver", "huntingFood", "huntingAmmoUsed", "daysRested",
+  "foodHunted", "riversCrossed", "eventsEncountered",
+] as const satisfies readonly (keyof GameState)[];
+
+const pickProgress = (state: Record<string, unknown>) =>
+  Object.fromEntries(PROGRESS_FIELDS.map((field) => [field, state[field]]));
+
+// A save that differs from the title screen only in its phase (the first
+// tap of a new journey) holds nothing of a journey.
+const UNTOUCHED = defineUntouchedProgress("oregon-trail", {
+  defaults: pickProgress(defaultState as unknown as Record<string, unknown>),
+  ignore: ["gamePhase"],
+  // The save holds the whole store state; the progress is PROGRESS_FIELDS
+  // and the time.
+  layout: "flat",
+  progressOf: (saved) => ({ ...pickProgress(saved), lastModified: saved.lastModified }),
+});
+
 interface OregonTrailStore extends GameState {
+  /** The player's last change to PROGRESS_FIELDS (0: untouched). */
+  lastModified: number;
   setPhase: (phase: GamePhase) => void;
   startGame: (name: string, occ: OccupationType, partyNames: string[], month: Month) => void;
   buySupply: (type: string, amount: number) => void;
+  /** Takes back a buy (the store screen only allows what was bought on this visit), at the same price. */
+  sellSupply: (type: string, amount: number) => void;
   leaveStore: () => void;
   travel: () => void;
   setPace: (pace: PaceType) => void;
@@ -57,14 +93,19 @@ interface OregonTrailStore extends GameState {
   crossRiver: (method: string) => void;
   continueFromLandmark: () => void;
   resetGame: () => void;
+  /** A new journey from its first setup step, with the last journey's names, job and month filled in. */
+  newJourney: () => void;
 
   // Cloud sync
   getProgress: () => OregonTrailSyncData;
   setProgress: (data: OregonTrailSyncData) => void;
 }
 
+const stamp = progressStamp<OregonTrailStore>(PROGRESS_FIELDS);
+
 export const useOregonTrailStore = create<OregonTrailStore>()(persist((set, get) => ({
   ...defaultState,
+  lastModified: 0, // Untouched until a player action stamps it (shared/lib/progressStamp.ts).
   setPhase: (phase) => set({ gamePhase: phase }),
   startGame: (name, occ, partyNames, month) => {
     const init = createInitialState(name, occ, partyNames, month);
@@ -74,7 +115,7 @@ export const useOregonTrailStore = create<OregonTrailStore>()(persist((set, get)
     const s = get().supplies; const price = STORE_PRICES[type as keyof typeof STORE_PRICES] || 0;
     const cost = price * amount;
     if (s.money >= cost) {
-      const ns = { ...s, money: s.money - cost };
+      const ns = { ...s, money: Math.round((s.money - cost) * 100) / 100 };
       if (type === "food") ns.food += amount;
       else if (type === "oxen") ns.oxen += amount;
       else if (type === "clothing") ns.clothing += amount;
@@ -84,6 +125,23 @@ export const useOregonTrailStore = create<OregonTrailStore>()(persist((set, get)
       else if (type === "tongue") ns.spareParts = { ...ns.spareParts, tongues: ns.spareParts.tongues + amount };
       set({ supplies: ns });
     }
+  },
+  sellSupply: (type, amount) => {
+    const s = get().supplies;
+    const price = STORE_PRICES[type as keyof typeof STORE_PRICES] || 0;
+    const ns = { ...s, spareParts: { ...s.spareParts } };
+    const take = (have: number) => Math.min(have, amount);
+    let taken = 0;
+    if (type === "food") { taken = take(ns.food); ns.food -= taken; }
+    else if (type === "oxen") { taken = take(ns.oxen); ns.oxen -= taken; }
+    else if (type === "clothing") { taken = take(ns.clothing); ns.clothing -= taken; }
+    else if (type === "ammunition") { taken = take(ns.ammunition); ns.ammunition -= taken; }
+    else if (type === "wheel") { taken = take(ns.spareParts.wheels); ns.spareParts.wheels -= taken; }
+    else if (type === "axle") { taken = take(ns.spareParts.axles); ns.spareParts.axles -= taken; }
+    else if (type === "tongue") { taken = take(ns.spareParts.tongues); ns.spareParts.tongues -= taken; }
+    // Round to cents: 50 lbs of food at $0.20 is $10, never $9.999999.
+    ns.money = Math.round((ns.money + price * taken) * 100) / 100;
+    set({ supplies: ns });
   },
   leaveStore: () => set({ gamePhase: "travel" }),
   travel: () => {
@@ -145,6 +203,10 @@ export const useOregonTrailStore = create<OregonTrailStore>()(persist((set, get)
     set({ gamePhase: lm.hasStore ? "store" : "travel" });
   },
   resetGame: () => set(defaultState),
+  newJourney: () => {
+    const { leaderName, occupation, party, departureMonth } = get();
+    set({ ...defaultState, leaderName, occupation, party, departureMonth, gamePhase: "setup_name" });
+  },
 
   // Cloud sync
   getProgress: () => {
@@ -170,12 +232,13 @@ export const useOregonTrailStore = create<OregonTrailStore>()(persist((set, get)
       foodHunted: state.foodHunted,
       riversCrossed: state.riversCrossed,
       eventsEncountered: state.eventsEncountered,
-      lastModified: Date.now(),
+      lastModified: state.lastModified,
     };
   },
 
   setProgress: (data) => {
-    set({
+    // Taking progress is not a player action: it keeps the time it gets.
+    stamp.adopt(() => set({
       gamePhase: data.gamePhase,
       gameStarted: data.gameStarted,
       leaderName: data.leaderName,
@@ -196,11 +259,24 @@ export const useOregonTrailStore = create<OregonTrailStore>()(persist((set, get)
       foodHunted: data.foodHunted,
       riversCrossed: data.riversCrossed,
       eventsEncountered: data.eventsEncountered,
-    });
+      lastModified: typeof data.lastModified === "number" ? data.lastModified : 0,
+    }));
   },
 }), {
+      storage: createOwnerPersistStorage("oregon-trail-storage", "oregon-trail"),
+      skipHydration: true,
   name: "oregon-trail-storage",
   version: 1,
+  // The whole state, marked as a save of the new code, with a sum of the
+  // progress. The code before the sync-time fix has no partialize: after a
+  // rollback it keeps the marker and the time of this code while the kid
+  // plays on, and the sum then tells that its time is not true
+  // (shared/lib/untouchedProgress.ts).
+  partialize: (state) => markSavedWithSum(UNTOUCHED, { ...state }),
+  // A save of the code before the sync-time fix gets the real time of its
+  // progress. The version stays, so that code still loads a new save
+  // (shared/lib/untouchedProgress.ts).
+  merge: settleOnLoad(UNTOUCHED),
   migrate: (persisted: unknown, version: number) => {
     const data = persisted as Partial<OregonTrailSyncData>;
     if (version === 0) {
@@ -217,3 +293,10 @@ export const useOregonTrailStore = create<OregonTrailStore>()(persist((set, get)
     return data;
   },
 }));
+
+stamp.attach(useOregonTrailStore);
+
+// A save of the old code has no time: write the time that the load gave it
+// once, so that the next load does not make the old journey newer again.
+bindPersistedStore("oregon-trail-storage", useOregonTrailStore.persist, () => useOregonTrailStore.setState({}));
+persistSettledSave(useOregonTrailStore, UNTOUCHED);

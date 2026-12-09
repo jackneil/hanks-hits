@@ -57,6 +57,7 @@ import { buildingAt } from "../../lib/armyBase";
 import { playArmy, setArmyLoop, startArmyLoop, stopArmyLoop, type ArmySound, type LoopKind } from "../../lib/armyAudio";
 import { ArmyModel, armyGunInfo, type ArmyRig } from "./ArmyModel";
 import { hitAt, launchShot } from "./ArmyFx";
+import { createPointerTrail } from "@/shared/lib/input";
 
 const SOUND_FOR: Record<string, ArmySound> = {
   shell: "cannon",
@@ -249,20 +250,34 @@ export function ArmyRide({
   // A quick click on the 3D view (not a drag to look around) fires.
   useEffect(() => {
     const el = gl.domElement;
+    // The release point comes from the trail: iPhone Safari can report a
+    // pointerup at (0, 0) (shared/lib/input/pointerTrail.ts).
+    const trail = createPointerTrail();
     let start: { x: number; y: number; t: number } | null = null;
     const down = (e: PointerEvent) => {
+      trail.down(e);
       if (e.button === 0) start = { x: e.clientX, y: e.clientY, t: performance.now() };
     };
+    const move = (e: PointerEvent) => trail.move(e);
+    const cancel = (e: PointerEvent) => {
+      trail.forget(e.pointerId);
+      start = null;
+    };
     const up = (e: PointerEvent) => {
-      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8 && performance.now() - start.t < 350)
+      const end = trail.release(e);
+      if (start && Math.hypot(end.x - start.x, end.y - start.y) < 8 && performance.now() - start.t < 350)
         armyRuntime.fireTap = true;
       start = null;
     };
     el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", cancel);
     return () => {
       el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", cancel);
     };
   }, [gl]);
   // The on-screen buttons ask for climbs through the session action bus.

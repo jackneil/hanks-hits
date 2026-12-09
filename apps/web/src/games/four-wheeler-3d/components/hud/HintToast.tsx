@@ -78,7 +78,7 @@ export function HintToast({ raised = false }: HintToastProps) {
       className="fw-hint-toast pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4"
       style={
         high
-          ? { top: `${TOP_STRIP}px`, zIndex: 75 }
+          ? { top: `${TOP_STRIP}px`, zIndex: 60 }
           : { bottom: `${raised ? TOUCH_BOTTOM + EDGE + 100 : MOUSE_BOTTOM}px` }
       }
     >

@@ -22,6 +22,7 @@ import { useFourWheeler3dStore } from "../../lib/store";
 import { liveGrainLoad } from "../Fields";
 import { setHarvesting, setUnloading } from "../HarvestRuntime";
 import "./mowerButton.css";
+import { HudButton } from "./HudButton";
 
 export function HarvestBar() {
   const v = useFourWheeler3dStore((s) => drivenHarvester(s.progress.adventure, s.mode));
@@ -61,16 +62,16 @@ export function HarvestBar() {
         <span className="fw-harvest-text">🌾 {full ? TANK_FULL : tankLabel(load, tank)}</span>
       </div>
       <div className="fw-harvest-buttons">
-        <button type="button" className={`fw-mower-button fw-harvest-button${on ? " is-on" : ""}`} aria-pressed={on} onClick={() => setHarvesting(!on)}>
+        <HudButton className={`fw-mower-button fw-harvest-button${on ? " is-on" : ""}`} aria-pressed={on} onPress={() => setHarvesting(!on)}>
           {harvestButtonLabel(on)}
           <kbd aria-hidden="true">V</kbd>
-        </button>
+        </HudButton>
         {(load > 0 || pouring) && (
-          <button type="button" className={`fw-mower-button fw-harvest-button${pouring ? " is-on" : ""}`} aria-pressed={pouring} onClick={() => setUnloading(!pouring)}>
+          <HudButton className={`fw-mower-button fw-harvest-button${pouring ? " is-on" : ""}`} aria-pressed={pouring} onPress={() => setUnloading(!pouring)}>
             {unloadButtonLabel(pouring)}
             {pouring && <span className="fw-harvest-flow">{into ? "→ 🚜" : "…"}</span>}
             <kbd aria-hidden="true">Y</kbd>
-          </button>
+          </HudButton>
         )}
       </div>
     </div>

@@ -1,5 +1,9 @@
+import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { stampIfChanged } from "@/shared/lib/progressStamp";
+import { defineUntouchedProgress, markSaved, settleOnLoad } from "@/shared/lib/untouchedProgress";
 import {
   type GameState,
   type DifficultyLevel,
@@ -17,6 +21,7 @@ import {
   generateBuildings,
   getDifficultySettings,
 } from "./constants";
+import { playSound } from "./sounds";
 
 // Progress data that gets synced to server
 export type BlitzBomberProgress = {
@@ -48,8 +53,12 @@ const defaultProgress: BlitzBomberProgress = {
     soundEnabled: true,
     difficulty: "normal",
   },
-  lastModified: Date.now(),
+  lastModified: 0, // Untouched until a player action stamps it (shared/lib/progressStamp.ts).
 };
+
+// Settings are not progress: a device that changed only a setting holds
+// nothing that must win over the account (shared/lib/untouchedProgress.ts).
+const UNTOUCHED = defineUntouchedProgress("blitz-bomber", { defaults: defaultProgress, ignore: ["settings"] });
 
 // Full game state
 type BlitzBomberState = {
@@ -64,6 +73,8 @@ type BlitzBomberState = {
   bombIdCounter: number;
   explosionIdCounter: number;
   isNewHighScore: boolean;
+  /** Goes up by one at each start (not at the next level), so a restart is a new run. */
+  runId: number;
   passCount: number; // Track number of passes for difficulty scaling
 
   // Persisted progress
@@ -110,6 +121,7 @@ export const useBlitzBomberStore = create<BlitzBomberState>()(
       explosionIdCounter: 0,
       isNewHighScore: false,
       passCount: 0,
+      runId: 0,
       progress: defaultProgress,
 
       startGame: () => {
@@ -118,6 +130,7 @@ export const useBlitzBomberStore = create<BlitzBomberState>()(
 
         set({
           gameState: "playing",
+          runId: state.runId + 1,
           score: 0,
           level: 1,
           plane: createInitialPlane(),
@@ -153,6 +166,7 @@ export const useBlitzBomberStore = create<BlitzBomberState>()(
         const activeBombs = state.bombs.filter((b) => !b.destroyed);
         if (activeBombs.length >= settings.bombsAllowed) return;
 
+        playSound("drop");
         const newBomb: Bomb = {
           id: state.bombIdCounter + 1,
           x: state.plane.x + PLANE.WIDTH / 2,
@@ -163,11 +177,10 @@ export const useBlitzBomberStore = create<BlitzBomberState>()(
         set({
           bombs: [...state.bombs, newBomb],
           bombIdCounter: state.bombIdCounter + 1,
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             totalBombsDropped: state.progress.totalBombsDropped + 1,
-            lastModified: Date.now(),
-          },
+          }),
         });
       },
 
@@ -248,6 +261,7 @@ export const useBlitzBomberStore = create<BlitzBomberState>()(
               }
 
               // Create explosion
+              playSound("hit");
               newExplosions.push({
                 id: ++explosionIdCounter,
                 x: bombCenterX,
@@ -333,23 +347,24 @@ export const useBlitzBomberStore = create<BlitzBomberState>()(
 
       crash: () => {
         const state = get();
+        playSound("crash");
         const isNewHighScore = state.score > state.progress.highScore;
 
         set({
           gameState: "crashed",
           isNewHighScore,
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             highScore: Math.max(state.progress.highScore, state.score),
             crashes: state.progress.crashes + 1,
             gamesPlayed: state.progress.gamesPlayed + 1,
-            lastModified: Date.now(),
-          },
+          }),
         });
       },
 
       land: () => {
         const state = get();
+        playSound("land");
         const finalScore = state.score + SCORING.LANDING_BONUS;
         const isNewHighScore = finalScore > state.progress.highScore;
 
@@ -357,15 +372,14 @@ export const useBlitzBomberStore = create<BlitzBomberState>()(
           gameState: "landed",
           score: finalScore,
           isNewHighScore,
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             highScore: Math.max(state.progress.highScore, finalScore),
             successfulLandings: state.progress.successfulLandings + 1,
             levelsCompleted: state.progress.levelsCompleted + 1,
             highestLevel: Math.max(state.progress.highestLevel, state.level + 1),
             gamesPlayed: state.progress.gamesPlayed + 1,
-            lastModified: Date.now(),
-          },
+          }),
         });
       },
 
@@ -406,28 +420,26 @@ export const useBlitzBomberStore = create<BlitzBomberState>()(
       setDifficulty: (difficulty: DifficultyLevel) => {
         const state = get();
         set({
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             settings: {
               ...state.progress.settings,
               difficulty,
             },
-            lastModified: Date.now(),
-          },
+          }),
         });
       },
 
       setSoundEnabled: (enabled: boolean) => {
         const state = get();
         set({
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             settings: {
               ...state.progress.settings,
               soundEnabled: enabled,
             },
-            lastModified: Date.now(),
-          },
+          }),
         });
       },
 
@@ -435,8 +447,16 @@ export const useBlitzBomberStore = create<BlitzBomberState>()(
       setProgress: (data) => set({ progress: data }),
     }),
     {
+      storage: createOwnerPersistStorage("blitz-bomber-progress", "blitz-bomber"),
+      skipHydration: true,
       name: "blitz-bomber-progress",
-      partialize: (state) => ({ progress: state.progress }),
+      // A save of the code before the sync-time fix gets the real time of
+      // its progress. The version stays, so that code still loads a new
+      // save (shared/lib/untouchedProgress.ts).
+      merge: settleOnLoad(UNTOUCHED),
+      partialize: (state) => markSaved({ progress: state.progress }),
     }
   )
 );
+
+bindPersistedStore("blitz-bomber-progress", useBlitzBomberStore.persist, () => useBlitzBomberStore.setState({}));

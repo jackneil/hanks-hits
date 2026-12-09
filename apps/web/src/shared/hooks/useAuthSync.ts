@@ -1,529 +1,286 @@
 "use client";
 
-import { useEffect, useRef, useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSession } from "next-auth/react";
 import type { ValidAppId, AppProgressData } from "@hank-neil/db/schema";
 import { extractTimestamp } from "@/lib/progress-merge";
+import { isClearedOnSignOut } from "@/lib/storage-keys";
+import { ownerBoundProgress } from "@/lib/owner-bound-progress";
+import { LocalWordsDatabase } from "@/lib/local-words/database";
 import { reportProgressToAchievements } from "@/shared/lib/achievements";
-import {
-  PROGRESS_OWNER_KEY,
-  SIGNOUT_BROADCAST_KEY,
-  clearGameStorage,
-  isClearedOnSignOut,
-} from "@/lib/storage-keys";
+import { isUntouchedProgress } from "@/shared/lib/untouchedProgress";
+import { sameProgress } from "@/shared/lib/progressStamp";
+import { ProgressJournalDatabase } from "@/shared/lib/progressJournalDatabase";
+import { ProgressJournalRepository } from "@/shared/lib/progressJournalRepository";
+import { cloneProgress, newProvisionalJournal } from "@/shared/lib/progressJournal";
+import { ProgressSyncRuntime, exceedsProgressBeaconBudget, progressBeaconDataBudget,
+  type ProgressSaveResult } from "@/shared/lib/progressSyncRuntime";
+import { acknowledgeResolvedGuests, inventoryGuestJournals } from "@/shared/lib/guestProgressRecovery";
+import { inventoryBakeryJournals } from "@/games/cookie-clicker/lib/import-progress-journals";
+import { progressSyncPresentation, type RecoveryDialog } from "@/shared/lib/progressSyncPresentation";
 
+export const READY_FALLBACK_MS = 10_000;
+const RETRY_FIRST_MS = 2_000, RETRY_MAX_MS = 30_000;
+const LARGE_SAVE_MS = 500;
 type SyncStatus = "idle" | "syncing" | "synced" | "error";
-
-type UseAuthSyncOptions<T> = {
+type Options<T extends AppProgressData> = {
   appId: ValidAppId;
   localStorageKey: string;
   getState: () => T;
   setState: (data: T) => void;
   debounceMs?: number;
   onSyncComplete?: (source: "local" | "server") => void;
+  /** Suspend automatic progress synchronously, before the displayed choice is captured. */
+  pauseForRecovery?: () => ((synced?: boolean) => void);
+  freshProgress?: () => T;
 };
+type View = { generation: number; syncStatus: SyncStatus; lastSynced: Date | null; initialized: boolean; synced: boolean; offline: boolean };
+const initialView = (generation: number): View => ({ generation, syncStatus: "idle", lastSynced: null, initialized: false, synced: false, offline: false });
 
-type UseAuthSyncReturn = {
-  isAuthenticated: boolean;
-  isGuest: boolean;
-  syncStatus: SyncStatus;
-  lastSynced: Date | null;
-  forceSync: () => Promise<void>;
-};
+/** Compatibility for old test fixtures; owner revocation now lives in the document authority. */
+export function __unsafeResetForeignPurgeLockForTests() { /* No hook-global authority remains. */ }
+const retryable = ({ status }: ProgressSaveResult) => status === null || status >= 500 || status === 408 || status === 429;
 
-// True from the moment a foreign-owner purge begins until the pending hard
-// reload lands. MODULE-level on purpose: it must survive client-side
-// navigation and remounts (a fresh hook instance would otherwise sail past
-// the now-matching marker and upload the foreign in-memory state), and it
-// dies automatically with the reload.
-let foreignPurgePending = false;
-
-/** Test-only escape hatch: jsdom never actually reloads, so tests must
- * release the module-level lock between cases. Never call in app code. */
-export function __unsafeResetForeignPurgeLockForTests() {
-  foreignPurgePending = false;
-}
-
-/**
- * Hook for syncing game/app state between localStorage and database
- *
- * - Guest mode: saves to localStorage only
- * - Authenticated: syncs to DB with debounced auto-save
- * - On login: merges localStorage → DB
- * - On logout: clears localStorage (handled by signOutAndClear)
- */
-export function useAuthSync<T extends AppProgressData>({
-  appId,
-  localStorageKey,
-  getState,
-  setState,
-  debounceMs = 2000,
-  onSyncComplete,
-}: UseAuthSyncOptions<T>): UseAuthSyncReturn {
-  // Every synced key MUST be cleared by signOutAndClear, or the next kid on
-  // a shared device inherits (and uploads) this one's progress. The scan test
-  // only sees string literals, so catch every construction here at mount.
+/** One mounted owner lease, one journal writer, one serialized revision-aware runtime. */
+export function useAuthSync<T extends AppProgressData>({ appId, localStorageKey, getState, setState,
+  debounceMs = 2000, onSyncComplete, pauseForRecovery, freshProgress }: Options<T>) {
   if (process.env.NODE_ENV !== "production" && !isClearedOnSignOut(localStorageKey)) {
-    throw new Error(
-      `useAuthSync localStorageKey "${localStorageKey}" is not covered by ` +
-        `signOutAndClear — add it to GAME_STORAGE_KEYS in src/lib/storage-keys.ts`
-    );
+    throw new Error(`useAuthSync localStorageKey "${localStorageKey}" is not covered by signOutAndClear`);
   }
-
   const { data: session, status } = useSession();
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
-  const [lastSynced, setLastSynced] = useState<Date | null>(null);
-
-  const isAuthenticated = status === "authenticated" && !!session?.user?.id;
-  const isGuest = status === "unauthenticated";
-  const isLoading = status === "loading";
-
-  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const lastSavedRef = useRef<string>("");
-  const pendingSaveRef = useRef<string>("");
-  const initialSyncDoneRef = useRef(false);
-  // Set when the local/in-memory state belongs to a DIFFERENT user (shared
-  // device). Locks every upload path until the pending hard reload lands.
-  const foreignDataRef = useRef(false);
-
-  // Store getState/setState in refs to avoid callback instability
-  // (These are inline arrow functions that change every render)
-  const getStateRef = useRef(getState);
-  const setStateRef = useRef(setState);
+  const userId = session?.user?.id;
+  const owner = useSyncExternalStore(ownerBoundProgress.subscribe, ownerBoundProgress.getSnapshot, ownerBoundProgress.getSnapshot);
+  const hydrated = ownerBoundProgress.isHydrated(localStorageKey);
+  // A game switch gets a different callback cell. Old cleanup cannot capture
+  // the next game's getters while React installs the new effect.
+  const callbacks = useMemo(() => ({ getState, setState, onSyncComplete, pauseForRecovery, freshProgress }), [appId, localStorageKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { Object.assign(callbacks, { getState, setState, onSyncComplete, pauseForRecovery, freshProgress }); },
+    [callbacks, getState, setState, onSyncComplete, pauseForRecovery, freshProgress]);
+  const [view, setView] = useState(() => initialView(owner.generation));
+  const force = useRef<(() => Promise<void>) | null>(null);
+  const matches = ownerBoundProgress.matchesSession(status, userId);
 
   useEffect(() => {
-    getStateRef.current = getState;
-    setStateRef.current = setState;
-  }, [getState, setState]);
-
-  // Another tab signing out clears localStorage, but THIS tab's in-memory
-  // store would re-persist it within seconds. Reload on the broadcast so the
-  // previous user's progress can't survive into the next login.
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === SIGNOUT_BROADCAST_KEY) {
-        window.location.reload();
+    if (!hydrated || !ownerBoundProgress.matchesSession(status, userId)) return;
+    const capturedLease = ownerBoundProgress.captureLease();
+    if (!capturedLease) return;
+    const lease = capturedLease;
+    let mounted = true, preserving = true;
+    const current = () => mounted && ownerBoundProgress.isCurrent(lease) && ownerBoundProgress.matchesSession(status, userId);
+    const writerId = crypto.randomUUID(), id = `${appId}:${writerId}`;
+    let runtime: ProgressSyncRuntime<T> | null = null, repository: ProgressJournalRepository | null = null;
+    let construction: Promise<void> | null = null, operation: Promise<void> | null = null;
+    let choiceOperation: Promise<ProgressSaveResult> | null = null, departing: T | null = null;
+    let refreshRequested = false;
+    const database = new ProgressJournalDatabase(), words = new LocalWordsDatabase();
+    let timer: ReturnType<typeof setTimeout> | null = null, attempts = 0;
+    let timerDue = 0, timerPurpose: "edit" | "retry" = "edit";
+    const beaconDataBuffer = new Uint8Array(userId ? progressBeaconDataBudget(userId) : 0);
+    let largeSave = false;
+    let lastObserved = "", lastReported = "", completed = false, lastSavedRevision: string | null = null;
+    let releasePause: ((synced?: boolean) => void) | null = null, choiceBusy = false, dialogClosed = true;
+    let dialogGeneration = 0;
+    let localView = initialView(lease.generation);
+    setView(localView);
+    const setLocalView = (patch: Partial<View>) => {
+      if (!current()) return;
+      const next = { ...localView, ...patch };
+      if (Object.keys(next).some(key => next[key as keyof View] !== localView[key as keyof View])) {
+        localView = next; setView(next);
       }
     };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
-  /**
-   * Fetch progress from server
-   */
-  const fetchFromServer = useCallback(async (): Promise<{
-    data: T | null;
-    lastSyncedAt: string | null;
-  } | null> => {
-    try {
-      const res = await fetch(`/api/progress/${appId}`);
-      if (!res.ok) {
-        console.error("Failed to fetch progress:", res.status);
-        return null;
-      }
-      return res.json();
-    } catch (error) {
-      console.error("Fetch progress error:", error);
-      return null;
-    }
-  }, [appId]);
-
-  /**
-   * Save progress to server
-   */
-  const saveToServer = useCallback(
-    async (data: T, merge = false): Promise<boolean> => {
-      try {
-        setSyncStatus("syncing");
-
-        const res = await fetch(`/api/progress/${appId}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            data,
-            merge,
-          }),
-        });
-
-        if (!res.ok) {
-          console.error("Failed to save progress:", res.status);
-          setSyncStatus("error");
-          return false;
-        }
-
-        const result = await res.json();
-        setSyncStatus("synced");
-        setLastSynced(new Date(result.updatedAt));
-        return true;
-      } catch (error) {
-        console.error("Save progress error:", error);
-        setSyncStatus("error");
-        return false;
-      }
-    },
-    [appId]
-  );
-
-  /**
-   * Wait for Zustand persist hydration from localStorage
-   * This prevents uploading empty state if hydration hasn't completed yet
-   */
-  const waitForHydration = useCallback(async (): Promise<T> => {
-    // Check if localStorage has data for this key
-    const stored = localStorage.getItem(localStorageKey);
-    if (!stored) {
-      // No localStorage data, no need to wait
-      return getStateRef.current();
-    }
-
-    // Parse localStorage to get the persisted state we expect after hydration.
-    // Zustand persist stores data under "state"; games partialize to
-    // { progress } while getState() returns the progress object itself.
-    let expectedStr: string | null = null;
-    try {
-      const parsed = JSON.parse(stored);
-      const persisted = parsed?.state ?? parsed;
-      const expected = persisted?.progress ?? persisted;
-      expectedStr = JSON.stringify(expected);
-    } catch {
-      // If parse fails, just return current state
-      return getStateRef.current();
-    }
-
-    // Wait until the store's state actually EQUALS the persisted snapshot.
-    // (The old heuristic returned as soon as lastModified was defined — which
-    // the pre-hydration DEFAULT state satisfies, so default zeros could be
-    // uploaded as if they were the player's progress.)
-    const maxWait = 500;
-    const checkInterval = 25;
-    let waited = 0;
-
-    while (waited < maxWait) {
-      const state = getStateRef.current();
-      if (JSON.stringify(state) === expectedStr) {
-        return state;
-      }
-      await new Promise((r) => setTimeout(r, checkInterval));
-      waited += checkInterval;
-    }
-
-    // Return whatever we have after waiting
-    return getStateRef.current();
-  }, [localStorageKey]);
-
-  /**
-   * Initial sync on login - merge localStorage with server
-   */
-  const performInitialSync = useCallback(async () => {
-    if (initialSyncDoneRef.current || foreignPurgePending) return;
-
-    setSyncStatus("syncing");
-
-    // Shared-device guard: if the locally stored progress belongs to a
-    // DIFFERENT user (the previous kid on a family computer — possible when
-    // a second open tab re-persisted after sign-out cleared the keys), never
-    // let it reach this account. Clearing localStorage is NOT enough: the
-    // module-level zustand store already hydrated the foreign data into
-    // memory, where any later save path (debounce, forceSync, the unmount
-    // beacon, or a remount after client-side navigation) could upload it.
-    // A hard reload is the only thing that destroys that in-memory state;
-    // after it, stores hydrate to defaults, the marker matches, and the
-    // normal path adopts server state. Fail-closed by construction — even
-    // if the server is down post-reload, defaults are all that's left to
-    // upload. foreignDataRef locks every save path on THIS instance in the
-    // window before the reload lands (and in any context that blocks it).
-    const userId = session?.user?.id;
-    if (userId) {
-      const owner = localStorage.getItem(PROGRESS_OWNER_KEY);
-      if (owner && owner !== userId) {
-        foreignDataRef.current = true;
-        foreignPurgePending = true;
-        clearGameStorage();
-        localStorage.setItem(PROGRESS_OWNER_KEY, userId);
-        // The persist middleware can re-write the foreign blob from memory
-        // BEFORE the reload's navigation commits (cookie-clicker's ticker
-        // writes 20x/s). pagehide fires when the navigation commits, after
-        // the document's last timer — so this makes the clear the final
-        // write and the reload always boots from clean disk.
-        window.addEventListener("pagehide", () => clearGameStorage(), {
-          once: true,
-        });
-        // bfcache escape: if a competing navigation preempts the reload and
-        // this document is later restored frozen, reload it then too.
-        window.addEventListener(
-          "pageshow",
-          (e) => {
-            if ((e as PageTransitionEvent).persisted) {
-              window.location.reload();
-            }
-          },
-          { once: true }
-        );
-        window.location.reload();
-        return;
-      }
-      localStorage.setItem(PROGRESS_OWNER_KEY, userId);
-    }
-
-    // Wait for Zustand to hydrate from localStorage first
-    const localState = await waitForHydration();
-
-    // Fetch server state
-    const serverResult = await fetchFromServer();
-
-    if (!serverResult) {
-      // Server fetch failed - DON'T set flag, allow retry on next auth change
-      setSyncStatus("error");
-      return;
-    }
-
-    const serverData = serverResult.data as T | null;
-
-    // No server data - upload local
-    if (!serverData) {
-      if (localState && Object.keys(localState).length > 0) {
-        const success = await saveToServer(localState, false);
-        if (success) {
-          initialSyncDoneRef.current = true;
-          onSyncComplete?.("local");
-        }
-      } else {
-        // No data anywhere, but sync is "done"
-        initialSyncDoneRef.current = true;
-        setSyncStatus("synced");
-      }
-      return;
-    }
-
-    // No local data - use server
-    if (!localState || Object.keys(localState).length === 0) {
-      setStateRef.current(serverData);
-      setSyncStatus("synced");
-      setLastSynced(
-        serverResult.lastSyncedAt
-          ? new Date(serverResult.lastSyncedAt)
-          : new Date()
-      );
-      initialSyncDoneRef.current = true;
-      onSyncComplete?.("server");
-      return;
-    }
-
-    // Both exist - upload local with merge flag; the server reconciles by
-    // the blobs' own lastModified with field-aware merging.
-    const success = await saveToServer(localState, true);
-    if (success) {
-      // Re-fetch to get merged result
-      const merged = await fetchFromServer();
-      if (merged?.data) {
-        // Adopt the server result ONLY if it is at least as new as what we
-        // hold locally — never let a stale response overwrite live progress.
-        const mergedTs = extractTimestamp(merged.data as AppProgressData);
-        const localTs = extractTimestamp(localState as AppProgressData);
-        if (mergedTs === null || localTs === null || mergedTs >= localTs) {
-          setStateRef.current(merged.data as T);
-        }
-        initialSyncDoneRef.current = true;
-        onSyncComplete?.("server");
-      }
-    }
-  }, [
-    waitForHydration,
-    fetchFromServer,
-    saveToServer,
-    onSyncComplete,
-    session?.user?.id,
-  ]);
-
-  /**
-   * Debounced save - called on state changes
-   */
-  const debouncedSave = useCallback(
-    (data: T) => {
-      if (!isAuthenticated || foreignDataRef.current || foreignPurgePending)
-        return;
-
-      const dataStr = JSON.stringify(data);
-
-      // Nothing new since the last completed save: drop any stale pending
-      // timer and stop.
-      if (dataStr === lastSavedRef.current) {
-        if (saveTimeoutRef.current) {
-          clearTimeout(saveTimeoutRef.current);
-          saveTimeoutRef.current = null;
-          pendingSaveRef.current = "";
-        }
-        return;
-      }
-
-      // This exact payload is already scheduled: let the pending timer fire.
-      // (Clearing-and-rearming here is the bug that kept the save perpetually
-      // pending — the 1s poller re-entered before the 2s debounce elapsed.)
-      if (dataStr === pendingSaveRef.current && saveTimeoutRef.current) return;
-
-      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-      pendingSaveRef.current = dataStr;
-      saveTimeoutRef.current = setTimeout(async () => {
-        saveTimeoutRef.current = null;
-        pendingSaveRef.current = "";
-        lastSavedRef.current = dataStr;
-        // merge:true — the server folds this into any concurrent write from
-        // another tab/device instead of blind-overwriting it.
-        await saveToServer(data, true);
-      }, debounceMs);
-    },
-    [isAuthenticated, debounceMs, saveToServer]
-  );
-
-  /**
-   * Force immediate sync
-   */
-  const forceSync = useCallback(async () => {
-    if (!isAuthenticated || foreignDataRef.current || foreignPurgePending)
-      return;
-
-    // Clear pending debounce
-    if (saveTimeoutRef.current) {
-      clearTimeout(saveTimeoutRef.current);
-      saveTimeoutRef.current = null;
-      pendingSaveRef.current = "";
-    }
-
-    const data = getStateRef.current();
-    lastSavedRef.current = JSON.stringify(data);
-    await saveToServer(data, true);
-  }, [isAuthenticated, saveToServer]);
-
-  // Initial sync when authenticated
-  useEffect(() => {
-    let syncTimer: ReturnType<typeof setTimeout> | undefined;
-
-    if (isAuthenticated && !initialSyncDoneRef.current) {
-      syncTimer = setTimeout(() => {
-        performInitialSync();
-      }, 0);
-    }
-
-    // Reset sync flag on logout
-    if (!isAuthenticated && status !== "loading") {
-      initialSyncDoneRef.current = false;
-    }
-
-    return () => {
-      if (syncTimer) clearTimeout(syncTimer);
+    const closeDialog = (dispose = false) => {
+      dialogClosed = true;
+      if (choiceBusy && !dispose) return;
+      const release = releasePause; releasePause = null;
+      const snapshot = runtime?.snapshot(), row = snapshot?.journal;
+      release?.(!dispose && current() ? snapshot?.phase === "ready" && !!row && !row.provisional && !row.conflict && !row.forceWrite : undefined);
     };
-  }, [isAuthenticated, status, performInitialSync]);
-
-  // Achievements observer — ALWAYS on (the auto-save poll below is
-  // auth-gated, which would lock guest kids out of trophies). Every synced
-  // module already mounts this hook, so this one effect gives the Trophy
-  // Case cross-game detection with zero per-island edits. The achievements
-  // blob itself is skipped (feedback loop), and foreign (previous-user)
-  // state must never earn the next kid's trophies.
-  useEffect(() => {
-    if (appId === "achievements") return;
-
-    let lastReported = "";
-    const interval = setInterval(() => {
-      if (foreignDataRef.current || foreignPurgePending) return;
-      const state = getStateRef.current();
-      const stateStr = JSON.stringify(state);
-      if (stateStr === lastReported) return;
-      lastReported = stateStr;
-      reportProgressToAchievements(appId, state as Record<string, unknown>);
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [appId]);
-
-  // Subscribe to state changes for auto-save
-  useEffect(() => {
-    if (!isAuthenticated) return;
-
-    // Set up an interval to check for changes
-    // (Better approach: subscribe to Zustand store directly in the game)
-    const interval = setInterval(() => {
-      const currentState = getStateRef.current();
-      debouncedSave(currentState);
-    }, 1000);
-
-    return () => {
-      clearInterval(interval);
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
+    const openDialog = (): RecoveryDialog | null => {
+      if (!current() || !runtime || choiceBusy) return null;
+      closeDialog();
+      const generation = ++dialogGeneration;
+      releasePause = callbacks.pauseForRecovery?.() ?? null;
+      dialogClosed = false;
+      runtime.capture();
+      const displayed = runtime.choice();
+      if (!displayed) { closeDialog(); return null; }
+      const options = [{ id: "local", label: "This device", data: displayed.local },
+        ...(displayed.remote.data ? [{ id: "server", label: "Cloud save", data: displayed.remote.data }] : []),
+        ...displayed.alternatives.filter(copy => !sameProgress(copy.data, displayed.local) && !sameProgress(copy.data, displayed.remote.data))
+          .map((copy, index) => ({ id: copy.id, label: `Retained save ${index + 1}`, data: copy.data }))];
+      const fresh = displayed.remote.data === null ? callbacks.freshProgress?.() : undefined;
+      if (fresh) options.push({ id: "fresh", label: "Start fresh", data: fresh });
+      return { options, cloudMissing: displayed.remote.data === null,
+        close: () => { if (generation === dialogGeneration) closeDialog(); },
+        choose: optionId => {
+          if (!current() || !runtime || generation !== dialogGeneration || dialogClosed || choiceBusy || !options.some(option => option.id === optionId)) return Promise.resolve({ ok: false, status: null });
+          choiceBusy = true;
+          choiceOperation = (async () => { try {
+            const selected = optionId === "local" || optionId === "server" ? optionId
+              : optionId === "fresh" && fresh ? { empty: fresh } : { alternativeId: optionId };
+            const result = await runtime!.choose(displayed, selected);
+            if (current() && repository) await acknowledgeResolvedGuests({ appId, ownerId: userId!, authority: ownerBoundProgress, lease, repository });
+            if (result.ok) dialogClosed = true;
+            publish();
+            if (!result.ok && retryable(result)) schedule(RETRY_FIRST_MS, "retry");
+            return result;
+          } finally {
+            choiceBusy = false;
+            choiceOperation = null;
+            if (dialogClosed) closeDialog();
+            schedulePending();
+            if (refreshRequested && (!timer || timerPurpose === "edit")) queueMicrotask(() => { void run(); });
+          } })();
+          return choiceOperation;
+        } };
+    };
+    const publish = () => {
+      if (!current() || !runtime) return;
+      const snapshot = runtime.snapshot(), row = snapshot.journal, state = runtime.status();
+      const synced = state === "saved" && !!row;
+      const syncStatus: SyncStatus = state === "saved" ? "synced" : state === "saving" || state === "pending" ? "syncing" : "error";
+      const revision = state === "saved" ? row?.acknowledged.revision ?? null : null;
+      const lastSynced = revision && revision !== lastSavedRevision ? new Date() : localView.lastSynced;
+      if (revision) lastSavedRevision = revision;
+      setLocalView({ syncStatus, lastSynced, initialized: snapshot.phase === "ready", synced });
+      progressSyncPresentation.publish({ id, appId, ownerKey: lease.ownerKey, generation: lease.generation,
+        status: state, localDurable: repository?.isDurable() ?? false, retry: run, open: openDialog });
+      if (row?.conflict) completed = false;
+      if (synced && !completed) {
+        completed = true;
+        callbacks.onSyncComplete?.(sameProgress(callbacks.getState(), row.acknowledged.data) ? "server" : "local");
       }
     };
-  }, [isAuthenticated, debouncedSave]);
-
-  // Force-save pending changes on unmount or page leave
-  useEffect(() => {
-    // Handler for beforeunload (tab close/navigate away)
-    const handleBeforeUnload = () => {
-      // Never beacon before the initial sync has completed — a pre-hydration
-      // or StrictMode-double-mount beacon would ship DEFAULT state and (before
-      // merge protection) erase real progress on the server. Never beacon
-      // foreign (previous-user) state either.
-      if (
-        !isAuthenticated ||
-        !initialSyncDoneRef.current ||
-        foreignDataRef.current
-      )
-        return;
-
-      const data = getStateRef.current();
-      const dataStr = JSON.stringify(data);
-      if (dataStr === lastSavedRef.current) return; // nothing unsaved
-
-      // merge:true so this best-effort write can never blind-overwrite a
-      // newer save that raced it.
-      const payload = JSON.stringify({ data, merge: true });
-
-      // Must use Blob with Content-Type or API's request.json() fails
-      const blob = new Blob([payload], { type: "application/json" });
-      navigator.sendBeacon(`/api/progress/${appId}`, blob);
-    };
-
-    window.addEventListener("beforeunload", handleBeforeUnload);
-
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-
-      // Also flush pending save on component unmount
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
-        saveTimeoutRef.current = null;
-        pendingSaveRef.current = "";
-
-        // Flush only after initial sync — a StrictMode unmount fires this
-        // with DEFAULT state before hydration, which must never be saved.
-        // Foreign (previous-user) state must never flush either.
-        if (
-          isAuthenticated &&
-          initialSyncDoneRef.current &&
-          !foreignDataRef.current
-        ) {
-          const data = getStateRef.current();
-          const dataStr = JSON.stringify(data);
-          if (dataStr !== lastSavedRef.current) {
-            // merge:true — same race protection as the unload beacon.
-            const payload = JSON.stringify({ data, merge: true });
-            // Must use Blob with Content-Type or API's request.json() fails
-            const blob = new Blob([payload], { type: "application/json" });
-            navigator.sendBeacon(`/api/progress/${appId}`, blob);
+    const construct = () => {
+      if (construction) return construction;
+      construction = (async () => {
+        if (!userId || !current()) return;
+        repository = await ProgressJournalRepository.open({ authority: ownerBoundProgress, lease, database, words,
+          appId, ownerId: userId, writerId, maySave: () => preserving && ownerBoundProgress.isCurrent(lease),
+          onDurable: publish, additionalRecovery: async () => {
+            const guest = await inventoryGuestJournals({ appId, ownerId: userId, authority: ownerBoundProgress, lease, words });
+            const bakery = appId === "cookie-clicker" ? inventoryBakeryJournals(ownerBoundProgress, lease, userId) : { copies: [], unavailable: false };
+            return { copies: [...guest.copies, ...bakery.copies], unavailable: guest.unavailable || bakery.unavailable };
+          } });
+        if (!current()) {
+          // A route can leave while IndexedDB opens. Keep the snapshot captured
+          // by cleanup, using only the still-valid preservation lease.
+          if (departing && preserving && ownerBoundProgress.isCurrent(lease)) {
+            repository.persist(JSON.stringify(newProvisionalJournal(appId, userId, writerId, departing)), []);
           }
+          return;
         }
-      }
+        runtime = new ProgressSyncRuntime<T>({ appId, ownerId: userId, ownerKey: lease.ownerKey, writerId, repository,
+          maySave: current, getLive: () => callbacks.getState(), applyLive: data => { if (current()) callbacks.setState(data); },
+          isUntouched: data => (extractTimestamp(data) ?? 0) <= 0 || isUntouchedProgress(appId, data),
+          requestId: () => crypto.randomUUID(), onOwnerChanged: () => ownerBoundProgress.revoke(), onChange: publish });
+        runtime.capture();
+      })().catch(() => { construction = null; if (current()) setLocalView({ syncStatus: "error" }); });
+      return construction;
     };
-  }, [appId, isAuthenticated]);
+    const editDelay = () => largeSave ? Math.min(debounceMs, LARGE_SAVE_MS) : debounceMs;
+    function schedule(delay: number, purpose: "edit" | "retry" = "edit") {
+      if (!current() || !userId) return;
+      const due = Date.now() + delay;
+      if (timer) {
+        // Edits can bring an ordinary deadline forward, but never defeat backoff.
+        if (timerPurpose === "retry" && purpose === "edit") return;
+        if (timerPurpose === purpose && timerDue <= due) return;
+        clearTimeout(timer);
+      }
+      timerPurpose = purpose; timerDue = due;
+      timer = setTimeout(() => { timer = null; timerDue = 0; void run(); }, delay);
+    }
+    function schedulePending() {
+      if (!current() || runtime?.status() !== "pending") return;
+      changed();
+      schedule(editDelay());
+    }
+    function run(refresh = false): Promise<void> {
+      if (!current() || !userId) return Promise.resolve();
+      refreshRequested ||= refresh;
+      if (choiceBusy) { runtime?.capture(); return choiceOperation?.then(() => {}) ?? Promise.resolve(); }
+      if (operation) { runtime?.capture(); return operation; }
+      if (timer) { clearTimeout(timer); timer = null; timerDue = 0; }
+      operation = (async () => {
+        await construct();
+        if (!current() || !runtime || !repository) { schedule(RETRY_FIRST_MS, "retry"); return; }
+        const refresh = refreshRequested; refreshRequested = false;
+        const result = await runtime.save(refresh);
+        if (!current()) return;
+        const acknowledged = await acknowledgeResolvedGuests({ appId, ownerId: userId, authority: ownerBoundProgress, lease, repository });
+        publish();
+        const state = runtime.status();
+        if (result.ok) {
+          attempts = 0;
+          if (!acknowledged) schedule(RETRY_FIRST_MS, "retry");
+        } else if (state !== "conflict" && (retryable(result) || result.status === 409)) {
+          schedule(Math.min(RETRY_FIRST_MS * 2 ** Math.min(attempts++, 4), RETRY_MAX_MS), "retry");
+        }
+      })().catch(() => { if (current()) { setLocalView({ syncStatus: "error" }); schedule(RETRY_FIRST_MS, "retry"); } })
+        .finally(() => { operation = null; publish(); schedulePending(); if (refreshRequested && !timer) queueMicrotask(() => { void run(); }); });
+      return operation;
+    }
+    const changed = () => {
+      if (!current()) return;
+      const raw = JSON.stringify(callbacks.getState());
+      if (raw === lastObserved) return;
+      lastObserved = raw;
+      largeSave = exceedsProgressBeaconBudget(raw, beaconDataBuffer);
+      runtime?.capture();
+      if (userId) schedule(editDelay());
+    };
+    const off = ownerBoundProgress.subscribeStoreWrites(localStorageKey, changed);
+    const poll = setInterval(() => {
+      if (!current()) return;
+      changed();
+      if (appId !== "achievements") {
+        const state = callbacks.getState(), raw = JSON.stringify(state);
+        if (raw !== lastReported) { lastReported = raw; reportProgressToAchievements(appId, state as Record<string, unknown>); }
+      }
+    }, 1000);
+    const flush = () => { if (current()) runtime?.flush(); };
+    const hidden = () => { if (document.visibilityState === "hidden") flush(); };
+    const online = () => { void run(true); };
+    const storage = (event: StorageEvent) => {
+      if (!ownerBoundProgress.isScopedStorageEvent(event, localStorageKey)) return;
+      if (event.key === null) { void run(true); return; }
+      // A running idle game can write many times per second in another tab.
+      // Coalesce those notifications without moving an existing deadline.
+      refreshRequested = true; schedule(Math.max(debounceMs, 1000));
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("online", online);
+    window.addEventListener("focus", online);
+    window.addEventListener("pageshow", online);
+    window.addEventListener("storage", storage);
+    const fallback = setTimeout(() => setLocalView({ offline: true }), READY_FALLBACK_MS);
+    force.current = run;
+    if (userId) void run();
+    return () => {
+      if (current() && !runtime) departing = cloneProgress(callbacks.getState());
+      flush(); closeDialog(true); mounted = false;
+      runtime?.deactivate();
+      if (force.current === run) force.current = null;
+      off(); clearInterval(poll); clearTimeout(fallback); if (timer) clearTimeout(timer);
+      window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); window.removeEventListener("online", online);
+      window.removeEventListener("focus", online); window.removeEventListener("pageshow", online); window.removeEventListener("storage", storage);
+      progressSyncPresentation.remove(id);
+      // Let already-authorized preservation finish, while runtime deactivation
+      // fences all response application and further network work.
+      void Promise.allSettled([construction, operation, choiceOperation]).then(async () => { await repository?.settle(); await repository?.drain(); })
+        .finally(() => { preserving = false; database.close(); words.close(); });
+    };
+  }, [appId, localStorageKey, debounceMs, callbacks, hydrated, owner.generation, status, userId]);
 
-  return {
-    isAuthenticated,
-    isGuest,
-    syncStatus: isLoading ? "syncing" : syncStatus,
-    lastSynced,
-    forceSync,
-  };
+  const activeView = view.generation === owner.generation ? view : initialView(owner.generation);
+  const forceSync = useCallback(async () => { await force.current?.(); }, []);
+  return { isAuthenticated: status === "authenticated" && !!userId, isGuest: status === "unauthenticated",
+    syncStatus: matches ? activeView.syncStatus : "idle" as SyncStatus, lastSynced: matches ? activeView.lastSynced : null, forceSync,
+    ready: matches && hydrated && (status === "unauthenticated" || activeView.initialized || activeView.offline),
+    synced: matches && status === "authenticated" && activeView.synced };
 }
 
 export default useAuthSync;

@@ -5,6 +5,19 @@
    use this to tighten spacing so the Play button stays on screen. */
 @custom-variant short (@media (max-height: 480px));
 
+/* The GameShell header height, one value for every layer under it (the
+   play box, sheets, overlays, toasts and game layers read it; nothing
+   repeats the number). 44 px on a short screen, the smallest a header
+   button may be, so a button never hangs off the top of the screen. */
+:root {
+  --shell-header-h: 3rem;
+}
+@media (max-height: 480px) {
+  :root {
+    --shell-header-h: 2.75rem;
+  }
+}
+
 /* Kid-friendly theme for Neil's Adventure Hub */
 @plugin "daisyui/theme" {
   name: "adventure";
@@ -46,6 +59,13 @@
   --radius-box: 1rem;
   --radius-btn: 0.75rem;
   --radius-badge: 0.5rem;
+
+  /* Flat: no daisyUI depth or noise. A custom theme inherits --depth: 1
+     from daisyUI's default light theme, and depth gives every .btn a drop
+     shadow in its own color (a blue shadow under each blue button, an
+     AI-design tell). Add a neutral shadow-* utility where lift is wanted. */
+  --depth: 0;
+  --noise: 0;
 }
 
 /* Dark theme for nighttime gaming */
@@ -77,17 +97,80 @@
   --radius-box: 1rem;
   --radius-btn: 0.75rem;
   --radius-badge: 0.5rem;
+
+  /* Flat, as in the light theme above */
+  --depth: 0;
+  --noise: 0;
 }
 
-/* Kid-friendly base styles */
+/* Kid-friendly base styles.
+
+   Bottom sheet space: while a sheet fixed to the bottom of the screen shows
+   (the iOS install tip), shared/lib/bottomSheetSpace.ts sets the sheet's
+   measured height on <html> as --bottom-sheet-space. With no sheet the
+   variable is not set and every value below is 0.
+   - padding-bottom: the body (the document is the scroll box of every
+     page) ends that much lower, so the last element on the page can scroll
+     up clear of the sheet.
+   - background-image: the added space is painted in the sheet's own blue
+     (bg-blue-700 in IOSInstallPrompt.tsx), so the sheet's side and bottom
+     margins do not show a white band on a dark page.
+   - scroll-padding-bottom (on html): focus and scrollIntoView stop above
+     the sheet too. */
+/* The root background: the colour of the dark header bar (slate-950).
+   Safari on iOS 26 and later draws the page behind its see-through
+   toolbars, and where no fixed element touches the edge (the bottom of
+   every page, and the top of a page at scroll 0) it paints the root
+   background there. The root was the theme's white, so every page, all of
+   them dark at the edges, had a white band under the bottom toolbar and a
+   white strip under the status bar (real iPhone SE check, 2026-09-30). */
+html {
+  scroll-padding-bottom: var(--bottom-sheet-space, 0px);
+  background-color: var(--color-slate-950, #020617);
+}
+
 body {
   font-family: 'Nunito', 'Comic Sans MS', cursive, sans-serif;
+  /* dvh, not vh: on an iPhone 100vh is the height with the Safari toolbars
+     hidden, so a 100vh body was taller than the screen while the toolbars
+     showed, and every page scrolled. The vh line stays as the value for a
+     browser without dvh. */
   min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: var(--bottom-sheet-space, 0px);
+  background-image: linear-gradient(
+    to top,
+    var(--color-blue-700) var(--bottom-sheet-space, 0px),
+    transparent var(--bottom-sheet-space, 0px)
+  );
 }
 
 /* Prevent pull-to-refresh and overscroll on mobile games */
 html, body {
   overscroll-behavior: none;
+}
+
+/* iOS Safari draws a native-look <select> at its own height (29 px) and
+   ignores height and min-height (the drum kit picker was 114x29 on a real
+   iPhone SE, 2026-09-30, though Chrome showed 44). With the native look
+   off, the select takes its min-h-11 like a button, so the arrow is drawn
+   here. Base layer: a utility or daisyUI's .select still wins, so a select
+   with px-* padding gives the arrow room with pr-9. */
+@layer base {
+  :root {
+    /* The select arrow. A game that sets its own select background (the
+       shorthand wipes this image) draws it with var(--select-arrow). */
+    --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  select:not([multiple]):not([size]) {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: var(--select-arrow);
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 0.75rem;
+    padding-right: 2.25rem;
+  }
 }
 
 /* Big touch targets for kids - 44px minimum. Lives in the components
@@ -100,17 +183,71 @@ html, body {
   }
 }
 
-/* Fun hover effects */
-.btn:hover {
-  transform: scale(1.05);
-  transition: transform 0.2s ease;
+/* Touch defaults (phone UX audit 2026-09-29, S11).
+   - Every button: touch-action manipulation, so a fast double tap on a
+     game button (the cookie, a d-pad key, a board square) never zooms the
+     page. Only DaisyUI's .btn had it. A utility such as touch-none on a
+     hold control still wins (components layer).
+   - Inside the play box (GameShell) nothing is selectable and a long
+     press opens no iOS callout, but a text field keeps its selection so
+     the kid can still type and fix an answer. */
+@layer components {
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  [data-play-box] input,
+  [data-play-box] textarea,
+  [data-play-box] [contenteditable] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
 }
 
-/* Card hover for game tiles */
-.card:hover {
-  transform: translateY(-4px);
-  transition: transform 0.2s ease;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15);
+/* Scroll cue: a soft shadow at the top or bottom edge of a scroll box
+   shows that there is more to see past that edge. useScrollCue
+   (shared/hooks/useScrollCue.ts) measures the box and sets
+   data-more-above and data-more-below, so a shadow shows only on an edge
+   that has more past it. (The old pure-CSS cue hid each shadow under a
+   cover that scrolled with the content. The cover stopped one device
+   pixel short, so a box that did not scroll at all showed a gray line.)
+   Used by the start card body (GameStartOverlay). */
+@layer components {
+  .scroll-cue {
+    --scroll-cue-above: transparent;
+    --scroll-cue-below: transparent;
+    background:
+      radial-gradient(farthest-side at 50% 0, var(--scroll-cue-above), transparent) top / 100% 0.75rem no-repeat,
+      radial-gradient(farthest-side at 50% 100%, var(--scroll-cue-below), transparent) bottom / 100% 0.75rem no-repeat;
+  }
+  .scroll-cue[data-more-above] {
+    --scroll-cue-above: rgb(0 0 0 / 0.22);
+  }
+  .scroll-cue[data-more-below] {
+    --scroll-cue-below: rgb(0 0 0 / 0.22);
+  }
+}
+
+/* Hover effects apply to a mouse only. On a touch screen, a tap puts the
+   button in :hover, and it stays there until the next tap on something
+   else: a button stayed big after the finger lifted (the result chip's
+   full-width buttons ran into its padding). Every :hover rule in the
+   app's CSS goes in this media query
+   (src/__tests__/hover-only-with-a-mouse.test.ts). */
+@media (hover: hover) and (pointer: fine) {
+  /* Fun hover effects */
+  .btn:hover {
+    transform: scale(1.05);
+    transition: transform 0.2s ease;
+  }
+
+  /* Card hover for game tiles */
+  .card:hover {
+    transform: translateY(-4px);
+    transition: transform 0.2s ease;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15);
+  }
 }
 
 /* Shake animation for invalid wall placement in Quoridor */

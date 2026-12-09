@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { signInWithCredentials, signInWithGoogle } from "@/lib/auth-client";
+import { safeReturnTo } from "@/shared/clips/ui/clipPublishing";
 import { Header } from "@/shared/components/Header";
 
 export default function LoginPage() {
-  const router = useRouter();
+  const [returnTo, setReturnTo] = useState("/");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -17,7 +17,9 @@ export default function LoginPage() {
   // Signup redirects here with ?message=... (e.g. "Account created! Please
   // sign in.") — read it client-side so the static page needs no Suspense.
   useEffect(() => {
-    const message = new URLSearchParams(window.location.search).get("message");
+    const params = new URLSearchParams(window.location.search);
+    setReturnTo(safeReturnTo(params.get("returnTo")));
+    const message = params.get("message");
     if (message) setNotice(message);
   }, []);
 
@@ -27,13 +29,10 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const result = await signInWithCredentials(email, password);
+      const result = await signInWithCredentials(email, password, returnTo);
 
       if (result?.error) {
         setError("Invalid email or password");
-      } else {
-        router.push("/");
-        router.refresh();
       }
     } catch {
       setError("Something went wrong. Please try again.");
@@ -47,7 +46,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      await signInWithGoogle("/");
+      await signInWithGoogle(returnTo);
     } catch {
       setError("Google login failed. Please try again.");
       setLoading(false);
@@ -55,7 +54,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-slate-950">
+    <div className="relative min-h-dvh overflow-hidden bg-slate-950">
       {/* Soft glows, offset toward the edges so the card doesn't swallow them */}
       <div className="pointer-events-none absolute -left-24 top-1/4 h-[400px] w-[400px] rounded-full bg-cyan-500/15 blur-3xl" />
       <div className="pointer-events-none absolute -right-20 top-2/3 h-[300px] w-[300px] rounded-full bg-pink-500/15 blur-3xl" />

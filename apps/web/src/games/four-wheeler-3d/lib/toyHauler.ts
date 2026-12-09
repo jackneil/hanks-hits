@@ -112,18 +112,18 @@ type VaultStore = { vault: Record<string, VaultEntry>; set: (id: string, state: 
  * hot reload), the buttons and the door keep reading the same store, so a
  * door you opened never looks shut to one of them.
  */
-const shared = globalThis as typeof globalThis & {
-  __fw3dToyHaulerVault?: ReturnType<typeof makeVaultStore>;
-  __fw3dToyHaulerCamera?: { pose: HaulerPose | null };
-};
-const makeVaultStore = () => create<VaultStore>()((set) => ({
+const useFreshToyHaulerVault = create<VaultStore>()((set) => ({
   vault: {},
   set: (id, state) =>
     set((s) => ({
       vault: { ...s.vault, [id]: { state, from: s.vault[id]?.state ?? "closed", at: performance.now() } },
     })),
 }));
-export const useToyHaulerVault = (shared.__fw3dToyHaulerVault ??= makeVaultStore());
+const shared = globalThis as typeof globalThis & {
+  __fw3dToyHaulerVault?: typeof useFreshToyHaulerVault;
+  __fw3dToyHaulerCamera?: { pose: HaulerPose | null };
+};
+export const useToyHaulerVault = (shared.__fw3dToyHaulerVault ??= useFreshToyHaulerVault);
 export const vaultOf = (id: string): VaultState => useToyHaulerVault.getState().vault[id]?.state ?? "closed";
 
 // ---------------------------------------------------------------------------

@@ -1,13 +1,22 @@
 /** Locally hosted engine texture and original Web Audio exhaust, horn and impacts. */
+import { getGameAudio, setGameSpeakerEnabled, type GameAudioChannel } from "@/shared/lib/audio";
 import { electricTargets, engineTargets, exhaustSamples } from "./engineAudio";
-type ContextFactory = () => AudioContext;
-type RecordingLoader = (context: AudioContext) => Promise<AudioBuffer | null>;
-function defaultFactory(): AudioContext {
-  const Ctor =
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext: typeof AudioContext })
-      .webkitAudioContext;
-  return new Ctor();
+interface SoundOutput {
+  context: BaseAudioContext;
+  input: AudioNode;
+  readonly disposed?: boolean;
+  dispose?(): void;
+  resume(): void;
+}
+type ContextFactory = () => SoundOutput | null;
+type RecordingLoader = (context: BaseAudioContext) => Promise<AudioBuffer | null>;
+function defaultFactory(): SoundOutput | null {
+  const audio = getGameAudio();
+  if (!audio) return null;
+  const channel: GameAudioChannel = audio.channel("four-wheeler-3d:vehicle");
+  return { context: channel.context, input: channel.input,
+    get disposed() { return channel.disposed; },
+    dispose: () => channel.dispose(), resume: () => audio.unlock() };
 }
 const recording: RecordingLoader = async (ctx) => {
   const response = await fetch(
@@ -27,7 +36,8 @@ type Engine = {
 export type EngineProfile = "gas" | "electric";
 type Whine = { oscillators: OscillatorNode[]; gain: GainNode; nodes: AudioNode[] };
 export class FourWheelerSounds {
-  private context: AudioContext | null = null;
+  private context: BaseAudioContext | null = null;
+  private output: SoundOutput | null = null;
   private engine: Engine | null = null;
   private whine: Whine | null = null;
   private profile: EngineProfile = "gas";
@@ -40,14 +50,24 @@ export class FourWheelerSounds {
     private makeContext: ContextFactory = defaultFactory,
     private loadRecording: RecordingLoader = recording,
   ) {}
-  private ctx() {
-    if (!this.context) this.context = this.makeContext();
-    if (this.context.state === "suspended")
-      void this.context.resume().catch(() => {});
+  private ctx(): BaseAudioContext | null {
+    if (!this.output || this.output.disposed) {
+      this.output = this.makeContext();
+      this.context = this.output?.context ?? null;
+    }
+    this.output?.resume();
     return this.context;
+  }
+  dispose() {
+    this.stopEngine();
+    for (const key of [...this.hums.keys()]) this.setHum(key, false, 0, 0, 0);
+    this.output?.dispose?.();
+    this.output = null;
+    this.context = null;
   }
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
+    setGameSpeakerEnabled("four-wheeler-3d", enabled);
     if (!enabled) this.stopEngine();
     if (!enabled) for (const key of [...this.hums.keys()]) this.setHum(key, false, 0, 0, 0);
   }
@@ -75,8 +95,9 @@ export class FourWheelerSounds {
       return;
     }
     if (running) return;
-    const ctx = this.ctx(),
-      now = ctx.currentTime,
+    const ctx = this.ctx();
+    if (!ctx) return;
+    const now = ctx.currentTime,
       gain = ctx.createGain(),
       filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
@@ -98,7 +119,7 @@ export class FourWheelerSounds {
     air.connect(airGain);
     airGain.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output!.input);
     buzz.start(now);
     air.start(now);
     this.hums.set(key, { nodes: [buzz, air, airGain, filter, gain], sources: [buzz, air], gain });
@@ -113,8 +134,7 @@ export class FourWheelerSounds {
     this.setEngine(this.engineLevel, this.throttle);
   }
   resume() {
-    if (this.context?.state === "suspended")
-      void this.context.resume().catch(() => {});
+    this.output?.resume();
   }
   getEngineLevel() {
     return this.engineLevel;
@@ -134,8 +154,9 @@ export class FourWheelerSounds {
     if (running) this.startEngine();
   }
   private startWhine() {
-    const ctx = this.ctx(),
-      gain = ctx.createGain(),
+    const ctx = this.ctx();
+    if (!ctx) return;
+    const gain = ctx.createGain(),
       filter = ctx.createBiquadFilter();
     gain.gain.value = 0;
     filter.type = "lowpass";
@@ -148,7 +169,7 @@ export class FourWheelerSounds {
       return o;
     });
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output!.input);
     this.whine = { oscillators, gain, nodes: [...oscillators, filter, gain] };
     this.setEngine(this.engineLevel, this.throttle);
   }
@@ -158,8 +179,9 @@ export class FourWheelerSounds {
       this.startWhine();
       return;
     }
-    const ctx = this.ctx(),
-      samples = exhaustSamples(ctx.sampleRate),
+    const ctx = this.ctx();
+    if (!ctx) return;
+    const samples = exhaustSamples(ctx.sampleRate),
       buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
     buffer.getChannelData(0).set(samples);
     const exhaust = ctx.createBufferSource();
@@ -172,7 +194,7 @@ export class FourWheelerSounds {
     gain.gain.value = 0;
     exhaust.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output!.input);
     const engine: Engine = {
       exhaust,
       recorded: null,
@@ -255,8 +277,9 @@ export class FourWheelerSounds {
   /** A gentle two-note chime: the low-gas warning. */
   playChime() {
     if (!this.enabled) return;
-    const ctx = this.ctx(),
-      now = ctx.currentTime;
+    const ctx = this.ctx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
     [880, 659].forEach((freq, i) => {
       const o = ctx.createOscillator(),
         g = ctx.createGain(),
@@ -267,7 +290,7 @@ export class FourWheelerSounds {
       g.gain.linearRampToValueAtTime(0.16 * this.volume, t + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0005, t + 0.6);
       o.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.output!.input);
       o.start(t);
       o.stop(t + 0.65);
       o.onended = () => (o.disconnect(), g.disconnect());
@@ -277,8 +300,9 @@ export class FourWheelerSounds {
   /** A rocket-thruster whoosh: a noise burst sweeping up, then fading. */
   playWhoosh(seconds = 0.9) {
     if (!this.enabled) return;
-    const ctx = this.ctx(),
-      now = ctx.currentTime;
+    const ctx = this.ctx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
     const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate),
       data = buffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -295,7 +319,7 @@ export class FourWheelerSounds {
     g.gain.exponentialRampToValueAtTime(0.0005, now + seconds);
     noise.connect(filter);
     filter.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.output!.input);
     noise.start(now);
     noise.stop(now + seconds);
     noise.onended = () => (noise.disconnect(), filter.disconnect(), g.disconnect());
@@ -304,8 +328,9 @@ export class FourWheelerSounds {
   /** The pump running (a soft whoosh) or a charger humming, for `seconds`. */
   playFilling(seconds: number, electric: boolean) {
     if (!this.enabled) return;
-    const ctx = this.ctx(),
-      now = ctx.currentTime,
+    const ctx = this.ctx();
+    if (!ctx) return;
+    const now = ctx.currentTime,
       g = ctx.createGain();
     g.gain.setValueAtTime(0, now);
     g.gain.linearRampToValueAtTime(0.07 * this.volume, now + 0.15);
@@ -334,7 +359,7 @@ export class FourWheelerSounds {
       filter.connect(g);
       source = noise;
     }
-    g.connect(ctx.destination);
+    g.connect(this.output!.input);
     source.start(now);
     source.stop(now + seconds);
     source.onended = () => g.disconnect();
@@ -343,8 +368,9 @@ export class FourWheelerSounds {
   /** An RV's slide or awning motor running for `seconds`: a low electric hum. */
   playMotorHum(seconds: number) {
     if (!this.enabled) return;
-    const ctx = this.ctx(),
-      now = ctx.currentTime;
+    const ctx = this.ctx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
     const o = ctx.createOscillator(),
       filter = ctx.createBiquadFilter(),
       g = ctx.createGain();
@@ -360,7 +386,7 @@ export class FourWheelerSounds {
     g.gain.linearRampToValueAtTime(0, now + seconds);
     o.connect(filter);
     filter.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.output!.input);
     o.start(now);
     o.stop(now + seconds);
     o.onended = () => (o.disconnect(), filter.disconnect(), g.disconnect());
@@ -370,6 +396,7 @@ export class FourWheelerSounds {
   playHorn() {
     if (!this.enabled) return;
     const ctx = this.ctx();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
     const low = ctx.createOscillator();
@@ -388,7 +415,7 @@ export class FourWheelerSounds {
 
     low.connect(gain);
     high.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output!.input);
 
     low.start(now);
     high.start(now);
@@ -405,6 +432,7 @@ export class FourWheelerSounds {
     if (!this.enabled) return;
     const level = Math.max(0, Math.min(1, strength));
     const ctx = this.ctx();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
     const osc = ctx.createOscillator();
@@ -418,7 +446,7 @@ export class FourWheelerSounds {
     gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output!.input);
     osc.start(now);
     osc.stop(now + 0.25);
   }

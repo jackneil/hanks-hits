@@ -11,10 +11,14 @@ import { START_MONEY } from "./lib/constants";
 export const RESTART_WARNING =
   "Your money goes back to $" +
   START_MONEY.toLocaleString("en-US") +
-  " and you go back to the starting spot. All your rides, land, farm fields, and stats reset too. This cannot be undone. Tap Continue to start over, or Cancel to keep playing.";
+  " and you go back to the starting spot. All your rides, land, farm fields, and stats reset too. This cannot be undone. Tap Continue to start over, or Keep playing to go back to your ride.";
 
 export default function FourWheeler3dGameShell() {
   const startOver = useFourWheeler3dStore((state) => state.startOver);
+  // The site's pause menu (and its header pause button) pauses the ride:
+  // before, only Escape paused, so a phone could not pause at all.
+  const hasStarted = useFourWheeler3dStore((state) => state.hasStarted);
+  const setPaused = useFourWheeler3dStore((state) => state.setPaused);
   const [gameKey, setGameKey] = useState(0);
 
   // Restart means a brand-new game (Hank's rule): money, rides, land, stats,
@@ -31,8 +35,9 @@ export default function FourWheeler3dGameShell() {
       gameName="Four-Wheeler Adventure 3D"
       appId="four-wheeler-3d"
       headerClassName="fw-shell-header"
-      canPause={false}
-      showPauseButton={false}
+      canPause={hasStarted}
+      onPause={() => setPaused(true)}
+      onResume={() => setPaused(false)}
       onRestart={restart}
       restartLabel="Restart"
       restartConfirmationTitle="Start over from the beginning?"

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db, eq } from "@hank-neil/db";
 import { gamingProfiles } from "@hank-neil/db/schema";
+import { describeError } from "@/lib/describe-error";
+import { readJson, refuseBody, SMALL_SAVE_BODY } from "@/lib/read-body";
 
 /**
  * GET /api/gaming-profile
@@ -41,7 +43,7 @@ export async function GET() {
       createdAt: profile.createdAt.toISOString(),
     });
   } catch (error) {
-    console.error("GET /api/gaming-profile error:", error);
+    console.error("GET /api/gaming-profile error:", describeError(error));
     return NextResponse.json(
       { error: "Failed to fetch gaming profile" },
       { status: 500 }
@@ -70,8 +72,15 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const body = await request.json();
-    const { showOnLeaderboards } = body as { showOnLeaderboards?: boolean };
+    // A bounded read (64 KiB, no time limit: a save of a signed-in player):
+    // request.json() held a body of any size in memory.
+    const read = await readJson(request, SMALL_SAVE_BODY);
+    if (!read.ok) return refuseBody("PATCH /api/gaming-profile", read, request);
+    const body = read.value;
+    const { showOnLeaderboards } =
+      typeof body === "object" && body !== null
+        ? (body as { showOnLeaderboards?: unknown })
+        : {};
 
     // Validate input
     if (typeof showOnLeaderboards !== "boolean") {
@@ -107,7 +116,7 @@ export async function PATCH(request: Request) {
       showOnLeaderboards,
     });
   } catch (error) {
-    console.error("PATCH /api/gaming-profile error:", error);
+    console.error("PATCH /api/gaming-profile error:", describeError(error));
     return NextResponse.json(
       { error: "Failed to update gaming profile" },
       { status: 500 }

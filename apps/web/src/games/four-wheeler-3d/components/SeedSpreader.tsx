@@ -48,6 +48,7 @@ import {
 } from "./seedGround";
 import { SPINNER_AT } from "./models/ImplementModel";
 import { isTouchDevice } from "./quality";
+import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 
 const SEEDS = 1400;
 const TOUCH_SEEDS = 760;
@@ -316,7 +317,9 @@ export function SeedSpreader() {
         w.toldEmpty = true;
         store.setHint(
           (a.inventory[GRASS_SEED_KEY] ?? 0) > 0
-            ? "The spreader is empty. Press E to pour in a bag of grass seed!"
+            ? isCoarsePointer()
+              ? "The spreader is empty. Walk up to it and tap its button to pour in a bag of grass seed!"
+              : "The spreader is empty. Press E to pour in a bag of grass seed!"
             : "The spreader is empty. Buy grass seed at the Anything Store!",
         );
       }

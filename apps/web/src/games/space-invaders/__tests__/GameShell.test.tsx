@@ -1,17 +1,6 @@
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Space Invaders builds an AudioContext at module load. jsdom has none, so stub
-// it BEFORE the Game module is imported (vi.hoisted runs above imports).
-vi.hoisted(() => {
-  class MockAudioContext {}
-  Object.defineProperty(globalThis, "AudioContext", {
-    writable: true,
-    configurable: true,
-    value: MockAudioContext,
-  });
-});
-
 // The GameShell reads useRouter (via useGameShell.goHome); jsdom has no Next
 // app-router context, so stub it.
 vi.mock("next/navigation", () => ({
@@ -78,17 +67,17 @@ describe("SpaceInvadersGameShell pause wiring", () => {
     expect(
       screen.getByRole("button", { name: "Pause game" })
     ).toBeInTheDocument();
-    expect(screen.queryByText("PAUSED")).not.toBeInTheDocument();
+    expect(screen.queryByText("Paused")).not.toBeInTheDocument();
 
     // ESC opens the shell's pause menu AND pauses the game (onPause wired).
     fireEvent.keyDown(window, { key: "Escape" });
     expect(useSpaceInvadersStore.getState().gameState).toBe("paused");
-    expect(screen.getByText("PAUSED")).toBeInTheDocument();
+    expect(screen.getByText("Paused")).toBeInTheDocument();
 
     // ESC again resumes both in lockstep (onResume wired). The old bug left the
     // game frozen after the menu closed.
     fireEvent.keyDown(window, { key: "Escape" });
     expect(useSpaceInvadersStore.getState().gameState).toBe("playing");
-    expect(screen.queryByText("PAUSED")).not.toBeInTheDocument();
+    expect(screen.queryByText("Paused")).not.toBeInTheDocument();
   });
 });

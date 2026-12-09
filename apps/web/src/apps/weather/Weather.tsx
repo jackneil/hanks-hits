@@ -14,6 +14,7 @@ import {
 } from "./lib/constants";
 import { useAuthSync } from "@/shared/hooks/useAuthSync";
 import { IOSInstallPrompt } from "@/shared/components/IOSInstallPrompt";
+import { AppNotesSlot } from "@/shared/components/AppNotesSlot";
 
 /**
  * Weather App - Kid-friendly weather checker
@@ -56,12 +57,15 @@ export function Weather() {
   // Search for cities using Open-Meteo Geocoding API
   const searchLocations = useCallback(
     async (query: string) => {
+      // Read the store when the handler runs (issue #56): the whole store in
+      // the deps made this a new function after every set().
+      const weather = useWeatherStore.getState();
       if (query.length < 2) {
-        store.setSearchResults([]);
+        weather.setSearchResults([]);
         return;
       }
 
-      store.setIsSearching(true);
+      weather.setIsSearching(true);
       try {
         const response = await fetch(
           `${WEATHER_API.geocoding}?name=${encodeURIComponent(query)}&count=5&language=en&format=json`
@@ -84,18 +88,18 @@ export function Weather() {
               admin1: r.admin1,
             })
           );
-          store.setSearchResults(locations);
+          weather.setSearchResults(locations);
         } else {
-          store.setSearchResults([]);
+          weather.setSearchResults([]);
         }
       } catch (err) {
         console.error("Search failed:", err);
-        store.setSearchResults([]);
+        weather.setSearchResults([]);
       } finally {
-        store.setIsSearching(false);
+        weather.setIsSearching(false);
       }
     },
-    [store]
+    []
   );
 
   // Debounced search
@@ -109,9 +113,12 @@ export function Weather() {
   // Fetch weather for a location
   const fetchWeather = useCallback(
     async (location: GeoLocation) => {
-      store.setLoading(true);
-      store.setError(null);
-      store.clearSearch();
+      // Read the store when the handler runs (issue #56): the whole store in
+      // the deps made this a new function after every set().
+      const weather = useWeatherStore.getState();
+      weather.setLoading(true);
+      weather.setError(null);
+      weather.clearSearch();
 
       try {
         // Fetch current weather and forecast
@@ -165,18 +172,18 @@ export function Weather() {
           }
         );
 
-        store.setCurrentWeather(current);
-        store.setForecast(forecast);
-        store.setLastLocation(location);
-        store.setCurrentFact(getRandomFact());
+        weather.setCurrentWeather(current);
+        weather.setForecast(forecast);
+        weather.setLastLocation(location);
+        weather.setCurrentFact(getRandomFact());
       } catch (err) {
         console.error("Weather fetch failed:", err);
-        store.setError("Oops! Couldn't get the weather. Try again!");
+        weather.setError("Oops! Couldn't get the weather. Try again!");
       } finally {
-        store.setLoading(false);
+        weather.setLoading(false);
       }
     },
-    [store]
+    []
   );
 
   // Handle location selection
@@ -226,10 +233,12 @@ export function Weather() {
 
   return (
     <div
-      className={`min-h-screen bg-gradient-to-b ${getBgGradient()} p-4 flex flex-col transition-all duration-700`}
+      className={`min-h-full bg-gradient-to-b ${getBgGradient()} p-4 flex flex-col transition-all duration-700`}
     >
       {/* iOS install prompt */}
       <IOSInstallPrompt />
+      {/* A trophy shows here, as part of the page, never over the buttons. */}
+      <AppNotesSlot className="mb-3" />
 
 
       {/* Toolbar (home + title now live in the shared app shell header) */}
@@ -237,7 +246,7 @@ export function Weather() {
         {/* Saved Locations Button */}
         <button
           onClick={() => setShowSavedLocations(true)}
-          className="btn btn-circle btn-lg bg-white/20 hover:bg-white/30 border-none text-white text-2xl shadow-lg backdrop-blur-sm"
+          className="btn btn-circle btn-lg bg-white/20 hover:bg-white/30 border-none text-white text-2xl shadow-lg"
           aria-label="View saved locations"
         >
           &#x2B50;
@@ -245,7 +254,7 @@ export function Weather() {
         {/* Settings Button (F/C Toggle) */}
         <button
           onClick={() => store.toggleUnits()}
-          className="btn btn-circle btn-lg bg-white/20 hover:bg-white/30 border-none text-white font-bold text-lg shadow-lg backdrop-blur-sm"
+          className="btn btn-circle btn-lg bg-white/20 hover:bg-white/30 border-none text-white font-bold text-lg shadow-lg"
           aria-label="Toggle temperature units"
         >
           {unitLabel}
@@ -334,7 +343,7 @@ export function Weather() {
       {/* Loading State */}
       {store.isLoading && (
         <div className="flex-1 flex flex-col items-center justify-center">
-          <div className="text-8xl animate-bounce mb-4">&#x2601;&#xFE0F;</div>
+          <div aria-hidden="true" className="pointer-events-none select-none text-8xl animate-bounce mb-4">&#x2601;&#xFE0F;</div>
           <p className="text-2xl text-white font-bold">
             Checking the weather...
           </p>
@@ -378,11 +387,13 @@ export function Weather() {
           </div>
 
           {/* Main Weather Card */}
-          <div className="bg-white/90 backdrop-blur-sm rounded-3xl shadow-2xl p-6 md:p-8 max-w-lg w-full mx-auto mb-6">
+          <div className="bg-white/90 rounded-3xl shadow-2xl p-6 md:p-8 max-w-lg w-full mx-auto mb-6">
             {/* Big Weather Icon */}
             <div className="text-center mb-4">
               <div
-                className="text-9xl md:text-[10rem] animate-pulse"
+                role="img"
+                aria-label={WEATHER_ICONS[store.currentWeather.condition].label}
+                className="pointer-events-none select-none text-9xl md:text-[10rem] animate-pulse"
                 style={{ animationDuration: "3s" }}
               >
                 {WEATHER_ICONS[store.currentWeather.condition].emoji}
@@ -430,7 +441,7 @@ export function Weather() {
           </div>
 
           {/* Outfit Recommendations */}
-          <div className="bg-white/90 backdrop-blur-sm rounded-3xl shadow-xl p-4 md:p-6 max-w-lg w-full mx-auto mb-6">
+          <div className="bg-white/90 rounded-3xl shadow-xl p-4 md:p-6 max-w-lg w-full mx-auto mb-6">
             <h3 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2">
               <span className="text-2xl">&#x1F455;</span>
               What to Wear Today
@@ -455,7 +466,7 @@ export function Weather() {
 
           {/* 5-Day Forecast */}
           {store.forecast && (
-            <div className="bg-white/90 backdrop-blur-sm rounded-3xl shadow-xl p-4 md:p-6 max-w-lg w-full mx-auto mb-6">
+            <div className="bg-white/90 rounded-3xl shadow-xl p-4 md:p-6 max-w-lg w-full mx-auto mb-6">
               <h3 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2">
                 <span className="text-2xl">&#x1F4C5;</span>
                 5-Day Forecast
@@ -487,7 +498,7 @@ export function Weather() {
           )}
 
           {/* Fun Fact */}
-          <div className="bg-white/90 backdrop-blur-sm rounded-3xl shadow-xl p-4 md:p-6 max-w-lg w-full mx-auto mb-6">
+          <div className="bg-white/90 rounded-3xl shadow-xl p-4 md:p-6 max-w-lg w-full mx-auto mb-6">
             <h3 className="text-xl font-bold text-gray-800 mb-2 flex items-center gap-2">
               <span className="text-2xl">&#x1F4A1;</span>
               Fun Weather Fact
@@ -506,7 +517,9 @@ export function Weather() {
       {/* No Weather Yet - Welcome Message */}
       {!store.currentWeather && !store.isLoading && !store.error && (
         <div className="flex-1 flex flex-col items-center justify-center">
-          <div className="text-9xl mb-4 animate-bounce">&#x26C5;</div>
+          {/* Decorative: it bounces up over the city buttons on a short
+              screen, so it takes no taps (a tap on a city hit the cloud). */}
+          <div aria-hidden="true" className="pointer-events-none select-none text-9xl mb-4 animate-bounce">&#x26C5;</div>
           <h2 className="text-3xl font-bold text-white mb-2 text-center">
             Hey there, Sky Explorer!
           </h2>

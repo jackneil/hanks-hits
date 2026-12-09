@@ -54,9 +54,6 @@ export default function SignUpPage() {
       if (signInResult?.error) {
         // Account created but sign in failed - redirect to login
         router.push("/login?message=Account created! Please sign in.");
-      } else {
-        router.push("/");
-        router.refresh();
       }
     } catch {
       setError("Something went wrong. Please try again.");
@@ -78,7 +75,7 @@ export default function SignUpPage() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-slate-950">
+    <div className="relative min-h-dvh overflow-hidden bg-slate-950">
       {/* Soft glows, offset toward the edges so the card doesn't swallow them */}
       <div className="pointer-events-none absolute -left-24 top-1/4 h-[400px] w-[400px] rounded-full bg-green-500/15 blur-3xl" />
       <div className="pointer-events-none absolute -right-20 top-2/3 h-[300px] w-[300px] rounded-full bg-yellow-500/10 blur-3xl" />
@@ -100,7 +97,7 @@ export default function SignUpPage() {
           </p>
         </div>
 
-        <div className="mb-6 border-l-4 border-green-500 pl-4 text-sm leading-relaxed text-gray-700">
+        <div className="mb-6 rounded-2xl bg-slate-100 px-4 py-3 text-sm leading-relaxed text-gray-700">
           <p className="font-bold text-gray-800">For grown-ups</p>
           <p>
             Accounts save game progress for this player. Leaderboard scores may
@@ -222,12 +219,13 @@ export default function SignUpPage() {
           </button>
         </form>
 
-          {/* Sign In Link */}
+          {/* Sign In Link — padded to a 44px touch target for kid fingers,
+              like the Sign Up link on the login page */}
           <p className="text-center mt-6 text-gray-600">
             Already have an account?{" "}
             <Link
               href="/login"
-              className="text-primary font-bold hover:underline"
+              className="text-primary font-bold hover:underline inline-flex items-center justify-center min-h-[44px] px-3 align-middle"
             >
               Sign In
             </Link>

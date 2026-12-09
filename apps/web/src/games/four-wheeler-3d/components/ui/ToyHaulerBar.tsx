@@ -9,6 +9,7 @@ import { useFourWheeler3dStore } from "../../lib/store";
 import { haulerButtons, TOY_HAULER, useToyHaulerVault } from "../../lib/toyHauler";
 import { nearestHauler } from "../ToyHaulerRuntime";
 import "./toyHauler.css";
+import { HudButton } from "./HudButton";
 
 export function ToyHaulerBar() {
   const adventure = useFourWheeler3dStore((s) => s.progress.adventure);
@@ -30,9 +31,9 @@ export function ToyHaulerBar() {
         🚗 {near.v.cargo.length}/{TOY_HAULER.capacity}
       </span>
       {buttons.map((b) => (
-        <button key={b.id} onClick={() => useAdventureSession.getState().requestAction(b.action, b.payload)}>
+        <HudButton key={b.id} onPress={() => useAdventureSession.getState().requestAction(b.action, b.payload)}>
           {b.label}
-        </button>
+        </HudButton>
       ))}
     </div>
   );

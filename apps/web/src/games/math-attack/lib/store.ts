@@ -1,5 +1,8 @@
+import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { defineUntouchedProgress, markSaved, settleOnLoad } from "@/shared/lib/untouchedProgress";
 import { type Difficulty, type Operation } from "./constants";
 
 export interface MathAttackProgress {
@@ -17,15 +20,24 @@ export interface MathAttackProgress {
 }
 
 interface MathAttackState extends MathAttackProgress {
-  // Session state
-  gameState: "ready" | "playing" | "gameOver";
+  // Session state. "paused" is the GameShell's pause (its menu, ESC, a
+  // phone that loses focus): the problems stop falling.
+  gameState: "ready" | "playing" | "paused" | "gameOver";
   score: number;
   lives: number;
   combo: number;
   wave: number;
+  /** Goes up by one at each start, so a restart is a new run (clips). */
+  runId: number;
+  /** The best score when this run started: the score to beat. */
+  runStartBest: number;
+  /** The run that just ended beat the best from before it. */
+  lastRunNewBest: boolean;
 
   // Actions
   startGame: (initialLives: number) => void;
+  pauseGame: () => void;
+  resumeGame: () => void;
   addScore: (points: number, operation: Operation) => void;
   recordAnswerAttempt: () => void;
   incrementCombo: () => void;
@@ -52,8 +64,12 @@ const defaultProgress: MathAttackProgress = {
     soundEnabled: true,
     difficulty: "8yo",
   },
-  lastModified: Date.now(),
+  lastModified: 0, // Untouched until a player action stamps it (shared/lib/progressStamp.ts).
 };
+
+// Settings are not progress: a device that changed only a setting holds
+// nothing that must win over the account (shared/lib/untouchedProgress.ts).
+const UNTOUCHED = defineUntouchedProgress("math-attack", { layout: "flat", defaults: defaultProgress, ignore: ["settings"] });
 
 export const useMathAttackStore = create<MathAttackState>()(
   persist(
@@ -66,15 +82,29 @@ export const useMathAttackStore = create<MathAttackState>()(
       lives: 3,
       combo: 0,
       wave: 1,
+      runId: 0,
+      runStartBest: 0,
+      lastRunNewBest: false,
 
       startGame: (initialLives) =>
-        set({
+        set((state) => ({
           gameState: "playing",
           score: 0,
           lives: initialLives,
           combo: 0,
           wave: 1,
-        }),
+          runId: state.runId + 1,
+          runStartBest: state.highScore,
+          lastRunNewBest: false,
+        })),
+
+      pauseGame: () => {
+        if (get().gameState === "playing") set({ gameState: "paused" });
+      },
+
+      resumeGame: () => {
+        if (get().gameState === "paused") set({ gameState: "playing" });
+      },
 
       addScore: (points, operation) =>
         set((state) => {
@@ -97,11 +127,13 @@ export const useMathAttackStore = create<MathAttackState>()(
         })),
 
       incrementCombo: () =>
-        set((state) => ({
-          combo: state.combo + 1,
-          longestCombo: Math.max(state.longestCombo, state.combo + 1),
-          lastModified: Date.now(),
-        })),
+        set((state) => {
+          const longestCombo = Math.max(state.longestCombo, state.combo + 1);
+          // Only a new longest combo is progress.
+          return longestCombo === state.longestCombo
+            ? { combo: state.combo + 1 }
+            : { combo: state.combo + 1, longestCombo, lastModified: Date.now() };
+        }),
 
       resetCombo: () => set({ combo: 0 }),
 
@@ -112,6 +144,7 @@ export const useMathAttackStore = create<MathAttackState>()(
             return {
               lives: 0,
               gameState: "gameOver",
+              lastRunNewBest: state.score > state.runStartBest,
               highScore: Math.max(state.highScore, state.score),
               gamesPlayed: state.gamesPlayed + 1,
               combo: 0,
@@ -124,6 +157,7 @@ export const useMathAttackStore = create<MathAttackState>()(
       endGame: () =>
         set((state) => ({
           gameState: "gameOver",
+          lastRunNewBest: state.score > state.runStartBest,
           highScore: Math.max(state.highScore, state.score),
           gamesPlayed: state.gamesPlayed + 1,
           lastModified: Date.now(),
@@ -139,16 +173,18 @@ export const useMathAttackStore = create<MathAttackState>()(
         }),
 
       setDifficulty: (difficulty) =>
-        set((state) => ({
-          settings: { ...state.settings, difficulty },
-          lastModified: Date.now(),
-        })),
+        set((state) =>
+          state.settings.difficulty === difficulty
+            ? {}
+            : { settings: { ...state.settings, difficulty }, lastModified: Date.now() }
+        ),
 
       setSoundEnabled: (enabled) =>
-        set((state) => ({
-          settings: { ...state.settings, soundEnabled: enabled },
-          lastModified: Date.now(),
-        })),
+        set((state) =>
+          state.settings.soundEnabled === enabled
+            ? {}
+            : { settings: { ...state.settings, soundEnabled: enabled }, lastModified: Date.now() }
+        ),
 
       getProgress: () => {
         const state = get();
@@ -168,7 +204,7 @@ export const useMathAttackStore = create<MathAttackState>()(
         const currentState = get();
         // Don't let cloud sync change difficulty while playing
         // This prevents a race condition where cloud sync overwrites user's selection
-        if (currentState.gameState === "playing" && data.settings?.difficulty) {
+        if ((currentState.gameState === "playing" || currentState.gameState === "paused") && data.settings?.difficulty) {
           set((state) => ({
             ...state,
             ...data,
@@ -180,8 +216,14 @@ export const useMathAttackStore = create<MathAttackState>()(
       },
     }),
     {
+      storage: createOwnerPersistStorage("math-attack-progress", "math-attack"),
+      skipHydration: true,
       name: "math-attack-progress",
-      partialize: (state) => ({
+      // A save of the code before the sync-time fix gets the real time of
+      // its progress. The version stays, so that code still loads a new
+      // save (shared/lib/untouchedProgress.ts).
+      merge: settleOnLoad(UNTOUCHED),
+      partialize: (state) => markSaved({
         highScore: state.highScore,
         totalCorrect: state.totalCorrect,
         totalAnswered: state.totalAnswered,
@@ -194,3 +236,5 @@ export const useMathAttackStore = create<MathAttackState>()(
     }
   )
 );
+
+bindPersistedStore("math-attack-progress", useMathAttackStore.persist, () => useMathAttackStore.setState({}));

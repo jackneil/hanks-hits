@@ -24,6 +24,7 @@ import { heightAt } from "../../lib/terrain";
 import { ArmyBase } from "./ArmyBase";
 import { ArmyFx, launchShot } from "./ArmyFx";
 import { ArmyWarView } from "./ArmyWarView";
+import { createPointerTrail } from "@/shared/lib/input";
 
 /** Your rifle on foot: you are the blue special, so it fires quick. */
 export const FOOT_RIFLE = {
@@ -64,25 +65,39 @@ export function ArmyWorld() {
   // A quick click on the 3D view fires your rifle on foot.
   useEffect(() => {
     const el = gl.domElement;
+    // The release point comes from the trail: iPhone Safari can report a
+    // pointerup at (0, 0) (shared/lib/input/pointerTrail.ts).
+    const trail = createPointerTrail();
     let start: { x: number; y: number; t: number } | null = null;
     const down = (e: PointerEvent) => {
+      trail.down(e);
       if (e.button === 0) start = { x: e.clientX, y: e.clientY, t: performance.now() };
     };
+    const move = (e: PointerEvent) => trail.move(e);
+    const cancel = (e: PointerEvent) => {
+      trail.forget(e.pointerId);
+      start = null;
+    };
     const up = (e: PointerEvent) => {
+      const end = trail.release(e);
       if (
         start &&
         useFourWheeler3dStore.getState().mode === "foot" &&
-        Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8 &&
+        Math.hypot(end.x - start.x, end.y - start.y) < 8 &&
         performance.now() - start.t < 350
       )
         armyRuntime.fireTap = true;
       start = null;
     };
     el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", cancel);
     return () => {
       el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", cancel);
     };
   }, [gl]);
 

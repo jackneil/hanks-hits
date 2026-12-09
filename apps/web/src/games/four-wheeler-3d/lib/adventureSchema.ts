@@ -376,3 +376,45 @@ export const adventureSchema = z
       .optional(),
   })
   .strict();
+
+/*
+ * The save contract of the API and the sync journal.
+ *
+ * The client's sync journal takes a saved row only when parsing it changes
+ * nothing (shared/lib/progressJournal.ts isJournalProgress), and a row saved
+ * before these fields existed has none of them. So here every field that
+ * came after the first release is optional with no default: such a row is a
+ * valid, unchanged save, and migrateProgress (lib/migration.ts) fills the
+ * missing fields when the game loads it. A save from this code always has
+ * them, so nothing is lost either way.
+ */
+const fleetShape = fleetVehicleSchema.shape;
+const savedFleetVehicleSchema = fleetVehicleSchema.extend({
+  parts: fleetShape.parts.unwrap().optional(),
+  logLoad: fleetShape.logLoad.unwrap().optional(),
+  rackChainsaw: fleetShape.rackChainsaw.unwrap().optional(),
+  damage: fleetShape.damage.unwrap().optional(),
+  wear: fleetShape.wear.unwrap().optional(),
+  hours: fleetShape.hours.unwrap().optional(),
+  grainLoad: fleetShape.grainLoad.unwrap().optional(),
+  grainType: fleetShape.grainType.unwrap().optional(),
+});
+const adventureShape = adventureSchema.shape;
+const huntingShape = adventureShape.hunting.shape;
+export const adventureSaveSchema = adventureSchema.extend({
+  fleet: record(savedFleetVehicleSchema, MAX_FLEET_VEHICLES),
+  hunting: adventureShape.hunting.extend({
+    wounded: huntingShape.wounded.optional(),
+    targets: huntingShape.targets.optional(),
+    targetHits: huntingShape.targetHits.optional(),
+    targetBullseyes: huntingShape.targetBullseyes.optional(),
+  }),
+  grassCutDay: adventureShape.grassCutDay.unwrap().optional(),
+  lastRainDay: adventureShape.lastRainDay.unwrap().optional(),
+  seededGrass: adventureShape.seededGrass.unwrap().optional(),
+  setDown: adventureShape.setDown.unwrap().optional(),
+  logs: adventureShape.logs.unwrap().optional(),
+  stacks: adventureShape.stacks.unwrap().optional(),
+  fields: adventureShape.fields.unwrap().optional(),
+  silo: adventureShape.silo.unwrap().optional(),
+});

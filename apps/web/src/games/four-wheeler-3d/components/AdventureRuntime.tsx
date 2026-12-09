@@ -77,6 +77,7 @@ import * as THREE from "three";
 import { useGameContext } from "../lib/gameContext";
 import { useFourWheeler3dStore } from "../lib/store";
 import { useAdventureSession } from "../lib/adventureSession";
+import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 import {
   aircraftUnlocked,
   canBoardFleetVehicle,
@@ -149,9 +150,13 @@ import { flushFields, liveField, useFarmUi } from "./Fields";
 import { RAIL_BOARD_RANGE } from "../lib/rail";
 
 export function saveRiderPosition() {
-  flushFarmPoses();
   const store = useFourWheeler3dStore.getState(),
     s = useAdventureSession.getState();
+  // Before the ride starts nothing moved: there is nothing to save. A save
+  // here (on pagehide) made an untouched world look played, and the sign-in
+  // sync then replaced the account's world with it.
+  if (!store.hasStarted) return;
+  flushFarmPoses();
   const active = store.progress.adventure.activeVehicleId;
   const rider = riderResume(store.progress.adventure, store.mode, s);
   const driving =
@@ -236,7 +241,11 @@ export function exitVehicle() {
   store.clearNos();
   s.relocate({ x, y: Math.max(0.1, heightAt(x, z)), z }, heading);
   s.openPanel(null);
-  store.setHint("On foot. Walk to a ride and press E to hop on.");
+  store.setHint(
+    isCoarsePointer()
+      ? "On foot. Walk to a ride and tap Use to hop on."
+      : "On foot. Walk to a ride and press E to hop on.",
+  );
 }
 export function boardVehicle(id: string) {
   // In the dock tram you hop off first, then get in your boat (Hank's rule).
@@ -1228,7 +1237,9 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
         // The rack asks the question out loud the first time you walk up.
         if (next?.kind === "lumber-rack" && next.label.startsWith("Put"))
           store.setHint(
-            "Put your chainsaw on the rack? Press L or tap the button.",
+            isCoarsePointer()
+              ? "Put your chainsaw on the rack? Tap the button."
+              : "Put your chainsaw on the rack? Press L or tap the button.",
           );
       }
       // A carcass the player already collected leaves no marker to chase.

@@ -6,4 +6,6 @@ export const metadata: GameMetadata = {
   emoji: "🏃",
   category: "action",
   description: "Jump and run adventure",
+  preferredOrientation: "landscape",
+  clips: true,
 };

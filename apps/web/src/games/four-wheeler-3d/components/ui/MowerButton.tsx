@@ -11,6 +11,7 @@ import { useFourWheeler3dStore } from "../../lib/store";
 import { hitchedMower, MOWER_KEY, mowerButtonLabel } from "../../lib/mowerSwitch";
 import { sounds } from "../../lib/sounds";
 import "./mowerButton.css";
+import { HudButton } from "./HudButton";
 
 const press = (on: boolean) => useAdventureSession.getState().requestAction("activity:mower", on ? "off" : "on");
 
@@ -40,15 +41,14 @@ export function MowerButton() {
   }, [mower, on]);
   if (!mower || panel) return null;
   return (
-    <button
-      type="button"
+    <HudButton
+     
       className={`fw-mower-button${on ? " is-on" : ""}`}
       aria-pressed={on}
-      onClick={() => press(on)}
-    >
+      onPress={() => press(on)}>
       {mowerButtonLabel(on)}
       <kbd aria-hidden="true">J</kbd>
-    </button>
+    </HudButton>
   );
 }
 export default MowerButton;

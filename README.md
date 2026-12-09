@@ -106,7 +106,7 @@ The "magic" is in two files of guardrails that travel with the repo:
 A child can't do this part — a grown-up does it **once**:
 
 ```bash
-# 1. Install Node 20+ and pnpm (https://pnpm.io/installation)
+# 1. Install Node 24+ (the version in .nvmrc) and pnpm (https://pnpm.io/installation)
 # 2. Install the Claude Code CLI (https://claude.com/claude-code)
 # 3. Clone and install:
 git clone https://github.com/jackneil/hanks-hits.git
@@ -120,19 +120,40 @@ pnpm dev          # open http://localhost:3000
 
 To let the child **publish games to the internet**, connect this GitHub repo to a Railway project (Postgres + a web service using the included `Dockerfile`). After that, every push to `master` auto-deploys. If you clone this as a *different* person, point it at **your own** GitHub repo + Railway project.
 
+In the Settings of the web service, set the healthcheck path to `/` and the healthcheck timeout to 100 seconds. Without a healthcheck, a broken build can go live. `.railway/railway.ts` holds the settings of Hank's own Railway project. Before you use it with `railway config apply` on your copy, change its `source` to your own repo and read `.railway/README.md`.
+
 After setup, hand the keyboard to the kid: they just open Claude Code in this folder and start talking.
 
 ### Make it yours (rebrand the site name)
 
 All the site branding lives in one file: **`apps/web/src/config/site.json`**. Change **both** `siteName` and `ownerName` (e.g. to `"Jimmie's Hits"` / `"Jimmie"`) and the whole site updates — browser title, home page, footer, link previews, and the installable (Add-to-Home-Screen) app name — and it ships to Railway on the next deploy. That one file is the only thing to edit. The kid can also just ask Claude: *"call it Jimmie's Hits."*
 
+### Privacy notice configuration
+
+The notice uses `apps/web/src/config/legal.json`. Its checked-in draft has `publicationEnabled: false`, so `/privacy` shows the not-found page. Keep publication disabled until the actual operator contact, request process, coverage assessment, video storage provider and retention details have been established and their verification flags are true. The `coppa_applies` assessment also requires a mailing address and phone; `other_reviewed` permits those fields to remain blank. Complete configuration and deliberate publication enable the notice at `/privacy`.
+
+```bash
+node apps/web/scripts/check-legal-config.mjs
+```
+
+Run this readiness check from the repository root, optionally passing another configuration file path. Exit code 1 is expected for the unpublished draft. Ordinary builds permit the disabled draft. The checker validates configuration, not legal coverage or a working contact process.
+
 ### Useful commands
 
 ```bash
 pnpm --filter web dev      # local dev server
+pnpm --filter web dev:live # local server with WebSocket notifications
 pnpm --filter web test     # run the test suite (Vitest)
 pnpm --filter web build    # production build (regenerates game metadata)
 ```
+
+### Live updates
+
+The bell opens `/notifications`. Signed-in players receive saved alerts when another public player passes their score on the visible top-100 leaderboard, when they enter the top ten, or when they reach first place. The inbox keeps the latest 100 alerts per player. Hidden profiles do not generate public score alerts, and hiding a profile removes its handle from older alerts.
+
+New releases show a Refresh/Later prompt between rounds. Refresh first checks that local saves are durable. WebSockets reconnect automatically, and the inbox catches up from PostgreSQL after reconnecting or returning to the page. These are in-app updates; a closed browser does not receive push notifications.
+
+The Docker entrypoint runs the WebSocket gateway and Next.js together. It uses the existing `DATABASE_URL`, `AUTH_SECRET`, and `AUTH_URL`, plus PostgreSQL `LISTEN/NOTIFY`; no additional service is required. Apply `packages/db/drizzle/0005_live_notifications.sql` in a transaction before deploying this version to an existing installation. For a new database, apply all migrations in journal order. For local live testing, provide these environment variables and use `dev:live`; ordinary `dev` and `start` run Next.js alone.
 
 ### How a game is structured
 

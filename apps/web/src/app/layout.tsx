@@ -3,7 +3,6 @@ import { Nunito } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 import { AuthProvider } from "@/shared/components";
-import { AchievementCelebrations } from "@/shared/components/AchievementCelebrations";
 import { SITE } from "@/config/site";
 
 const nunito = Nunito({
@@ -59,11 +58,16 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${nunito.className} antialiased min-h-screen bg-base-100`}>
+      {/* dvh, not vh (screen): on an iPhone 100vh is the height with the
+          Safari toolbars hidden, so a 100vh body scrolled on every page
+          while the toolbars showed. dvh is the real screen either way. */}
+      {/* bg-slate-950, the colour of <html> and the header bar: Safari on
+          iOS 26+ fills the band under its bottom toolbar from <body>, and
+          the theme's white (bg-base-100) showed a white band under every
+          game in play on a real iPhone SE (2026-10-01). */}
+      <body className={`${nunito.className} antialiased min-h-dvh bg-slate-950`}>
         <AuthProvider>
           {children}
-          {/* Trophy Case: global unlock celebrations + achievements cloud sync */}
-          <AchievementCelebrations />
         </AuthProvider>
       </body>
     </html>

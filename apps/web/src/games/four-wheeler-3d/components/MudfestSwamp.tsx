@@ -1,4 +1,5 @@
 "use client";
+import { getGameAudio, type GameAudioChannel } from "@/shared/lib/audio";
 /**
  * The Mudfest Swamp, drawn (lib/swamp.ts has the shape and the rules).
  *
@@ -622,18 +623,22 @@ export function MudfestSwamp() {
 
 /** A little frog "rib-bit": two short throaty chirps. */
 function useCroak() {
-  const ctx = useRef<AudioContext | null>(null);
+  // A sub-mix on the shared game audio bus, so clips hear it too.
+  const channel = useRef<GameAudioChannel | null>(null);
   useEffect(
     () => () => {
-      void ctx.current?.close().catch(() => {});
-      ctx.current = null;
+      channel.current?.dispose();
+      channel.current = null;
     },
     [],
   );
   return () => {
-    if (typeof window === "undefined" || !window.AudioContext) return;
-    if (!ctx.current) ctx.current = new window.AudioContext();
-    const c = ctx.current;
+    if (typeof window === "undefined") return;
+    if (!channel.current || channel.current.disposed)
+      channel.current = getGameAudio()?.channel("four-wheeler-3d:frog") ?? null;
+    const ch = channel.current;
+    if (!ch) return;
+    const c = ch.context;
     if (c.state === "suspended") return;
     const now = c.currentTime;
     const pitch = 150 + Math.random() * 90;
@@ -652,7 +657,7 @@ function useCroak() {
       gain.gain.setValueAtTime(0, now + at);
       gain.gain.linearRampToValueAtTime(0.05, now + at + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0005, now + at + len);
-      osc.connect(filter).connect(gain).connect(c.destination);
+      osc.connect(filter).connect(gain).connect(ch.input);
       osc.start(now + at);
       osc.stop(now + at + len + 0.02);
     }

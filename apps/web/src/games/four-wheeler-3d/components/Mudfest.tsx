@@ -12,6 +12,7 @@
 import { SolidBoxes } from "./architecture/SolidBoxes";
 import type { Solid } from "./architecture/kit";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { getGameAudio, type GameAudioChannel } from "@/shared/lib/audio";
 import { useFrame } from "@react-three/fiber";
 import { CuboidCollider, CylinderCollider, RigidBody } from "@react-three/rapier";
 import * as THREE from "three";
@@ -118,18 +119,19 @@ const segP1 = new THREE.Vector3();
 
 /** A simple reel motor whine, only while the cable is pulling. */
 function useReelSound() {
-  const audio = useRef<{ ctx: AudioContext; gain: GainNode; osc: OscillatorNode } | null>(null);
+  // A sub-mix on the shared game audio bus, so clips hear it too.
+  const audio = useRef<{ channel: GameAudioChannel; gain: GainNode; osc: OscillatorNode } | null>(null);
   useEffect(() => () => {
     audio.current?.osc.stop();
-    void audio.current?.ctx.close().catch(() => {});
+    audio.current?.channel.dispose();
     audio.current = null;
   }, []);
   return (on: boolean, strain: number) => {
     const enabled = useFourWheeler3dStore.getState().progress.settings.soundEnabled;
     if (on && enabled && !audio.current && typeof window !== "undefined") {
-      const Ctor = window.AudioContext;
-      if (!Ctor) return;
-      const ctx = new Ctor();
+      const channel = getGameAudio()?.channel("four-wheeler-3d:reel");
+      if (!channel) return;
+      const ctx = channel.context;
       const osc = ctx.createOscillator();
       const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
@@ -138,18 +140,19 @@ function useReelSound() {
       filter.type = "lowpass";
       filter.frequency.value = 420;
       gain.gain.value = 0;
-      osc.connect(filter).connect(gain).connect(ctx.destination);
+      osc.connect(filter).connect(gain).connect(channel.input);
       osc.start();
-      audio.current = { ctx, gain, osc };
+      audio.current = { channel, gain, osc };
     }
     const a = audio.current;
     if (!a) return;
+    const now = a.channel.context.currentTime;
     const target = on && enabled ? 0.05 + 0.04 * strain : 0;
-    a.gain.gain.setTargetAtTime(target, a.ctx.currentTime, 0.15);
-    a.osc.frequency.setTargetAtTime(62 + 26 * strain, a.ctx.currentTime, 0.2);
+    a.gain.gain.setTargetAtTime(target, now, 0.15);
+    a.osc.frequency.setTargetAtTime(62 + 26 * strain, now, 0.2);
     if (!on && a.gain.gain.value < 0.002) {
       a.osc.stop();
-      void a.ctx.close().catch(() => {});
+      a.channel.dispose();
       audio.current = null;
     }
   };

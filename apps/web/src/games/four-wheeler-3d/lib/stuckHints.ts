@@ -7,6 +7,8 @@
  * them one sample a frame (components/AdventureRuntime.tsx).
  */
 
+import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
+
 export type StuckId =
   | "gas-stuck"
   | "neutral"
@@ -16,8 +18,11 @@ export type StuckId =
   | "locked-aircraft";
 
 export const STUCK_HINTS: Record<StuckId, string> = {
-  "gas-stuck":
-    "Stuck? Tap 🔄 at the top to flip back onto your wheels (or press R). In mud, try LOW gear.",
+  get "gas-stuck"() {
+    return isCoarsePointer()
+      ? "Stuck? Tap 🔄 at the top to flip back onto your wheels. In mud, try LOW gear."
+      : "Stuck? Tap 🔄 at the top to flip back onto your wheels (or press R). In mud, try LOW gear.";
+  },
   neutral: "You're in NEUTRAL, so the gas won't push you. Tap DRIVE on the gear stick!",
   "plane-ground":
     "Keep holding GAS and zoom straight down the runway. When you're fast, tap Climb!",

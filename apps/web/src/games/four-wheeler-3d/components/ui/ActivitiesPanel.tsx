@@ -6,6 +6,9 @@ import { hitchedMower, mowerButtonLabel } from "../../lib/mowerSwitch";
 import { PLAY_LOCATIONS, NOZZLE, cutGrassCount } from "../../lib/activities";
 import { PLAY_TOYS } from "../../lib/interactions";
 import { LANDMARKS } from "../../lib/landmarks";
+import { useCoarsePointer } from "@/shared/hooks/useCoarsePointer";
+import { ActionButton, HudButton } from "./HudButton";
+import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 const request = (name: string, payload?: string) =>
   useAdventureSession.getState().requestAction(`activity:${name}`, payload);
 export function ActivitiesPanel() {
@@ -14,6 +17,8 @@ export function ActivitiesPanel() {
     pos = useAdventureSession((s) => s.playerSnapshot),
     live = useActivitiesSession((s) => s.liveActivities),
     nozzle = useActivitiesSession((s) => s.nozzle);
+  // The T key hint is for a keyboard; a finger taps the button.
+  const keyHint = useCoarsePointer() ? "" : " (T)";
   const act = live ?? a.activities,
     car = a.fleet[a.activeVehicleId ?? ""];
   const near = (p: { x: number; z: number }, r = 10) =>
@@ -26,7 +31,7 @@ export function ActivitiesPanel() {
       </p>
       <div className="fw-build-list">
         <button disabled={mode !== "vehicle"} onClick={() => request("hitch")}>
-          {car?.hitch ? "Detach trailer (T)" : "Hitch nearby equipment (T)"}
+          {car?.hitch ? `Detach trailer${keyHint}` : `Hitch nearby equipment${keyHint}`}
         </button>
         <button onClick={() => request("load")}>
           {["vehicle", "boat"].includes(mode)
@@ -123,14 +128,20 @@ export function ActivitiesPanel() {
         </button>
       </div>
       <p>
-        Walk up to any toy in the yard and press E to play with it. Walk into a
-        ball to kick it, and goals earn $100. Step onto the trampoline to
+        {isCoarsePointer()
+          ? "Walk up to any toy in the yard and tap its button to play with it."
+          : "Walk up to any toy in the yard and press E to play with it."}{" "}
+        Walk into a ball to kick it, and goals earn $100. Step onto the trampoline to
         bounce. Goals scored: {a.activities.goals}.
       </p>
     </div>
   );
 }
-/** Small live controls remain reachable after the panel closes. */
+/**
+ * Small live controls remain reachable after the panel closes. They render as
+ * plain buttons inside the HUD's context row, so on a phone they sit in the
+ * slot the shared layout keeps clear of the thumb controls.
+ */
 export function ActivitiesControls() {
   const nozzle = useActivitiesSession((s) => s.nozzle);
   const car = useFourWheeler3dStore(
@@ -139,16 +150,7 @@ export function ActivitiesControls() {
   );
   if (!nozzle && car?.type !== "firetruck") return null;
   return (
-    <div
-      style={{
-        position: "fixed",
-        right: 18,
-        bottom: 180,
-        zIndex: 45,
-        display: "flex",
-        gap: 8,
-      }}
-    >
+    <>
       {nozzle ? (
         <button
           className="fw-primary"
@@ -169,15 +171,15 @@ export function ActivitiesControls() {
           Hold to spray
         </button>
       ) : (
-        <button className="fw-primary" onClick={() => request("fire-spray")}>
+        <ActionButton className="fw-primary" onPress={() => request("fire-spray")}>
           Spray water
-        </button>
+        </ActionButton>
       )}
-      <button
-        onClick={() => useAdventureSession.getState().openPanel("activities")}
+      <HudButton
+        onPress={() => useAdventureSession.getState().openPanel("activities")}
       >
         Equipment
-      </button>
-    </div>
+      </HudButton>
+    </>
   );
 }

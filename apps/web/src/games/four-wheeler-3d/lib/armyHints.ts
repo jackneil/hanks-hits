@@ -10,6 +10,7 @@
 
 import { ARMY_BASE_PRICE } from "./armyBase";
 import { STUCK_COOLDOWN_MS, createStuckTracker, type StuckTracker } from "./stuckHints";
+import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 
 export type ArmyHintId =
   | "gate-no-money"
@@ -31,7 +32,9 @@ export function armyHintText(id: ArmyHintId, s: Pick<ArmyHintSample, "money">): 
     case "idle-base":
       return "Try the shooting range, the Army Garage, or start World War III in the hut in the middle!";
     case "tank-not-firing":
-      return "Aim with the mouse (or drag on a phone), then press Space or tap FIRE!";
+      return isCoarsePointer()
+        ? "Drag to aim, then tap FIRE!"
+        : "Aim with the mouse (or drag on a phone), then press Space or tap FIRE!";
     case "war-no-fire":
       return "Robots are coming from the north! Aim at them and fire!";
     case "knocked-back":

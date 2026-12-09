@@ -1,16 +1,18 @@
+import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { stampIfChanged } from "@/shared/lib/progressStamp";
+import { defineUntouchedProgress, markSaved, settleOnLoad } from "@/shared/lib/untouchedProgress";
 import {
   type GameState,
   type Obstacle,
-  type ObstacleType,
   type CloudData,
   GROUND_Y,
   DINO,
   GRAVITY,
   JUMP_VELOCITY,
-  MAX_JUMP_VELOCITY,
-  JUMP_HOLD_MULTIPLIER,
+  JUMP_HOLD_GRAVITY_CUT,
   INITIAL_SPEED,
   MAX_SPEED,
   SPEED_INCREMENT,
@@ -25,6 +27,13 @@ import {
   getRandomSpawnGap,
   createCloud,
 } from "./constants";
+
+/**
+ * The most milliseconds one update step may cover (three 60 fps frames).
+ * A frame after a stall (a throttled tab, a slow phone, a hold that just
+ * ended) moves the world by this much at most, never by the whole stall.
+ */
+export const MAX_FRAME_MS = 50;
 
 // ============================================
 // PROGRESS TYPE (persisted)
@@ -75,6 +84,13 @@ export type DinoRunnerGameState = {
   // Current run stats
   runStartTime: number;
   currentRunDistance: number;
+  /**
+   * Counts every startGame. A new value while playing is a restart, so the
+   * clip service can end the old run and start a new one. Never saved.
+   */
+  runId: number;
+  /** The run that just ended beat the best from before it. Never saved. */
+  lastRunNewBest: boolean;
 
   // Progress (persisted)
   progress: DinoRunnerProgress;
@@ -113,8 +129,12 @@ const defaultProgress: DinoRunnerProgress = {
   longestRun: 0,
   milestonesReached: 0,
   soundEnabled: true,
-  lastModified: Date.now(),
+  lastModified: 0, // Untouched until a player action stamps it (shared/lib/progressStamp.ts).
 };
+
+// A milestone during a run did not stamp the time before the sync-time fix.
+// The sound switch is a setting, not progress.
+const UNTOUCHED = defineUntouchedProgress("dino-runner", { defaults: defaultProgress, ignore: ["milestonesReached", "soundEnabled"] });
 
 // ============================================
 // INITIAL GAME STATE
@@ -150,6 +170,8 @@ function createInitialGameState(): Omit<DinoRunnerGameState, "progress"> {
 
     runStartTime: 0,
     currentRunDistance: 0,
+    runId: 0,
+    lastRunNewBest: false,
   };
 }
 
@@ -162,24 +184,33 @@ export const useDinoRunnerStore = create<DinoRunnerGameState & DinoRunnerActions
       ...createInitialGameState(),
       progress: defaultProgress,
 
-      // Start a new game
+      // Start a new game, from the start card, from game over (the result
+      // chip's Play again) or in the middle of a run (the header's Restart).
       startGame: () => {
         const initialState = createInitialGameState();
         set({
           ...initialState,
           gameState: "playing",
           runStartTime: Date.now(),
+          runId: get().runId + 1,
         });
       },
 
       // Game over
       gameOver: () => {
         const state = get();
+        // Only a run that is playing ends (update() calls this on a hit). A
+        // call with no run counted a game and a run as long as the clock
+        // (Date.now() - 0), which the server refuses.
+        if (state.gameState !== "playing") return;
         const runDuration = Date.now() - state.runStartTime;
         const finalScore = Math.floor(state.score);
 
         set((s) => ({
           gameState: "game-over",
+          // Judged against the best from BEFORE this run, so a tie is not a
+          // new best and the result card can say so.
+          lastRunNewBest: finalScore > 0 && finalScore > s.progress.highScore,
           progress: {
             ...s.progress,
             highScore: Math.max(s.progress.highScore, finalScore),
@@ -200,10 +231,14 @@ export const useDinoRunnerStore = create<DinoRunnerGameState & DinoRunnerActions
       },
 
       // Main update loop
-      update: (delta: number) => {
+      update: (rawDelta: number) => {
         const state = get();
         if (state.gameState !== "playing") return;
 
+        // One step covers MAX_FRAME_MS at most: a frame after a stall (a
+        // throttled tab, a slow phone) must not run the dino into the
+        // next obstacle in one giant step.
+        const delta = Math.min(rawDelta, MAX_FRAME_MS);
         // Normalize delta (target 60fps)
         const normalizedDelta = delta / 16.67;
 
@@ -236,7 +271,6 @@ export const useDinoRunnerStore = create<DinoRunnerGameState & DinoRunnerActions
         }
 
         // Check for day/night toggle
-        const previousDayNight = Math.floor(state.score / DAY_NIGHT_INTERVAL);
         const currentDayNight = Math.floor(newScore / DAY_NIGHT_INTERVAL);
         const isNight = currentDayNight % 2 === 1;
 
@@ -245,14 +279,15 @@ export const useDinoRunnerStore = create<DinoRunnerGameState & DinoRunnerActions
         let dinoVelocity = state.dinoVelocity;
         let isJumping = state.isJumping;
 
-        // Apply gravity
+        // Apply gravity. A held jump (the finger or the key stays down while
+        // the dino rises) feels lighter gravity, so it goes higher: the classic
+        // variable jump. The old code ADDED a positive term to the upward
+        // (negative) velocity, so holding made the jump LOWER than a tap
+        // (phone UX audit 2026-09-29: apex 74 px held, 108 px tapped).
         if (isJumping || dinoY < GROUND_Y - DINO.HEIGHT) {
-          // Add extra velocity if holding jump (variable height jump)
-          if (state.isHoldingJump && dinoVelocity < 0) {
-            dinoVelocity += JUMP_HOLD_MULTIPLIER * normalizedDelta;
-          }
-
-          dinoVelocity += GRAVITY * normalizedDelta;
+          const gravity =
+            state.isHoldingJump && dinoVelocity < 0 ? GRAVITY - JUMP_HOLD_GRAVITY_CUT : GRAVITY;
+          dinoVelocity += gravity * normalizedDelta;
           dinoY += dinoVelocity * normalizedDelta;
 
           // Land on ground
@@ -333,10 +368,8 @@ export const useDinoRunnerStore = create<DinoRunnerGameState & DinoRunnerActions
           milestoneFlash,
           flashTimer,
           currentRunDistance,
-          progress: {
-            ...state.progress,
-            milestonesReached,
-          },
+          // A new milestone is progress: it stamps the time.
+          progress: stampIfChanged(state.progress, { ...state.progress, milestonesReached }),
         });
       },
 
@@ -389,11 +422,7 @@ export const useDinoRunnerStore = create<DinoRunnerGameState & DinoRunnerActions
       // Settings
       setSoundEnabled: (enabled: boolean) => {
         set((state) => ({
-          progress: {
-            ...state.progress,
-            soundEnabled: enabled,
-            lastModified: Date.now(),
-          },
+          progress: stampIfChanged(state.progress, { ...state.progress, soundEnabled: enabled }),
         }));
       },
 
@@ -402,10 +431,18 @@ export const useDinoRunnerStore = create<DinoRunnerGameState & DinoRunnerActions
       setProgress: (data: DinoRunnerProgress) => set({ progress: data }),
     }),
     {
+      storage: createOwnerPersistStorage("dino-runner-progress", "dino-runner"),
+      skipHydration: true,
       name: "dino-runner-progress",
-      partialize: (state) => ({
+      // A save of the code before the sync-time fix gets the real time of
+      // its progress. The version stays, so that code still loads a new
+      // save (shared/lib/untouchedProgress.ts).
+      merge: settleOnLoad(UNTOUCHED),
+      partialize: (state) => markSaved({
         progress: state.progress,
       }),
     }
   )
 );
+
+bindPersistedStore("dino-runner-progress", useDinoRunnerStore.persist, () => useDinoRunnerStore.setState({}));

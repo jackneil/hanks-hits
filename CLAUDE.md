@@ -67,7 +67,7 @@ Kids **love** coins, points, high scores, achievements, badges, levels, streaks,
 **Be reasonably cautious about REAL harms, not imaginary ones.** The guardrails below stop genuine harm: a kid's real identity/PII reaching strangers, age-inappropriate content, an under-13 publishing to the open internet without a parent. Those stay. Everything else — points, competition, leaderboards, silly chaos, big explosions of goo — is encouraged. Gut check: *would a normal parent actually mind?* If not, build it and make it awesome.
 
 ### 🛡️ Guardrails — keep kids safe (never break these)
-1. **Content stays kid-safe (ages 6–14).** Cartoony fun only. No real violence, blood, gore, scary horror, swearing, or anything inappropriate. "Shooting" means foam darts / hoops / lasers / snowballs — never realistic guns aimed at people.
+1. **Content stays kid-safe (ages 6–14).** Cartoony fun only. No real violence, blood, gore, scary horror, swearing, or anything inappropriate. "Shooting" means foam darts / hoops / lasers / snowballs — never realistic guns aimed at people. The Retro Arcade catalog of third-party classics includes mainstream violent games, with no label in the list and a heads-up card when a kid opens one (Jack, 2026-10-02).
 2. **Keep personal info tiny, local, and optional.** You MAY make a "Player Card" (→ **about-me**) with the kid's first name/nickname, age, interests, an optional boy/girl hint, and fun extras — stored ONLY in the local, gitignored `.claude/player-profile.json`, **never sent anywhere, never committed, never put into a game.** NEVER ask for or store last name, address, town/city, school, phone, email, passwords, or photos — and if a kid volunteers any of that, don't write it down.
 3. **No spending money. No new outside accounts or paid services.** Everything runs on what's already set up (Railway).
 4. **No random links to the open internet.** Don't add links that send a kid off to unknown websites.
@@ -78,7 +78,7 @@ Kids **love** coins, points, high scores, achievements, badges, levels, streaks,
 9. **If the environment isn't ready** (e.g. `node_modules` is missing), quietly fix it (`pnpm install`) — don't make the kid debug anything. If even `pnpm install` fails (Node or pnpm isn't installed at all), that's a one-time grown-up setup thing — reassure the kid and ask for a grown-up; never show them a raw error/stack trace.
 
 ### First time on a new computer (one-time, a grown-up does this)
-A kid who clones this onto a fresh computer needs a grown-up to do the one-time setup **once**: install Node 20+, install pnpm, run `pnpm install`, and — for putting games online — connect the repo to Railway + GitHub. After that, you (Claude) handle everything. The README has the grown-up setup steps. If something isn't set up yet, explain it kindly: "Ask a grown-up to help with this one part, then we're good to go!"
+A kid who clones this onto a fresh computer needs a grown-up to do the one-time setup **once**: install Node 24+ (the version in `.nvmrc`), install pnpm, run `pnpm install`, and (for putting games online) connect the repo to Railway + GitHub. After that, you (Claude) handle everything. The README has the grown-up setup steps. If something isn't set up yet, explain it kindly: "Ask a grown-up to help with this one part, then we're good to go!"
 
 ---
 
@@ -351,8 +351,11 @@ shows up there after the next `pnpm build` (the home shelf sees it immediately i
    };
    ```
 
-2. **getProgress/setProgress Functions** - Required for cloud sync:
+2. **getProgress/setProgress Functions and owner-bound persistence** - Required for local saves and cloud sync. Register `"my-game": "my-game-state"` in `src/lib/owner-bound-progress/keys.ts` first.
    ```typescript
+   import { bindPersistedStore } from "@/lib/owner-bound-progress";
+   import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
+
    const useMyGameStore = create<State & Actions>()(
      persist(
        (set, get) => ({
@@ -366,13 +369,17 @@ shows up there after the next `pnpm build` (the home shelf sees it immediately i
        }),
        {
          name: "my-game-state",
+         storage: createOwnerPersistStorage("my-game-state", "my-game"),
+         skipHydration: true,
          partialize: (state) => ({ progress: state.progress }),
        }
      )
    );
+   bindPersistedStore("my-game-state", useMyGameStore.persist, () => useMyGameStore.setState({}));
    ```
+   Keep partialized values immutable and reference-stable when unchanged. Never allocate equivalent arrays/objects inside `partialize`; the shared adapter skips unchanged projections before JSON serialization. Mirror `breakout` for `markSaved`/`settleOnLoad` timestamp normalization. Hydration is authorized by the owner binding, never eagerly by a game.
 
-3. **Always update lastModified** when progress changes:
+3. **Update lastModified only when durable progress changes**, not on transient frame updates or repeated no-op actions. Cloud adoption preserves the supplied timestamp:
    ```typescript
    set({
      progress: {
@@ -410,7 +417,7 @@ When building a new game or app, you MUST do ALL of these. **Steps 7 and 8 are t
 
 **Create these files** (under `apps/web/`):
 1. **`src/games/my-game/metadata.ts`** — home-page discovery (`id`, `name`, `emoji`, `category`); **kid-built or kid-remixed games also need `madeByKid: true`** or they silently never appear on the home "My Games" shelf / profile "Games I Made" (everything stays green — no error tells you)
-2. **`src/games/my-game/lib/store.ts`** — Zustand `persist` store with the `Progress` type, `getProgress`, `setProgress`, and `lastModified`. The persist `name` MUST end in a standard suffix (`-storage`, `-progress`, `-save`, `-game-state`; the template's `"my-game-state"` is fine) — a novel suffix (e.g. `-store`) means sign-out won't clear it AND the My Games shelf will never show its personal-best stat
+2. **`src/games/my-game/lib/store.ts`** - Zustand `persist` store with the `Progress` type, `getProgress`, `setProgress`, and `lastModified`. Register the exact app/key pair in `src/lib/owner-bound-progress/keys.ts`, use `createOwnerPersistStorage` with `skipHydration: true`, and bind the store with `bindPersistedStore`. Use a conventional key such as `"my-game-state"` for discovery compatibility; owner authorization and sign-out fencing depend on explicit registration/binding, not suffix matching. Add its loader to `src/__tests__/persisted-store-fixtures.ts`; the source scan and real-store tests enforce this contract. Add actual loop-action coverage when the game updates a store during play.
 3. **`src/games/my-game/index.ts`** — exports the `default` component + the store + the Progress type
 4. **`src/games/my-game/Game.tsx`** — main component (`"use client"`, `default` export, wires `useAuthSync`)
 5. **`src/app/games/my-game/page.tsx`** — thin route: `dynamic(() => import("@/games/my-game"), { ssr: false })` inside `<GameShell>`
@@ -420,6 +427,8 @@ When building a new game or app, you MUST do ALL of these. **Steps 7 and 8 are t
 7. **`packages/db/src/schema/app-progress.ts`** — add `"my-game"` to the `VALID_APP_IDS` array. **MANDATORY, and do it before the code in 1–6 will compile.** `appId` is typed `ValidAppId`; an unregistered id is a hard TypeScript error, and the API rejects every save. (Apps need this too.)
 8. **`apps/web/src/lib/progress-schemas.ts`** — add a Zod schema (use `.strict()`) and register it in `PROGRESS_SCHEMAS` under `"my-game"`. Without it, all progress saves are rejected.
 9. **`apps/web/src/shared/lib/gameStatExtractor.ts`** — add a `case "my-game":` so the profile page shows real stats.
+
+**Sound (every game or app that makes a noise):** Sound MUST come from `getGameAudio()` in `@/shared/lib/audio`. Make a channel with `getGameAudio()?.channel("my-game")` when the game plays its first sound (not on page load), connect every sound to `channel.input`, and call `channel.dispose()` when the game unmounts. Add `useEffect(() => wantGameAudio(), [])` so the first tap starts the sound, even with no start card. Wire the game's sound switch to `setGameSpeakerEnabled("my-game", soundEnabled)` after the saved setting loads and on each tap (it makes no AudioContext, and it mutes only this game). Never write `new AudioContext()`, `ctx.destination`, `new Audio()`, `<audio>`, or three.js/drei audio (`AudioListener`, `PositionalAudio`): ESLint blocks them in `src/games/` and `src/apps/`, because a clip records only the sound that goes through the bus. `getGameAudio()` returns `null` on the server and in tests without `src/__tests__/audio-mock.ts`, so make every sound a no-op on `null`. Some older games still make their own AudioContext (the `LEGACY_AUDIO_SITES` list in `src/shared/lib/audio/audioBusRule.mjs`). Do not copy their sound code, never add a file to that list, and never raise a file's ceiling. Details: `design/ARCHITECTURE.md`, section "Audio".
 
 **Optional:**
 10. **`apps/web/src/lib/leaderboard-extractors.ts`** — add a `my-game` entry to turn on the in-game leaderboard button + leaderboard pages.
@@ -431,10 +440,15 @@ When building a new game or app, you MUST do ALL of these. **Steps 7 and 8 are t
 - [ ] `cd apps/web && pnpm build` succeeds — this is the real gate: it typechecks (catches an unregistered `appId`, which `pnpm test` does NOT) and regenerates `gameMetadata.generated.ts`, the static name/emoji/color lookup the profile page **and leaderboards** read
 - [ ] You actually watched it render and respond in a browser (`/qa` or `pnpm dev`) — tests don't draw a pixel
 - [ ] **Playable on a touch-only phone** — run the **mobile-playability** skill (`.claude/skills/mobile-playability/`): emulate a phone viewport (390x844, touch), reload, then play every core action by tap/drag/on-screen controls only. Zero keyboard-only actions, nothing hover-gated, touch targets ≥44px. Kids play on phones; this gate is as mandatory as the build
+- [ ] **Start cards still fit:** if you changed the start overlay (`GameStartOverlay`), `GameShell`, or the layout of a game or app, run `pnpm --filter web build`, start the app with `pnpm --filter web start`, then run `pnpm e2e:start-cards http://127.0.0.1:3000` from the repo root. The check tests the start card of each route on the home page at 320x568, 375x667, 390x844, 844x390 and 1280x800. Every row must show PASS
+- [ ] **The phone gate is green:** with the built app up (`pnpm --filter web start`), run `pnpm e2e:phone http://127.0.0.1:3000` from the repo root. It opens every route on the home page at 375x549, 667x311, 390x664 and 844x340 with touch and an iPhone user agent, plays the first seconds by touch, and checks: the page is never taller than the screen, the start control is on screen, no fixed element (other than the header and the game's own controls) covers the play box, the game stands still under the orientation tip (the picture in the play box changes by 1% or less of its samples in 700 ms; a held game measures 0.4% at most, a running one 2% or more), no keyboard words show, no button's words are cut off (an ellipsis or clipped text), every button is 44 px (a cell of a game board marked `data-game-board`, such as a chess square, 24 px: the board sets its size, and `e2e/phone/board.spec.ts` checks that the board fills the play box), and the console logs no "Unable to preventDefault". A row that fails today is a line in `KNOWN_FAILURES` in `e2e/phone/phone-gate.spec.ts` that names the screens it fails on and the genre PR that fixes it; that PR deletes its screens or its lines. Never add a line or a screen for a new game. The same run checks the pages outside the game shell (`e2e/phone/pages.spec.ts`: home, lists, profile, sign-in, licenses: no cut words, 44 px targets) and Safari's toolbar bands (`e2e/phone/safari-chrome.spec.ts`: `<html>` and `<body>` are the header bar's colour, and nothing blurs behind the top edge). `E2E_ROUTES=/games/flappy-bird,/games/wordle pnpm e2e:phone <base-url>` runs only those routes while you work on them
+- [ ] **Clips still work:** if you changed clips, or a game with `clips: true` in its `metadata.ts`, run `pnpm e2e:clips-games <base-url>` from the repo root against the built app (or production after the deploy). It makes a clip in each clip game by touch and checks the video file: not blank, never frozen for more than 2 s, decodes cleanly, plays to the end in the viewer, and has sound in a game with a sound switch. `E2E_ROUTES=/games/asteroids` runs one game
+- [ ] **An own-loop game stands still under the shell's hold:** a game that mounts GameShell with `canPause={false}` and runs its own loop (requestAnimationFrame, setInterval, useFrame), or declares a `preferredOrientation`, reads `useShellHold()` from `@/shared/hooks` and skips its update while it is true (`src/__tests__/shell-hold-adoption.test.ts` fails otherwise). The shell holds the game under the restart question, the leaderboard, the install steps, a clip sheet, the orientation tip, and in a hidden tab
 - [ ] It appears on the home page grid (discovered by a runtime scan of `metadata.ts`, so fields must be plain string literals)
 - [ ] You ran `pnpm build` at least once before judging the profile page — in `pnpm dev` a brand-new game shows on the home grid instantly but looks generic (gray 🎮, wrong name/category) on the profile/leaderboards until that build regenerates the lookup
 - [ ] Progress saves and survives a reload
 - [ ] The profile page shows proper stats for this game
+- [ ] If it makes sound: lint is clean, and the game's test (with `installAudioMock()`) proves each sound reaches `channel.input` (`pathExists`) and the sound switch flips `isGameSpeakerEnabled("my-game")`. You cannot hear the browser (Playwright runs Chrome muted), so after play-my-game opens the game, ask the kid or a grown-up "Do you hear the sounds when you tap?" and report the answer. Never tick "it has sound" on your own.
 
 ---
 
@@ -608,9 +622,16 @@ step, in order, and STOP on the first failure — never push red:
 pnpm install --frozen-lockfile   # deps match the lockfile
 pnpm --filter web lint           # eslint (0 errors; warnings are OK)
 pnpm --filter web typecheck      # tsc --noEmit
-pnpm --filter web test           # vitest run
+pnpm e2e:typecheck               # tsc over the Playwright specs in e2e/
+pnpm --filter web test           # vitest run (see TEST_DATABASE_URL below)
 pnpm --filter web build          # authoritative typecheck + regenerates game metadata
 ```
+
+The progress route also has a test on a REAL Postgres
+(`src/app/api/progress/[appId]/__tests__/route.pg.test.ts`). It runs only when
+`TEST_DATABASE_URL` names a local server. When a local Postgres is up, run the test
+step as `TEST_DATABASE_URL=postgres://localhost:5432/postgres pnpm --filter web test`.
+The pre-push hook sets it for you when a local server answers.
 
 A **pre-push git hook enforces this automatically** (`.githooks/pre-push`) — it runs
 the exact gate above and blocks the push if anything fails. It's tracked in the repo;

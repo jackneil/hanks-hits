@@ -7,6 +7,7 @@ import type {
   FleetVehicle,
 } from "./adventureTypes";
 import { isLandVehicle, isWaterVehicle, isTrailer } from "./catalog";
+import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 import { LANDMARKS, WONDERLAND } from "./landmarks";
 import { mudSpeedFactor } from "./parts";
 import { mudRating, mudSpeedKept } from "./mudRig";
@@ -285,7 +286,9 @@ export function toggleHitch(
     },
     message: isHeavyTow(car.type, trailer.type)
       ? `Trailer hitched. ${HEAVY_TOW_HINT}`
-      : "Trailer hitched. Press T to detach.",
+      : isCoarsePointer()
+        ? "Trailer hitched. Open Activities to detach."
+        : "Trailer hitched. Press T to detach.",
   };
 }
 export function loadOrUnload(

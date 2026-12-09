@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { reportProgressToAchievements, useAchievementsStore } from "../store";
+import { ownerBoundProgress } from "@/lib/owner-bound-progress";
 
 function resetStore() {
   useAchievementsStore.setState({
@@ -10,7 +11,11 @@ function resetStore() {
   });
 }
 
-beforeEach(resetStore);
+beforeEach(async () => {
+  await ownerBoundProgress.updateSession("unauthenticated");
+  await ownerBoundProgress.whenHydrated("achievements-progress");
+  resetStore();
+});
 
 describe("achievements store", () => {
   it("unlocks exactly once for repeated identical reports (idempotent)", () => {
@@ -57,6 +62,26 @@ describe("achievements store", () => {
     // and those ids can't unlock again
     reportProgressToAchievements("2048", { gamesPlayed: 1 });
     expect(s.celebrationQueue).toEqual([]);
+  });
+
+  it("keeps the celebration queue across a reload: a trophy that waits for a break is not lost", () => {
+    // A celebration shows at the next break surface (AchievementCelebrations),
+    // which can be a whole run away. The queue is part of the persisted
+    // shape, so a kid who closes the tab mid-run gets the card on the next
+    // visit. Dequeuing writes the shorter queue too, so a seen card never
+    // comes back.
+    reportProgressToAchievements("snake", { gamesPlayed: 1 });
+    const q = [...useAchievementsStore.getState().celebrationQueue];
+    expect(q).toContain("first-play:snake");
+    const stored = () => {
+      const key = `hh-progress:v2:${JSON.stringify(["guest", "achievements-progress"])}`;
+      const envelope = JSON.parse(localStorage.getItem(key) ?? "{}");
+      return JSON.parse(envelope.raw).state;
+    };
+    expect(stored().celebrationQueue).toEqual(q);
+
+    useAchievementsStore.getState().dequeueCelebration(q[0]);
+    expect(stored().celebrationQueue).toEqual(q.slice(1));
   });
 
   it("dequeueCelebration pops ids in unlock order", () => {

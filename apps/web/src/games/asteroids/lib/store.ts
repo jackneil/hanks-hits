@@ -1,4 +1,7 @@
+import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 import { create } from "zustand";
+import { playSound } from "./sounds";
 import { persist } from "zustand/middleware";
 import {
   type GameStatus,
@@ -7,7 +10,6 @@ import {
   type Asteroid,
   type UFO,
   type Particle,
-  type AsteroidSize,
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
   ROTATION_SPEED,
@@ -36,8 +38,9 @@ import {
   wrap,
   createAsteroid,
   distance,
-  clamp,
 } from "./constants";
+import { stampIfChanged } from "@/shared/lib/progressStamp";
+import { defineUntouchedProgress, markSaved, settleOnLoad } from "@/shared/lib/untouchedProgress";
 
 // Progress data (persisted)
 export type AsteroidsProgress = {
@@ -57,6 +60,14 @@ export type AsteroidsGameState = {
   score: number;
   lives: number;
   wave: number;
+  /**
+   * Counts the runs of this page: startGame adds one (the start card, Play
+   * again, and the header or pause-menu Restart). Not saved. The clips hook
+   * reads it, so a restart during a run is a new run.
+   */
+  runId: number;
+  /** True when the last run ended with a new best (a first-ever score counts). Not saved. */
+  lastRunNewBest: boolean;
 
   ship: Ship;
   bullets: Bullet[];
@@ -99,6 +110,9 @@ type AsteroidsActions = {
 
   update: () => void;
 
+  /** The sound switch: a player's choice, so it stamps the time. */
+  toggleSound: () => void;
+
   getProgress: () => AsteroidsProgress;
   setProgress: (data: AsteroidsProgress) => void;
 };
@@ -111,8 +125,11 @@ const defaultProgress: AsteroidsProgress = {
   gamesPlayed: 0,
   soundEnabled: true,
   difficulty: "normal",
-  lastModified: Date.now(),
+  lastModified: 0, // Untouched until a player action stamps it (shared/lib/progressStamp.ts).
 };
+
+// The sound switch did not stamp the time before the sync-time fix.
+const UNTOUCHED = defineUntouchedProgress("asteroids", { defaults: defaultProgress, ignore: ["soundEnabled"] });
 
 function createInitialShip(): Ship {
   return {
@@ -173,88 +190,12 @@ function createInitialState(wave: number = 1): Partial<AsteroidsGameState> {
   };
 }
 
-// Audio
-let audioContext: AudioContext | null = null;
-
-function getAudioContext(): AudioContext {
-  if (!audioContext) {
-    audioContext = new (window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)();
-  }
-  return audioContext;
-}
-
-function playSound(type: "shoot" | "thrust" | "explode" | "ufo" | "hyperspace" | "death" | "wave", enabled: boolean) {
-  if (!enabled) return;
-
-  try {
-    const ctx = getAudioContext();
-    const oscillator = ctx.createOscillator();
-    const gainNode = ctx.createGain();
-
-    oscillator.connect(gainNode);
-    gainNode.connect(ctx.destination);
-
-    switch (type) {
-      case "shoot":
-        oscillator.frequency.value = 600;
-        oscillator.type = "square";
-        gainNode.gain.value = 0.08;
-        oscillator.start();
-        oscillator.stop(ctx.currentTime + 0.05);
-        break;
-      case "thrust":
-        oscillator.frequency.value = 80;
-        oscillator.type = "sawtooth";
-        gainNode.gain.value = 0.05;
-        oscillator.start();
-        oscillator.stop(ctx.currentTime + 0.1);
-        break;
-      case "explode":
-        oscillator.frequency.value = 150;
-        oscillator.type = "sawtooth";
-        gainNode.gain.value = 0.15;
-        oscillator.frequency.exponentialRampToValueAtTime(30, ctx.currentTime + 0.3);
-        oscillator.start();
-        oscillator.stop(ctx.currentTime + 0.3);
-        break;
-      case "hyperspace":
-        oscillator.frequency.value = 200;
-        oscillator.type = "sine";
-        gainNode.gain.value = 0.1;
-        oscillator.frequency.exponentialRampToValueAtTime(1000, ctx.currentTime + 0.2);
-        oscillator.start();
-        oscillator.stop(ctx.currentTime + 0.2);
-        break;
-      case "death":
-        oscillator.frequency.value = 400;
-        oscillator.type = "sawtooth";
-        gainNode.gain.value = 0.2;
-        oscillator.frequency.exponentialRampToValueAtTime(50, ctx.currentTime + 0.5);
-        oscillator.start();
-        oscillator.stop(ctx.currentTime + 0.5);
-        break;
-      case "wave":
-        oscillator.frequency.value = 440;
-        oscillator.type = "sine";
-        gainNode.gain.value = 0.1;
-        const now = ctx.currentTime;
-        oscillator.frequency.setValueAtTime(440, now);
-        oscillator.frequency.setValueAtTime(554, now + 0.1);
-        oscillator.frequency.setValueAtTime(659, now + 0.2);
-        oscillator.frequency.setValueAtTime(880, now + 0.3);
-        oscillator.start();
-        oscillator.stop(now + 0.5);
-        break;
-    }
-  } catch {
-    // Audio not supported
-  }
-}
-
 export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()(
   persist(
     (set, get) => ({
       ...createInitialState() as AsteroidsGameState,
+      runId: 0,
+      lastRunNewBest: false,
       progress: defaultProgress,
 
       startGame: () => {
@@ -262,6 +203,8 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
         set({
           ...createInitialState(1),
           status: "playing",
+          runId: state.runId + 1,
+          lastRunNewBest: false,
           progress: {
             ...state.progress,
             gamesPlayed: state.progress.gamesPlayed + 1,
@@ -271,7 +214,8 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
       },
 
       pauseGame: () => {
-        if (get().status === "playing") {
+        const state = get();
+        if (state.status === "playing") {
           set({ status: "paused" });
         }
       },
@@ -286,7 +230,7 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
         const state = get();
         const nextWaveNum = state.wave + 1;
 
-        playSound("wave", state.progress.soundEnabled);
+        playSound("wave");
 
         set({
           status: "playing",
@@ -296,25 +240,26 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
           asteroids: createInitialAsteroids(nextWaveNum, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2),
           ufo: null,
           particles: [],
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             highestWave: Math.max(state.progress.highestWave, nextWaveNum),
-            lastModified: Date.now(),
-          },
+          }),
         });
       },
 
       gameOver: () => {
         const state = get();
-        playSound("death", state.progress.soundEnabled);
+        playSound("death");
 
         set({
           status: "gameOver",
-          progress: {
+          // Strictly better than the best before this run (a cloud best
+          // that arrived during the run counts). A first score counts too.
+          lastRunNewBest: state.score > 0 && state.score > state.progress.highScore,
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             highScore: Math.max(state.progress.highScore, state.score),
-            lastModified: Date.now(),
-          },
+          }),
         });
       },
 
@@ -322,7 +267,7 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
         const state = get();
         if (state.status !== "playing" || state.hyperspaceCooldown > 0) return;
 
-        playSound("hyperspace", state.progress.soundEnabled);
+        playSound("hyperspace");
 
         // Risk of death
         if (Math.random() < HYPERSPACE_RISK) {
@@ -424,7 +369,7 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
 
         // Shoot
         if (shooting && shootCooldown === 0 && bullets.length < MAX_BULLETS) {
-          playSound("shoot", progress.soundEnabled);
+          playSound("shoot");
 
           bullets.push({
             id: nextBulletId++,
@@ -563,7 +508,7 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
                 });
               }
 
-              playSound("explode", progress.soundEnabled);
+              playSound("explode");
               break;
             }
           }
@@ -596,7 +541,7 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
                 });
               }
 
-              playSound("explode", progress.soundEnabled);
+              playSound("explode");
               ufo = null;
               break;
             }
@@ -608,7 +553,7 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
           for (const asteroid of asteroids) {
             const asteroidRadius = ASTEROID_SIZES[asteroid.size].radius * 0.8; // Forgiving hitbox
             if (distance(ship.x, ship.y, asteroid.x, asteroid.y) < asteroidRadius + SHIP_SIZE * 0.6) {
-              playSound("death", progress.soundEnabled);
+              playSound("death");
               lives--;
 
               // Explosion particles
@@ -640,7 +585,7 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
                   nextBulletId,
                   nextAsteroidId,
                   nextParticleId,
-                  progress,
+                  progress: stampIfChanged(state.progress, progress),
                 });
                 get().gameOver();
                 return;
@@ -658,7 +603,7 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
           for (const bullet of bullets) {
             if (!bullet.isUfoBullet) continue;
             if (distance(ship.x, ship.y, bullet.x, bullet.y) < SHIP_SIZE * 0.7) {
-              playSound("death", progress.soundEnabled);
+              playSound("death");
               bulletsToRemove.push(bullet.id);
               lives--;
 
@@ -691,7 +636,7 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
                   nextBulletId,
                   nextAsteroidId,
                   nextParticleId,
-                  progress,
+                  progress: stampIfChanged(state.progress, progress),
                 });
                 get().gameOver();
                 return;
@@ -735,7 +680,7 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
             nextBulletId,
             nextAsteroidId,
             nextParticleId,
-            progress: { ...progress, lastModified: Date.now() },
+            progress: stampIfChanged(state.progress, progress),
           });
           return;
         }
@@ -754,18 +699,32 @@ export const useAsteroidsStore = create<AsteroidsGameState & AsteroidsActions>()
           nextBulletId,
           nextAsteroidId,
           nextParticleId,
-          progress,
+          // A frame that destroyed something stamps the new totals.
+          progress: stampIfChanged(state.progress, progress),
         });
       },
+
+      toggleSound: () =>
+        set((state) => ({
+          progress: { ...state.progress, soundEnabled: !state.progress.soundEnabled, lastModified: Date.now() },
+        })),
 
       getProgress: () => get().progress,
       setProgress: (data: AsteroidsProgress) => set({ progress: data }),
     }),
     {
+      storage: createOwnerPersistStorage("asteroids-game-state", "asteroids"),
+      skipHydration: true,
       name: "asteroids-game-state",
-      partialize: (state) => ({
+      // A save of the code before the sync-time fix gets the real time of
+      // its progress. The version stays, so that code still loads a new
+      // save (shared/lib/untouchedProgress.ts).
+      merge: settleOnLoad(UNTOUCHED),
+      partialize: (state) => markSaved({
         progress: state.progress,
       }),
     }
   )
 );
+
+bindPersistedStore("asteroids-game-state", useAsteroidsStore.persist, () => useAsteroidsStore.setState({}));

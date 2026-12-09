@@ -1,5 +1,6 @@
 "use client";
 
+import { getGameAudio, type GameAudioChannel } from "@/shared/lib/audio";
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
@@ -31,6 +32,9 @@ import {
   targetHit,
   sellHuntingKills,
   stepWildlife,
+  syncWildlifeRemoval,
+  moveMountedWildlife,
+  removeLiveWildlife,
   tagWildlife,
   applyHuntingItem,
   applyShotToAnimal,
@@ -57,6 +61,7 @@ export { animalGeometry };
 import { parseAim, scopeSway } from "../lib/scopeAim";
 import { armyScopeType } from "../lib/armyAim";
 import { armyRuntime } from "../lib/armySession";
+import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 
 /** Every tagged animal joins the fetch list so the Retrieve button can send the dog. */
 function recordRetrievable(animal: {
@@ -129,7 +134,7 @@ export function Hunting() {
         return { ...p, adventure };
       });
       tagged.forEach((animal) => {
-        animal.alive = false;
+        removeLiveWildlife(animal);
         recordRetrievable(animal);
       });
     });
@@ -168,7 +173,7 @@ export function Hunting() {
   const reducedMotion = useRef(false);
   const retrieval = useRef<{ id: string; phase: "out" | "back" } | null>(null);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
-  const audio = useRef<AudioContext | null>(null);
+  const audio = useRef<GameAudioChannel | null>(null);
   const impact = useRef<THREE.Mesh>(null),
     impactFor = useRef(0);
   // The red tracking dots and the floating drop over a wounded animal.
@@ -189,8 +194,7 @@ export function Hunting() {
     return () => preference.removeEventListener("change", update);
   }, []);
   useEffect(() => {
-    const removed = new Set(progress.hunting.removedAnimalIds);
-    for (const animal of population) animal.alive = !removed.has(animal.id);
+    syncWildlifeRemoval(population, progress.hunting.removedAnimalIds);
   }, [population, progress.hunting.removedAnimalIds]);
   // A hurt animal keeps running after a reload, so the save hands back its clock.
   useEffect(() => {
@@ -208,7 +212,8 @@ export function Hunting() {
         m.leg.dispose();
         m.carcass.dispose();
       });
-      void audio.current?.close();
+      audio.current?.dispose();
+      audio.current = null;
       useAdventureSession.setState({ dogTarget: null });
     },
     [models],
@@ -247,10 +252,13 @@ export function Hunting() {
     if (!useFourWheeler3dStore.getState().progress.settings.soundEnabled)
       return;
     try {
-      const ctx = (audio.current ??= new AudioContext());
-      void ctx.resume();
+      const bus = getGameAudio();
+      if (!bus) return;
+      if (!audio.current || audio.current.disposed) audio.current = bus.channel("four-wheeler-3d:hunting");
+      const ctx = audio.current.context;
+      bus.unlock();
       if (kind === "rifle") {
-        playRifleShot(ctx);
+        playRifleShot(ctx, audio.current.input);
         return;
       }
       const oscillator = ctx.createOscillator(),
@@ -268,7 +276,7 @@ export function Hunting() {
       gain.gain.setValueAtTime(0.1, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
       oscillator.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(audio.current.input);
       oscillator.start();
       oscillator.stop(ctx.currentTime + duration);
       oscillator.onended = () => {
@@ -343,7 +351,9 @@ export function Hunting() {
         if (!session.scope) {
           useAdventureSession.setState({ scope: true, panel: null });
           store.setHint(
-            "Scope up! Click or tap to shoot. Press G again to put it away.",
+            isCoarsePointer()
+              ? "Scope up! Drag to look around and tap Tag to shoot. Tap Lower scope to put it away."
+              : "Scope up! Click or tap to shoot. Press G again to put it away.",
           );
         }
       } else if (aimAfterHop.current === 0)
@@ -358,9 +368,14 @@ export function Hunting() {
         if (gunRide && action === "scope") {
           useAdventureSession.setState({ scope: !session.scope, panel: null });
           if (!session.scope)
-            store.setHint("Gun scope up! Move the mouse to aim, click to fire. G puts it away.");
+            store.setHint(
+              isCoarsePointer()
+                ? "Gun scope up! Drag to aim and tap Fire."
+                : "Gun scope up! Move the mouse to aim, click to fire. G puts it away.",
+            );
         } else if (gunRide && action === "fire") {
-          if (!session.scope) store.setHint("Raise your scope first. Press G.");
+          if (!session.scope)
+            store.setHint(isCoarsePointer() ? "Raise your scope first. Tap 🎯 Aim." : "Raise your scope first. Press G.");
           else armyRuntime.fireTap = true;
         } else if (!outside) store.setHint("Go outside to hunt.");
         else if (action === "scope") {
@@ -683,9 +698,7 @@ export function Hunting() {
         for (const animal of population) {
           if (!animal.alive) continue;
           if (animal.id === session.mountId) {
-            animal.position.x = player.x;
-            animal.position.z = player.z;
-            animal.heading = session.playerSnapshot.heading;
+            moveMountedWildlife(animal, player, session.playerSnapshot.heading);
             continue;
           }
           const reach = flatDistance(animal.position, player);
@@ -694,7 +707,7 @@ export function Hunting() {
               ...p,
               adventure: tagWildlife(p.adventure, animal),
             }));
-            animal.alive = false;
+            removeLiveWildlife(animal);
           } else if (
             store.mode === "parachute" &&
             animal.type !== "wolf" &&
@@ -1026,7 +1039,7 @@ export function Hunting() {
 }
 
 /** Short toy-rifle noise crack, with nodes released as soon as the burst ends. */
-export function playRifleShot(ctx: AudioContext): void {
+export function playRifleShot(ctx: BaseAudioContext, output: AudioNode): void {
   const duration = 0.18;
   const buffer = ctx.createBuffer(
     1,
@@ -1046,7 +1059,7 @@ export function playRifleShot(ctx: AudioContext): void {
   gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
   source.connect(filter);
   filter.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(output);
   source.onended = () => {
     source.disconnect();
     filter.disconnect();

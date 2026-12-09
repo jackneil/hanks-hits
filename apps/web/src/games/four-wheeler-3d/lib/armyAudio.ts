@@ -11,20 +11,23 @@
  * switch (lib/sounds.ts).
  */
 
+import { getGameAudio, type GameAudioChannel } from "@/shared/lib/audio";
 import { sounds } from "./sounds";
 
-let ctx: AudioContext | null = null;
+let channel: GameAudioChannel | null = null;
+let ctx: BaseAudioContext | null = null;
 let master: GainNode | null = null;
 let noise: AudioBuffer | null = null;
 
-function audio(): { ctx: AudioContext; out: GainNode; noise: AudioBuffer } | null {
+/** The army's own sub-mix on the shared game audio bus, so clips hear it too. */
+function audio(): { ctx: BaseAudioContext; out: GainNode; noise: AudioBuffer } | null {
   if (typeof window === "undefined" || !sounds.isEnabled()) return null;
   try {
-    if (!ctx) {
-      const Ctor =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      ctx = new Ctor();
+    if (!channel || channel.disposed || !ctx || !master || !noise) {
+      const bus = getGameAudio();
+      if (!bus) return null;
+      channel = bus.channel("four-wheeler-3d:army");
+      ctx = channel.context;
       master = ctx.createGain();
       master.gain.value = 0.55;
       // A gentle limiter so a big battle never clips.
@@ -32,13 +35,12 @@ function audio(): { ctx: AudioContext; out: GainNode; noise: AudioBuffer } | nul
       comp.threshold.value = -14;
       comp.ratio.value = 6;
       master.connect(comp);
-      comp.connect(ctx.destination);
+      comp.connect(channel.input);
       noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const data = noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     }
-    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-    return { ctx, out: master!, noise: noise! };
+    return { ctx, out: master, noise };
   } catch {
     return null;
   }

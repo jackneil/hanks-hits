@@ -8,14 +8,23 @@ import { canSwitchRide } from "../../lib/rideTransitions";
 import { canWalkDeck } from "../../lib/transport";
 import { tuningFor } from "../../lib/vehicles";
 import { toggleVault, useVault, vaultLabel } from "../../lib/cybertruck";
+import { useCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 
 export function RidePanel() {
   const vaultOpen = useVault((s) => s.open);
   const p = useFourWheeler3dStore((s) => s.progress),
     mode = useFourWheeler3dStore((s) => s.mode),
     session = useAdventureSession();
+  const isCoarse = useCoarsePointer();
   const v = p.adventure.fleet[p.adventure.activeVehicleId ?? ""];
-  if (!v) return <p>Walk up to a ride and press E to get started.</p>;
+  if (!v)
+    return (
+      <p>
+        {isCoarse
+          ? "Walk up to a ride and tap Use to get started."
+          : "Walk up to a ride and press E to get started."}
+      </p>
+    );
   if (!["vehicle", "boat", "aircraft", "deck"].includes(mode))
     return (
       <div>

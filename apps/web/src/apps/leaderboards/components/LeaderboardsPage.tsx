@@ -10,6 +10,8 @@ import {
 } from "@/shared/lib/gameMetadata.generated";
 import { getPlayableHref } from "@/shared/lib/app-routing";
 import { plural } from "@/shared/lib/pluralize";
+import { GAME_VIDEO_IDS } from "@/lib/game-video-games";
+import { SharedRuns } from "@/shared/clips/ui/SharedRuns";
 import { LEADERBOARD_ENABLED_GAMES } from "@/lib/leaderboard-extractors";
 
 interface MyRank {
@@ -31,7 +33,7 @@ interface MyRanksData {
 const FLOATING_ICONS = ["🏆", "⭐", "🎮", "👑", "💎", "🔥", "⚡", "🎯", "🥇", "🌟"];
 
 // Get leaderboard games with their metadata
-const LEADERBOARD_GAMES = LEADERBOARD_ENABLED_GAMES.map((appId) => {
+const LEADERBOARD_GAMES = GAME_VIDEO_IDS.map((appId) => {
   const meta = getGameMetadata(appId);
   return {
     appId,
@@ -54,10 +56,14 @@ function getRankBadge(rank: number): { emoji: string; color: string; glow: strin
 }
 
 export function LeaderboardsPage() {
-  const { data: session, status } = useSession();
+  const { status } = useSession();
   const [selectedGame, setSelectedGame] = useState<string>(
     LEADERBOARD_GAMES[0]?.appId || "2048"
   );
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("game");
+    if (requested && LEADERBOARD_GAMES.some(game => game.appId === requested)) setSelectedGame(requested);
+  }, []);
   const [myRanks, setMyRanks] = useState<MyRanksData | null>(null);
   const [myRanksLoading, setMyRanksLoading] = useState(false);
 
@@ -117,7 +123,7 @@ export function LeaderboardsPage() {
   const selectedGameMeta = getGameMetadata(selectedGame);
 
   return (
-    <div className="min-h-screen bg-slate-950 overflow-x-hidden relative">
+    <div className="min-h-dvh bg-slate-950 overflow-x-hidden relative">
       {/* Animated gradient background */}
       <div className="fixed inset-0 bg-gradient-to-br from-purple-900/30 via-slate-950 to-cyan-900/30 pointer-events-none" />
 
@@ -369,14 +375,14 @@ export function LeaderboardsPage() {
 
             {/* Leaderboard content */}
             <div className="p-4 md:p-6">
-              <Leaderboard
+              {LEADERBOARD_ENABLED_GAMES.some((id) => id === selectedGame) ? <Leaderboard
                 appId={selectedGame}
                 gameName={selectedGameMeta.name}
                 icon={selectedGameMeta.icon}
                 showPeriodSelector={true}
                 showTitle={false}
                 compact={false}
-              />
+              /> : <SharedRuns appId={selectedGame} />}
             </div>
           </div>
         </section>

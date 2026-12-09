@@ -287,13 +287,6 @@
     "favorite": true
   },
   {
-    "id": "snes-final-fantasy-3",
-    "displayName": "Final Fantasy 3",
-    "filename": "final_fantasy_3.smc",
-    "genre": "rpg",
-    "favorite": true
-  },
-  {
     "id": "snes-final-fantasy-v",
     "displayName": "Final Fantasy V",
     "filename": "final_fantasy_v.smc",

@@ -2,12 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useDiscoveredRunClips } from "@/shared/clips";
+import { withGameAudioShim } from "@/shared/lib/audio/audioShim";
+
 import { GameStartOverlay } from "@/shared/components";
 
 interface FourWheelerAdventureGameProps {
   /** Changes whenever the shell confirms a fresh game restart. */
   restartNonce?: number;
+  /** The shell's pause menu or hold: the world stands still and the sound stops. */
+  paused?: boolean;
+  /** The game is on screen and driving (after Play, once the iframe loaded). */
+  onPlayingChange?: (playing: boolean) => void;
 }
+
+/** What the game page offers its host (public/games/four-wheeler-adventure/index.html). */
+type GameWindow = Window & { hhSetPaused?: (paused: boolean) => void };
 
 /**
  * Four-Wheeler Adventure
@@ -18,12 +28,13 @@ interface FourWheelerAdventureGameProps {
  * asset and shown full-screen in an iframe rather than ported to React,
  * to preserve exact behavior with zero risk of gameplay regressions.
  *
- * Layout note: GameShell renders a fixed, translucent header
- * (h-12 / md:h-14) above all game content. Hank's game draws its own HUD
- * (score/speed badges) at a fixed `top: 14px` *inside its own document*,
- * so if this iframe covered the full viewport, the shell header would
- * sit on top of and obscure that HUD. Instead we anchor the iframe just
- * below the header (top-12 / md:top-14) so nothing overlaps.
+ * Layout note: GameShell renders a fixed header (--shell-header-h) above
+ * all game content. Hank's game draws its own HUD (score/speed badges) at
+ * a fixed `top: 14px` *inside its own document*, so if this iframe covered
+ * the full viewport, the shell header would sit on top of and obscure that
+ * HUD. Instead the root fills the shell's play box (absolute inset-0 in
+ * the box, which starts under the header at any header height), so
+ * nothing overlaps and the page is never taller than the screen.
  *
  * Framing note: the site's global security headers send
  * `X-Frame-Options: DENY` / `frame-ancestors 'none'` on every route
@@ -36,6 +47,8 @@ interface FourWheelerAdventureGameProps {
  */
 export function FourWheelerAdventureGame({
   restartNonce = 0,
+  paused = false,
+  onPlayingChange,
 }: FourWheelerAdventureGameProps) {
   const [gameHtml, setGameHtml] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -44,7 +57,20 @@ export function FourWheelerAdventureGame({
   // A restart keeps hasStarted true, so it drops straight back into play.
   const [hasStarted, setHasStarted] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const captureRoot = useRef<HTMLDivElement>(null);
   const isReady = loadedRestartNonce === restartNonce;
+  const playing = hasStarted && isReady && gameHtml !== null;
+  useDiscoveredRunClips(captureRoot, { phase: !playing ? "idle" : paused ? "hold" : "playing", runId: restartNonce, score: 0, best: 0 });
+
+  useEffect(() => {
+    onPlayingChange?.(playing);
+  }, [playing, onPlayingChange]);
+
+  // The game has its own loop in the iframe: tell it to stand still.
+  useEffect(() => {
+    if (!playing) return;
+    (iframeRef.current?.contentWindow as GameWindow | null | undefined)?.hhSetPaused?.(paused);
+  }, [paused, playing]);
 
   // The game document carries its own start panel. Press its button for the
   // kid so one Play press is all it takes. srcDoc iframes are same-origin, so
@@ -59,6 +85,8 @@ export function FourWheelerAdventureGame({
     // document, and without this the parent page keeps focus, so a desktop
     // player has to click the game before any key does anything.
     iframeRef.current?.contentWindow?.focus();
+    // A reload during a pause (a restart from the pause menu) starts running.
+    (iframeRef.current?.contentWindow as GameWindow | null | undefined)?.hhSetPaused?.(false);
   }, [restartNonce]);
 
   useEffect(() => {
@@ -71,7 +99,7 @@ export function FourWheelerAdventureGame({
       })
       .then((html) => {
         if (!cancelled) {
-          setGameHtml(html);
+          setGameHtml(withGameAudioShim(html));
           setLoadedRestartNonce(restartNonce);
         }
       })
@@ -85,7 +113,7 @@ export function FourWheelerAdventureGame({
   }, [restartNonce]);
 
   return (
-    <div className="fixed left-0 right-0 bottom-0 top-12 md:top-14 bg-[#1f6b3a]">
+    <div ref={captureRoot} className="absolute inset-0 bg-[#1f6b3a]">
       {hasStarted && !isReady && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1f6b3a] z-10">
           <div className="text-6xl mb-4 animate-bounce">🐕</div>

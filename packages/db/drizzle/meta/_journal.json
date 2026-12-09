@@ -8,6 +8,41 @@
       "when": 1767565123088,
       "tag": "0000_overrated_mulholland_black",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1790936922963,
+      "tag": "0001_leaderboard_clips",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791038211594,
+      "tag": "0002_legacy_progress_words",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1791054482377,
+      "tag": "0003_shared_game_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791224950754,
+      "tag": "0004_progress_deletion_fence",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1791750808164,
+      "tag": "0005_live_notifications",
+      "breakpoints": true
     }
   ]
 }

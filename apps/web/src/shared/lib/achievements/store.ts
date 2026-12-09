@@ -1,5 +1,8 @@
+import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { defineUntouchedProgress, markSaved, settleOnLoad } from "@/shared/lib/untouchedProgress";
 
 import { emptyWatermarks, evaluate, type Watermarks } from "./evaluate";
 
@@ -12,13 +15,21 @@ export type AchievementsProgress = {
 
 const defaultProgress: AchievementsProgress = { unlocked: {}, lastModified: 0 };
 
+const UNTOUCHED = defineUntouchedProgress("achievements", { defaults: defaultProgress });
+
 type AchievementsState = {
   progress: AchievementsProgress;
   /** Local-only observation state (persisted, never synced): seeds and
    * per-app last-seen stats so records only "break" when watched. */
   watermarks: Watermarks;
-  /** Session-only unlock queue for the celebration toast — deliberately not
-   * persisted, so a reload never re-celebrates. */
+  /** Unlocks that wait for their celebration (AchievementCelebrations).
+   * Persisted (local-only, never synced): a celebration waits for the next
+   * break surface (the start card, the pause menu, the result chip), and a
+   * kid who closes the tab mid-run would otherwise lose it. A card leaves
+   * the queue only once the kid could see it (Yay!, or a break that lasted
+   * SEEN_MS), so a reload shows a trophy again only when it was never
+   * seen. Before the break surfaces, the toast showed at once and the
+   * queue was session-only so a reload never re-celebrated. */
   celebrationQueue: string[];
 
   getProgress: () => AchievementsProgress;
@@ -96,10 +107,17 @@ export const useAchievementsStore = create<AchievementsState>()(
       clearCelebrations: () => set({ celebrationQueue: [] }),
     }),
     {
+      storage: createOwnerPersistStorage("achievements-progress", "achievements"),
+      skipHydration: true,
       name: "achievements-progress",
-      partialize: (state) => ({
+      // A save of the code before the sync-time fix gets the real time of
+      // its progress. The version stays, so that code still loads a new
+      // save (shared/lib/untouchedProgress.ts).
+      merge: settleOnLoad(UNTOUCHED),
+      partialize: (state) => markSaved({
         progress: state.progress,
         watermarks: state.watermarks,
+        celebrationQueue: state.celebrationQueue,
       }),
     }
   )
@@ -115,3 +133,5 @@ export function reportProgressToAchievements(
 ): void {
   useAchievementsStore.getState().reportProgress(appId, blob);
 }
+
+bindPersistedStore("achievements-progress", useAchievementsStore.persist, () => useAchievementsStore.setState({}));

@@ -37,6 +37,7 @@ import {
   MUDFEST_HILL,
   mudfestHillHeight,
 } from "./mudfest";
+import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 
 /** Reel speed along the slope, meters per second. */
 export const REEL_SPEED = 3.2;
@@ -398,12 +399,20 @@ export const HILL_HINTS = {
   hooked: "🪝 Hooked on! Hold tight, the winch is pulling you up the hill.",
   top: "🏔️ You made it to the top! The hook let go.",
   needRide: "🪝 Get in a ride and drive to the hook post at the bottom to hook on.",
-  hookSent: "🪝 The hook is waiting at the bottom post. Drive there and press E to hook on.",
+  get hookSent() {
+    return isCoarsePointer()
+      ? "🪝 The hook is waiting at the bottom post. Drive there and tap 🪝 Hook up hill winch."
+      : "🪝 The hook is waiting at the bottom post. Drive there and press E to hook on.";
+  },
   attached: "🪝 Attached to the {ride} at the bottom of the hill! Press ⬆️ Winch up.",
   noCar: "🪝 No car at the bottom of the hill. Park one by the yellow hook post, then come back up.",
   winchUp: "⬆️ Winching it up the hill! Watch it come.",
   carryTop: "🏔️ It made it to the top! The hook let go.",
   busy: "🪝 The winch is already pulling.",
   stalled: "🪝 The winch let go. Drive back to the hook post and try again.",
-  tooSlick: "🪝 Too slick to climb! Put mud tires on at the Mud Shop, or drive to the hook post at the bottom of the hill and press E to hook up the hill winch.",
+  get tooSlick() {
+    return isCoarsePointer()
+      ? "🪝 Too slick to climb! Put mud tires on at the Mud Shop, or drive to the hook post at the bottom of the hill and tap 🪝 Hook up hill winch."
+      : "🪝 Too slick to climb! Put mud tires on at the Mud Shop, or drive to the hook post at the bottom of the hill and press E to hook up the hill winch.";
+  },
 } as const;

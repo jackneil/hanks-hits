@@ -1,5 +1,8 @@
+import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { defineUntouchedProgress, markSaved, settleOnLoad } from "@/shared/lib/untouchedProgress";
 import { type Difficulty, getDifficultySettings } from "./constants";
 import { getRandomWord, isValidWord } from "./words";
 import { checkGuess, type LetterStatus } from "./utils";
@@ -18,6 +21,8 @@ export interface WordleProgress {
 }
 
 interface WordleState extends WordleProgress {
+  /** Transient recording boundary, never part of saved progress. */
+  clipRunId: number;
   // Session state
   gameState: "ready" | "playing" | "won" | "lost";
   targetWord: string;
@@ -56,14 +61,19 @@ const defaultProgress: WordleProgress = {
     soundEnabled: true,
     difficulty: "8yo",
   },
-  lastModified: Date.now(),
+  lastModified: 0, // Untouched until a player action stamps it (shared/lib/progressStamp.ts).
 };
+
+// Settings are not progress: a device that changed only a setting holds
+// nothing that must win over the account (shared/lib/untouchedProgress.ts).
+const UNTOUCHED = defineUntouchedProgress("wordle", { layout: "flat", defaults: defaultProgress, ignore: ["settings"] });
 
 export const useWordleStore = create<WordleState>()(
   persist(
     (set, get) => ({
       ...defaultProgress,
 
+      clipRunId: 0,
       // Session state
       gameState: "ready",
       targetWord: "",
@@ -81,6 +91,7 @@ export const useWordleStore = create<WordleState>()(
         const word = getRandomWord(diffSettings.wordLength);
 
         set({
+          clipRunId: get().clipRunId + 1,
           gameState: "playing",
           targetWord: word,
           guesses: [],
@@ -168,7 +179,7 @@ export const useWordleStore = create<WordleState>()(
       },
 
       useHint: () => {
-        const { gameState, targetWord, guesses, results, revealedHint } = get();
+        const { gameState, targetWord, results, revealedHint } = get();
         if (gameState !== "playing") return;
         if (revealedHint !== null) return; // Only one hint per game
 
@@ -205,16 +216,18 @@ export const useWordleStore = create<WordleState>()(
         }),
 
       setDifficulty: (difficulty) =>
-        set((state) => ({
-          settings: { ...state.settings, difficulty },
-          lastModified: Date.now(),
-        })),
+        set((state) =>
+          state.settings.difficulty === difficulty
+            ? {}
+            : { settings: { ...state.settings, difficulty }, lastModified: Date.now() }
+        ),
 
       setSoundEnabled: (enabled) =>
-        set((state) => ({
-          settings: { ...state.settings, soundEnabled: enabled },
-          lastModified: Date.now(),
-        })),
+        set((state) =>
+          state.settings.soundEnabled === enabled
+            ? {}
+            : { settings: { ...state.settings, soundEnabled: enabled }, lastModified: Date.now() }
+        ),
 
       openTutorial: () => set({ showTutorial: true }),
       closeTutorial: () => set({ showTutorial: false }),
@@ -235,8 +248,14 @@ export const useWordleStore = create<WordleState>()(
       setProgress: (data) => set((state) => ({ ...state, ...data })),
     }),
     {
+      storage: createOwnerPersistStorage("wordle-progress", "wordle"),
+      skipHydration: true,
       name: "wordle-progress",
-      partialize: (state) => ({
+      // A save of the code before the sync-time fix gets the real time of
+      // its progress. The version stays, so that code still loads a new
+      // save (shared/lib/untouchedProgress.ts).
+      merge: settleOnLoad(UNTOUCHED),
+      partialize: (state) => markSaved({
         gamesPlayed: state.gamesPlayed,
         gamesWon: state.gamesWon,
         currentStreak: state.currentStreak,
@@ -248,3 +267,5 @@ export const useWordleStore = create<WordleState>()(
     }
   )
 );
+
+bindPersistedStore("wordle-progress", useWordleStore.persist, () => useWordleStore.setState({}));

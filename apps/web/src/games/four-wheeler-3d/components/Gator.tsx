@@ -1,4 +1,5 @@
 "use client";
+import { getGameAudio, type GameAudioChannel } from "@/shared/lib/audio";
 
 /**
  * The Mudfest Swamp's one alligator (lib/gator.ts has the rules).
@@ -238,19 +239,22 @@ function Teeth({ geo, mat, top }: { geo: THREE.BufferGeometry; mat: THREE.Materi
 
 /** SNAP: a hard click and a wet splash, made on the spot (no sound files). */
 function useSnapSound() {
-  const ctx = useRef<AudioContext | null>(null);
+  // A sub-mix on the shared game audio bus, so clips hear it too.
+  const channel = useRef<GameAudioChannel | null>(null);
   useEffect(
     () => () => {
-      void ctx.current?.close().catch(() => {});
-      ctx.current = null;
+      channel.current?.dispose();
+      channel.current = null;
     },
     [],
   );
   return () => {
-    if (typeof window === "undefined" || !window.AudioContext) return;
-    if (!ctx.current) ctx.current = new window.AudioContext();
-    const c = ctx.current;
-    if (c.state === "suspended") void c.resume().catch(() => {});
+    if (typeof window === "undefined") return;
+    if (!channel.current || channel.current.disposed)
+      channel.current = getGameAudio()?.channel("four-wheeler-3d:gator") ?? null;
+    const bus = channel.current;
+    if (!bus) return;
+    const c = bus.context;
     const now = c.currentTime;
     // The jaws: a short sharp clack.
     const clack = c.createOscillator(),
@@ -260,7 +264,7 @@ function useSnapSound() {
     clack.frequency.exponentialRampToValueAtTime(160, now + 0.07);
     cg.gain.setValueAtTime(0.14, now);
     cg.gain.exponentialRampToValueAtTime(0.0005, now + 0.09);
-    clack.connect(cg).connect(c.destination);
+    clack.connect(cg).connect(bus.input);
     clack.start(now);
     clack.stop(now + 0.1);
     // The splash: a burst of filtered noise.
@@ -276,7 +280,7 @@ function useSnapSound() {
     f.frequency.setValueAtTime(1800, now);
     f.frequency.exponentialRampToValueAtTime(300, now + 0.45);
     ng.gain.setValueAtTime(0.12, now + 0.02);
-    noise.connect(f).connect(ng).connect(c.destination);
+    noise.connect(f).connect(ng).connect(bus.input);
     noise.start(now + 0.02);
   };
 }

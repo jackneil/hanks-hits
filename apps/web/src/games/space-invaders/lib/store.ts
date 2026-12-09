@@ -1,9 +1,12 @@
+import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { stampIfChanged } from "@/shared/lib/progressStamp";
+import { defineUntouchedProgress, markSaved, settleOnLoad } from "@/shared/lib/untouchedProgress";
 import {
   type GameState,
   type Alien,
-  type AlienType,
   type Bullet,
   type MysteryShip,
   type ShieldBlock,
@@ -55,8 +58,12 @@ const defaultProgress: SpaceInvadersProgress = {
     soundEnabled: true,
     difficulty: "8yo",  // Hank's age!
   },
-  lastModified: Date.now(),
+  lastModified: 0, // Untouched until a player action stamps it (shared/lib/progressStamp.ts).
 };
+
+// Settings are not progress: a device that changed only a setting holds
+// nothing that must win over the account (shared/lib/untouchedProgress.ts).
+const UNTOUCHED = defineUntouchedProgress("space-invaders", { defaults: defaultProgress, ignore: ["settings"] });
 
 // ============================================
 // Full Game State
@@ -67,6 +74,18 @@ type SpaceInvadersState = {
   score: number;
   lives: number;
   wave: number;
+  /**
+   * Counts the runs of this page: startGame adds one (the start card's age
+   * choice, Play again, and a restart from the header or the pause menu).
+   * Gameplay clips read it: a new value while playing is a new run.
+   */
+  runId: number;
+  /**
+   * The saved best when this run started. The store raises the saved best
+   * during the run, so the clips' new-best moment reads this one: the
+   * record to beat is the one from before the run.
+   */
+  runStartBest: number;
 
   // Player
   playerX: number;
@@ -107,7 +126,7 @@ type SpaceInvadersState = {
   reset: () => void;
   movePlayer: (direction: -1 | 0 | 1) => void;
   shoot: () => void;
-  update: (delta: number) => void;
+  update: () => void;
   nextWave: () => void;
 
   // For useAuthSync
@@ -199,6 +218,8 @@ export const useSpaceInvadersStore = create<SpaceInvadersState>()(
       score: 0,
       lives: INITIAL_LIVES,
       wave: 1,
+      runId: 0,
+      runStartBest: 0,
 
       playerX: CANVAS_WIDTH / 2 - PLAYER.WIDTH / 2,
 
@@ -235,6 +256,8 @@ export const useSpaceInvadersStore = create<SpaceInvadersState>()(
           score: 0,
           lives: INITIAL_LIVES,
           wave: 1,
+          runId: state.runId + 1,
+          runStartBest: state.progress.highScore,
           playerX: CANVAS_WIDTH / 2 - PLAYER.WIDTH / 2,
           aliens: createAliens(
             1,
@@ -343,16 +366,16 @@ export const useSpaceInvadersStore = create<SpaceInvadersState>()(
           shields: createShields(), // Reset shields between waves
           explosions: [],
           playerInvincible: false,
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             wavesCompleted: state.progress.wavesCompleted + 1,
             highestWave: Math.max(state.progress.highestWave, newWave),
-            lastModified: Date.now(),
-          },
+          }),
         });
       },
 
-      update: (delta: number) => {
+      // One fixed step: useGameLoop runs 60 a second, whatever the screen's rate.
+      update: () => {
         const state = get();
         if (state.gameState !== "playing") return;
 
@@ -763,15 +786,14 @@ export const useSpaceInvadersStore = create<SpaceInvadersState>()(
             shields: newShields,
             explosions: newExplosions,
             mysteryShip: null,
-            progress: {
+            progress: stampIfChanged(state.progress, {
               ...state.progress,
               totalAliensKilled:
                 state.progress.totalAliensKilled + aliensKilledThisFrame,
               mysteryShipsHit:
                 state.progress.mysteryShipsHit + mysteryHitThisFrame,
               highScore: Math.max(state.progress.highScore, newScore),
-              lastModified: Date.now(),
-            },
+            }),
           });
           return;
         }
@@ -792,15 +814,14 @@ export const useSpaceInvadersStore = create<SpaceInvadersState>()(
           bulletIdCounter,
           playerInvincible: newPlayerInvincible,
           invincibilityTimer: newInvincibilityTimer,
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             totalAliensKilled:
               state.progress.totalAliensKilled + aliensKilledThisFrame,
             mysteryShipsHit:
               state.progress.mysteryShipsHit + mysteryHitThisFrame,
             highScore: Math.max(state.progress.highScore, newScore),
-            lastModified: Date.now(),
-          },
+          }),
         });
       },
 
@@ -812,33 +833,39 @@ export const useSpaceInvadersStore = create<SpaceInvadersState>()(
 
       setSoundEnabled: (enabled: boolean) => {
         set((state) => ({
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             settings: {
               ...state.progress.settings,
               soundEnabled: enabled,
             },
-            lastModified: Date.now(),
-          },
+          }),
         }));
       },
 
       setDifficulty: (difficulty: Difficulty) => {
         set((state) => ({
-          progress: {
+          progress: stampIfChanged(state.progress, {
             ...state.progress,
             settings: {
               ...state.progress.settings,
               difficulty,
             },
-            lastModified: Date.now(),
-          },
+          }),
         }));
       },
     }),
     {
+      storage: createOwnerPersistStorage("space-invaders-progress", "space-invaders"),
+      skipHydration: true,
       name: "space-invaders-progress",
-      partialize: (state) => ({ progress: state.progress }),
+      // A save of the code before the sync-time fix gets the real time of
+      // its progress. The version stays, so that code still loads a new
+      // save (shared/lib/untouchedProgress.ts).
+      merge: settleOnLoad(UNTOUCHED),
+      partialize: (state) => markSaved({ progress: state.progress }),
     }
   )
 );
+
+bindPersistedStore("space-invaders-progress", useSpaceInvadersStore.persist, () => useSpaceInvadersStore.setState({}));

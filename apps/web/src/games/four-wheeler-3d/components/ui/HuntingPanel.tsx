@@ -27,6 +27,7 @@ import {
   killValue,
 } from "../../lib/hunting";
 import { OFFERS } from "../../lib/catalog";
+import { useCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 
 const names = Object.fromEntries(
   OFFERS.filter((o) => ["gear", "saddle"].includes(o.kind)).map((o) => [
@@ -220,7 +221,11 @@ export function HuntingScope() {
   const weapon = currentWeapon(adventure);
   const bow = weapon === "bow";
   const ammo = weapon ? ammoCount(adventure, weapon) : 0;
-  const mobile = useTouchScreen();
+  // A touch screen or a coarse pointer (a finger): the copy names taps,
+  // never keys (the site's keyboard-phrase rule).
+  const touchScreen = useTouchScreen();
+  const isCoarse = useCoarsePointer();
+  const mobile = touchScreen || isCoarse;
   // In an army ride the same scope aims the ride's big gun (lib/armyAim.ts).
   const mode = useFourWheeler3dStore((s) => s.mode);
   const gunRide = armyScopeType(mode, adventure.activeVehicleId ? adventure.fleet[adventure.activeVehicleId]?.type : null);
@@ -332,9 +337,13 @@ export function HuntingScope() {
     <div
       ref={layer}
       aria-label={
-        gunRide
-          ? "Gun scope. Move the mouse, drag, or use the arrow keys to aim. Click or press Enter to fire. G lowers the scope."
-          : "Hunting scope. Move the mouse, drag, or use the arrow keys to look around. Click or press Enter to shoot. G lowers the scope."
+        mobile
+          ? gunRide
+            ? "Gun scope. Drag to aim. Tap Fire to shoot. Tap Lower scope to put it away."
+            : "Hunting scope. Drag to look around. Tap the Tag button to shoot. Tap Lower scope to lower it."
+          : gunRide
+            ? "Gun scope. Move the mouse, drag, or use the arrow keys to aim. Click or press Enter to fire. G lowers the scope."
+            : "Hunting scope. Move the mouse, drag, or use the arrow keys to look around. Click or press Enter to shoot. G lowers the scope."
       }
       className="fixed inset-0 z-40"
       style={{ touchAction: "none", cursor: "none" }}
@@ -439,7 +448,7 @@ export function HuntingScope() {
       </div>
       <p className="pointer-events-none absolute bottom-44 left-1/2 -translate-x-1/2 rounded bg-black/60 px-3 py-1 text-sm text-white">
         {looking
-          ? `\u{1F52D} ${mobile ? "Drag to look around." : "Move the mouse to look around."} G or Put down when you're done.`
+          ? `\u{1F52D} ${mobile ? "Drag to look around. Tap Put down when you're done." : "Move the mouse to look around. G or Put down when you're done."}`
           : gunRide
           ? `${mobile ? "Drag or hold the arrows to turn the whole gun. Tap Fire to shoot." : "Move the mouse to turn the whole gun, all the way round. Click to fire. G puts it away."} The shell lands on the yellow ring.${gunWeapon ? ` ${gunWeapon}.` : ""}`
           : `${mobile ? "Drag to look around. Tap Tag to shoot." : "Move the mouse to look around. Click to shoot. G puts it away."} ${ammo} ${ammoWord(weapon ?? "rifle", ammo)} left.`}

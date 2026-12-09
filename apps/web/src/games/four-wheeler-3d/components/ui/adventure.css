@@ -57,6 +57,12 @@
   font: inherit;
   min-height: 44px;
 }
+/* The background shorthand above wipes the shared select arrow (the
+   select has no native look, so iOS keeps its 44 px): draw it again. */
+.fw-ui select {
+  background: #111915 var(--select-arrow) no-repeat right 12px center / 12px;
+  padding-right: 36px;
+}
 .fw-ui label {
   display: block;
   margin: 12px 0;
@@ -251,6 +257,10 @@
   gap: 6px;
   max-width: 60vw;
   flex-wrap: wrap;
+}
+/* display: flex above beats the hidden attribute, so say it again. */
+.fw-context[hidden] {
+  display: none;
 }
 .fw-context button {
   font-size: 12px;
@@ -810,26 +820,6 @@
     bottom: 24px;
     max-width: 80vw;
   }
-  .fw-mobile .fw-navigation {
-    bottom: 200px;
-    width: 150px;
-  }
-  .fw-mobile .fw-context {
-    bottom: 170px;
-    left: auto;
-    right: 14px;
-    transform: none;
-    max-width: 55vw;
-  }
-  .fw-mobile .fw-toolbelt {
-    top: 120px;
-  }
-  .fw-mobile .fw-toolbelt button {
-    font-size: 11px;
-  }
-  .fw-mobile .fw-toolbelt button > span {
-    font-size: 18px;
-  }
   .fw-panel > header {
     padding: 18px;
   }
@@ -867,16 +857,6 @@
   .fw-location span {
     max-width: 175px;
   }
-  .fw-toolbelt button {
-    min-height: 40px;
-  }
-  .fw-mobile .fw-navigation {
-    width: 125px;
-    bottom: 205px;
-  }
-  .fw-mobile .fw-map-mini {
-    height: 90px;
-  }
   .fw-route-label span {
     font-size: 9px;
   }
@@ -904,9 +884,6 @@
     font-size: 20px !important;
     line-height: 22px;
   }
-  .fw-speedo-touch.fw-speedo-racing {
-    display: none;
-  }
   .fw-race-status .fw-race-message {
     display: none !important;
   }
@@ -915,20 +892,6 @@
   }
   .fw-toolbelt {
     top: 112px;
-  }
-  .fw-mobile .fw-navigation {
-    bottom: 160px;
-    width: 125px;
-  }
-  .fw-mobile .fw-map-mini {
-    height: 75px;
-  }
-  .fw-mobile .fw-route-label {
-    display: none;
-  }
-  .fw-mobile .fw-context {
-    bottom: 155px;
-    max-width: 70vw;
   }
   .fw-panel-backdrop {
     padding-top: 62px;
@@ -963,7 +926,11 @@
 }
 .fw-start {
   position: fixed;
-  inset: 56px 0 0;
+  /* Under the site header, whatever its height; it scrolls as a last
+     resort (Start your adventure was cut off at 667x311). */
+  inset: var(--shell-header-h, 48px) 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   z-index: 90;
   color: #f3efe3;
   background:
@@ -1070,7 +1037,9 @@
 }
 .fw-start-touch {
   max-width: 350px;
-  font-size: 10px;
+  /* 13 px minimum: this note replaces the key chips on a phone, and 10 px
+     was unreadable at arm's length (2026 phone audit). */
+  font-size: 13px;
   color: #93a390;
   line-height: 1.5;
   margin-top: 20px;
@@ -1143,8 +1112,12 @@
   .fw-start-controls {
     margin-top: 18px;
   }
+  /* The touch note is the phone's only controls copy (the key chips are
+     not rendered on a coarse pointer), so a short screen keeps it; it only
+     loses some margin. It used to be display: none under 580 px, which hid
+     it on every phone but a 390x664 upright. */
   .fw-start-touch {
-    display: none;
+    margin-top: 12px;
   }
   .fw-start-play {
     min-height: 48px;
@@ -1201,11 +1174,23 @@
   padding: 2px 5px;
   border-radius: 4px;
 }
-.fw-world-bubble:hover {
-  background: #344532;
+/* A mouse only: a tap on a touch screen leaves :hover on after the finger
+   lifts. */
+@media (hover: hover) and (pointer: fine) {
+  .fw-world-bubble:hover {
+    background: #344532;
+  }
 }
 .fw-world-bubble:focus-visible {
   outline: 3px solid #e8c879;
+}
+/* A finger needs the full 44 px. The HUD (z-index 45) stays above the
+   bubble (30 to 35), so a bubble that drifts under a HUD button never takes
+   its tap. */
+@media (pointer: coarse) {
+  .fw-world-bubble {
+    min-height: 44px;
+  }
 }
 
 .fw-ui:before {
@@ -1228,6 +1213,12 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+/* Every tool is at least a thumb wide, the one-glyph ones (? and the gear)
+   included. */
+.fw-toolbelt button {
+  min-width: 44px;
+  justify-content: center;
+}
 .fw-product > button + button {
   margin-top: 6px;
 }
@@ -1235,8 +1226,25 @@
   font-weight: 700;
 }
 
+/* The speed readout on a touch screen (Speedo renders it only there). */
 .fw-speedo-compact {
-  display: none;
+  height: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  padding-top: 7px;
+  border-radius: 8px;
+  background: #182b25dd;
+  color: #fff5de;
+  font: 700 20px system-ui;
+  font-variant-numeric: tabular-nums;
+}
+.fw-speedo-compact small {
+  font-size: 10px;
+}
+.fw-speedo-compact.fw-speedo-fast {
+  color: #ff8a7a;
 }
 .fw-fullness-labels {
   display: flex;
@@ -1310,7 +1318,7 @@
 .fw-starve {
   position: fixed;
   inset: 0;
-  z-index: 95;
+  z-index: 60; /* The game tier tops out at 60 (design/ARCHITECTURE.md). */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1372,31 +1380,6 @@
   pointer-events: auto;
 }
 @media (max-height: 540px) and (orientation: landscape) {
-  .fw-speedo-touch {
-    top: 66px !important;
-    bottom: auto !important;
-    left: 50% !important;
-    right: auto !important;
-    width: 96px !important;
-    height: 36px !important;
-    transform: translateX(-50%);
-  }
-  .fw-speedo-touch > svg,
-  .fw-speedo-touch > .fw-speedo-digits {
-    display: none;
-  }
-  .fw-speedo-compact {
-    display: block;
-    text-align: center;
-    padding: 5px 10px;
-    border-radius: 8px;
-    background: #182b25dd;
-    color: #fff5de;
-    font: 700 20px system-ui;
-  }
-  .fw-speedo-compact small {
-    font-size: 10px;
-  }
   .fw-hunger-card {
     top: 165px;
     width: min(300px, 78vw);
@@ -1709,7 +1692,7 @@
 .fw-buy-confirm {
   position: fixed;
   inset: 0;
-  z-index: 62;
+  z-index: 59;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1761,7 +1744,7 @@
 .fw-party {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: 59;
   pointer-events: none;
   overflow: hidden;
 }
@@ -2264,26 +2247,9 @@ div:has(> canvas[data-engine]) {
     min-height: 44px;
   }
 }
-/* A tall phone: the use / Hop off / NOS row moves up under the tool rows so
-   it never sits on the speed gauge in the bottom-right corner. */
-@media (max-width: 520px) and (orientation: portrait) {
-  .fw-mobile .fw-context {
-    top: 272px;
-    bottom: auto;
-    right: 14px;
-    left: auto;
-    transform: none;
-    max-width: calc(100vw - 28px);
-    justify-content: flex-end;
-  }
-}
-/* A phone on its side: the gear stick needs the top-left corner, so the
-   place and time line steps aside (the cash stays on the right). */
-@media (max-height: 540px) and (orientation: landscape) {
-  .fw-mobile .fw-location {
-    visibility: hidden;
-  }
-}
+/* On a phone the context buttons live in the one context slot (PHONE HUD
+   below, lib/hudLayout.ts), so there is no phone override for .fw-context
+   here. */
 
 
 /* ---------- King of the Sea and the sea Roadsters (lib/seaCar.ts) ---------- */
@@ -2495,4 +2461,243 @@ button.fw-latch-on {
   .fw-stunt-button { top: 330px; }
   .fw-lap-timer { top: 384px; left: auto; right: 16px; transform: none; font-size: 18px; }
   .fw-stunt-bests { grid-template-columns: 1fr; }
+}
+
+/* A phone held sideways (a short screen): the title on the left, and Read
+   it to me, Start and the notes on the right, so everything fits in about
+   260 px with no scrolling (phone UX audit 2026-09-29). */
+@media (max-height: 480px) {
+  .fw-start-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+    column-gap: 20px;
+    row-gap: 6px;
+    align-items: center;
+    max-width: 760px;
+    width: 100%;
+    padding: 10px 4vw;
+  }
+  .fw-start-eyebrow,
+  .fw-start-description,
+  .fw-start-edition {
+    display: none;
+  }
+  .fw-start h1 {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    font-size: 46px;
+    letter-spacing: -2px;
+    margin: 0;
+  }
+  .fw-start-lead {
+    grid-column: 1;
+    grid-row: 3;
+    font-size: 16px;
+    margin: 0;
+  }
+  .fw-start-narration,
+  .fw-start-play,
+  .fw-start-save,
+  .fw-start-touch,
+  .fw-start-controls {
+    grid-column: 2;
+    margin: 0;
+  }
+  .fw-start-play {
+    min-height: 48px;
+  }
+  .fw-start-touch {
+    font-size: 13px;
+    line-height: 1.35;
+  }
+}
+
+/* =========================================================================
+   PHONE HUD (phone UX audit 2026-09-30)
+   One layout for a touch screen. The thumb controls come from
+   lib/hudLayout.ts, and everything here keeps clear of them:
+   - Upright: the place name and the cash on top, the tools in two rows
+     under them, the map on the left under the tools, and the context
+     buttons stacked up from the row above NOS, JUMP and HORN
+     (CONTEXT_SLOT.upright, handed over as --fw-ctx-up-*).
+   - Sideways (max-height 480px, the site's `short:` test): the map on the
+     left, the tools in two rows on the right, the cash and the speed in the
+     middle, and the context buttons in the row between the arrows and the
+     pedals (CONTEXT_SLOT.sideways, --fw-ctx-side-*).
+   ========================================================================= */
+.fw-mobile .fw-toolbelt {
+  top: 120px;
+  right: 16px;
+  gap: 6px;
+}
+.fw-mobile .fw-toolbelt button {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.fw-mobile .fw-toolbelt button > span {
+  font-size: 18px;
+}
+.fw-mobile .fw-navigation {
+  top: 220px;
+  bottom: auto;
+  left: 16px;
+  width: 125px;
+}
+.fw-mobile .fw-map-mini {
+  height: 75px;
+}
+.fw-mobile .fw-route-label {
+  padding-top: 4px;
+}
+.fw-mobile .fw-context {
+  top: auto;
+  left: auto;
+  transform: none;
+  right: var(--fw-ctx-up-right);
+  bottom: var(--fw-ctx-up-bottom);
+  width: var(--fw-ctx-up-width);
+  max-width: none;
+  flex-wrap: wrap-reverse;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.fw-mobile .fw-context button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 12px;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fw-mobile ~ .fw-race-status {
+  top: 64px !important;
+  left: 16px !important;
+  transform: none !important;
+  max-width: calc(100vw - 180px) !important;
+  padding: 4px 10px !important;
+}
+.fw-mobile ~ .fw-race-status .fw-race-countdown {
+  font-size: 22px !important;
+  line-height: 26px;
+}
+.fw-mobile ~ .fw-race-status .fw-race-message {
+  display: none !important;
+}
+.fw-mobile:has(~ .fw-race-status) .fw-location {
+  visibility: hidden; /* The race time takes its place. */
+}
+@media (min-height: 640px) {
+  .fw-mobile .fw-map-mini {
+    height: 100px;
+  }
+}
+@media (max-height: 480px) {
+  .fw-mobile .fw-location {
+    display: none;
+  }
+  .fw-mobile .fw-topline {
+    top: calc(var(--shell-header-h, 44px) + 6px);
+    left: 149px;
+    right: 286px;
+    justify-content: center;
+  }
+  .fw-mobile .fw-balance {
+    text-align: center;
+  }
+  .fw-mobile .fw-balance strong {
+    font-size: 20px;
+  }
+  .fw-mobile .fw-toolbelt {
+    top: calc(var(--shell-header-h, 44px) + 8px);
+    max-width: 262px;
+  }
+  .fw-mobile .fw-toolbelt button {
+    padding: 0 8px;
+  }
+  .fw-mobile .fw-toolbelt button > span {
+    display: none;
+  }
+  .fw-mobile .fw-navigation {
+    top: calc(var(--shell-header-h, 44px) + 8px);
+  }
+  .fw-mobile .fw-route-label {
+    display: none;
+  }
+  .fw-mobile .fw-context {
+    left: var(--fw-ctx-side-left);
+    right: var(--fw-ctx-side-right);
+    bottom: var(--fw-ctx-side-bottom);
+    width: auto;
+    justify-content: center;
+  }
+  /* The speed and the race time share the middle, under the cash. */
+  .fw-speedo-touch,
+  .fw-mobile ~ .fw-race-status {
+    top: calc(var(--shell-header-h, 44px) + 60px) !important;
+    bottom: auto !important;
+    left: calc((149px + 100vw - 286px) / 2) !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+  }
+  .fw-mobile ~ .fw-race-status {
+    max-width: 220px !important;
+  }
+  .fw-speedo-touch.fw-speedo-racing {
+    display: none;
+  }
+}
+
+/* Our context buttons on a phone (AdventureHUD puts them in the one context
+   slot): the mower switch, the harvester bar, the toy hauler bar and the
+   Stunts button sit in the slot's rows instead of floating over the thumb
+   controls. */
+.fw-mobile .fw-context .fw-mower-button,
+.fw-mobile .fw-context .fw-stunt-button,
+.fw-mobile .fw-context .fw-harvest-bar,
+.fw-mobile .fw-context .fw-hauler-bar {
+  position: static;
+  transform: none;
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+}
+.fw-mobile .fw-context .fw-mower-button:active,
+.fw-mobile .fw-context .fw-stunt-button:active {
+  transform: scale(0.96);
+}
+.fw-mobile .fw-context .fw-harvest-bar,
+.fw-mobile .fw-context .fw-hauler-bar {
+  width: 100%;
+  max-width: none;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.fw-mobile .fw-context .fw-harvest-buttons {
+  justify-content: flex-end;
+  gap: 6px;
+}
+.fw-mobile .fw-context .fw-harvest-tank {
+  width: 100%;
+  height: 26px;
+}
+.fw-mobile .fw-context .fw-harvest-text {
+  line-height: 22px;
+  font-size: 13px;
+}
+.fw-mobile .fw-context .fw-hauler-count {
+  min-height: 44px;
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fw-mobile .fw-context .fw-mower-button:active,
+  .fw-mobile .fw-context .fw-stunt-button:active {
+    transform: none;
+  }
 }

@@ -10,6 +10,7 @@ import { useAdventureSession } from "../../lib/adventureSession";
 import { useFourWheeler3dStore } from "../../lib/store";
 import { CHALLENGES, emptyStuntProgress } from "../../lib/stuntScore";
 import { useStuntHud } from "../StuntParkRuntime";
+import { HudButton } from "./HudButton";
 
 const dollars = (n: number) => `$${n.toLocaleString("en-US")}`;
 
@@ -114,22 +115,34 @@ export function StuntBoard() {
   );
 }
 
-/** Everything the park puts on screen (mounted by AdventureHUD). */
-export function StuntParkHud() {
+/**
+ * The ⭐ Stunts button by the park. On a phone AdventureHUD puts it in the
+ * one context slot (lib/hudLayout.ts), clear of the thumb controls.
+ */
+export function StuntsButton() {
   const near = useStuntHud((s) => s.near);
   const board = useStuntHud((s) => s.board);
   // Out of the way while the map, phone or a shop is open.
   const panel = useAdventureSession((s) => s.panel);
+  if (!near || board || panel) return null;
+  return (
+    <HudButton className="fw-stunt-button" onPress={() => useStuntHud.setState({ board: true })}>
+      {"⭐"} Stunts
+    </HudButton>
+  );
+}
+
+/**
+ * Everything the park puts on screen (mounted by AdventureHUD). `button`
+ * false leaves the Stunts button to the phone's context slot.
+ */
+export function StuntParkHud({ button = true }: { button?: boolean }) {
   return (
     <>
       <Popup />
       <Flash />
       <LapTimer />
-      {near && !board && !panel && (
-        <button type="button" className="fw-stunt-button" onClick={() => useStuntHud.setState({ board: true })}>
-          {"⭐"} Stunts
-        </button>
-      )}
+      {button && <StuntsButton />}
       <StuntBoard />
     </>
   );

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { LoginButton } from "./LoginButton";
+import { NotificationBell } from "@/shared/live/NotificationBell";
 
 interface HeaderProps {
   title?: string;
@@ -31,8 +32,12 @@ export function Header({
   showLoginButton = true,
 }: HeaderProps) {
   return (
-    <header className={`sticky top-0 z-50 backdrop-blur-xl bg-slate-950/80 border-b border-white/10 ${className}`}>
-      <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+    // Opaque, the colour of the root: Safari on iOS 26 and later fills the
+    // strip under the status bar from the page's top edge, and over a
+    // see-through, blurred bar it painted that strip white on a real
+    // iPhone SE (2026-10-01).
+    <header className={`sticky top-0 z-50 bg-slate-950 border-b border-white/10 ${className}`}>
+      <div className="max-w-4xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-y-2 md:flex-nowrap">
         {/* Left: Back button or spacer */}
         {showBackButton ? (
           <Link
@@ -40,23 +45,27 @@ export function Header({
             className="group flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 rounded-xl transition-all duration-300 min-w-[44px] min-h-[44px] border border-white/10 hover:border-white/20"
           >
             <span className="text-xl group-hover:-translate-x-1 transition-transform">←</span>
-            <span className="text-white/80 group-hover:text-white font-medium hidden sm:inline">Home</span>
+            <span className="text-white/80 group-hover:text-white font-medium hidden md:inline">Home</span>
           </Link>
         ) : (
-          <div className="w-20" />
+          // Balances the right-hand links on a wide screen. On a phone it
+          // only took width from the title ("Hank's H..." at 375 px). The
+          // link words, the title icon and this spacer wait for md: from
+          // sm, a phone held sideways (667 px) cut "Hall of Fame".
+          <div className="hidden w-20 md:block" />
         )}
 
         {/* Center: Title with icon. The icon hides below sm: (the page
             content carries its own identity there) and the title never
             wraps — a two-line header title crowded 390px phones. */}
         {title && (
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="order-last flex w-full items-center justify-center gap-3 min-w-0 md:order-none md:w-auto">
             {titleIcon && (
-              <span className="hidden sm:inline text-3xl md:text-4xl animate-bounce-slow drop-shadow-[0_0_15px_rgba(250,204,21,0.5)]">
+              <span className="hidden md:inline text-3xl md:text-4xl animate-bounce-slow">
                 {titleIcon}
               </span>
             )}
-            <h1 className="text-xl md:text-2xl font-black bg-gradient-to-r from-yellow-300 via-pink-400 to-cyan-400 bg-clip-text text-transparent whitespace-nowrap truncate">
+            <h1 className="text-xl md:text-2xl font-black text-yellow-300 whitespace-nowrap truncate">
               {title}
             </h1>
           </div>
@@ -65,14 +74,15 @@ export function Header({
         {/* Right: Trophies + Leaderboards links (everyone) + LoginButton.
             🏅 for the Trophy Case, 🏆 stays Leaderboards — same glyph for
             both would misdirect a kid hunting their trophies. */}
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 md:ml-0">
+          <NotificationBell />
           <Link
             href="/trophies"
             aria-label="Trophy Case"
             className="group flex items-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 rounded-xl transition-all duration-300 min-w-[44px] min-h-[44px] border border-white/10 hover:border-white/20"
           >
             <span className="text-xl" aria-hidden="true">🏅</span>
-            <span className="text-white/80 group-hover:text-white font-medium hidden sm:inline">Trophies</span>
+            <span className="text-white/80 group-hover:text-white font-medium hidden md:inline">Trophies</span>
           </Link>
           <Link
             href="/leaderboards"
@@ -80,7 +90,7 @@ export function Header({
             className="group flex items-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 rounded-xl transition-all duration-300 min-w-[44px] min-h-[44px] border border-white/10 hover:border-white/20"
           >
             <span className="text-xl" aria-hidden="true">🏆</span>
-            <span className="text-white/80 group-hover:text-white font-medium hidden sm:inline">Leaderboards</span>
+            <span className="text-white/80 group-hover:text-white font-medium hidden md:inline">Leaderboards</span>
           </Link>
           {showLoginButton && <LoginButton />}
         </div>

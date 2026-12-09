@@ -22,6 +22,7 @@ import {
 import { isMotorhome } from "../../lib/rvTownData";
 import { sounds } from "../../lib/sounds";
 import { SLIDE_SECONDS, AWNING_SECONDS } from "../../lib/rvExtras";
+import { HudButton } from "./HudButton";
 
 /** Which camper's switches are in reach: the one you're inside, or the motorhome you're driving. */
 function useSwitchesFor(): { id: string; seat: boolean } | null {
@@ -65,14 +66,14 @@ export function RvSwitchButtons() {
   return (
     <>
       {spec.slides.length > 0 && (!at.seat || out.slides) && (
-        <button className="fw-rv-switch" onClick={() => flip("slides")} aria-pressed={slidesOut}>
+        <HudButton className="fw-rv-switch" onPress={() => flip("slides")} aria-pressed={slidesOut}>
           ↔️ {slidesOut ? "Close Slides" : "Open Slides"}
-        </button>
+        </HudButton>
       )}
       {(!at.seat || out.awnings) && (
-        <button className="fw-rv-switch" onClick={() => flip("awnings")} aria-pressed={awningsOut}>
+        <HudButton className="fw-rv-switch" onPress={() => flip("awnings")} aria-pressed={awningsOut}>
           ⛱️ {awningsOut ? "Close Awning" : "Open Awning"}
-        </button>
+        </HudButton>
       )}
     </>
   );

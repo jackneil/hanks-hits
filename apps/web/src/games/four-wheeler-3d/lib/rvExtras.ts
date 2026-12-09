@@ -319,16 +319,14 @@ export type RigState = {
   reach: Record<string, number>;
 };
 
-type RigStore = ReturnType<typeof makeRigStore>;
-function makeRigStore() {
-  return create<{ rigs: Record<string, RigState> }>(() => ({ rigs: {} }));
-}
+const useFreshRvExtras = create<{ rigs: Record<string, RigState> }>(() => ({ rigs: {} }));
+type RigStore = typeof useFreshRvExtras;
 /**
  * One store for the whole page, kept on the global object so a hot reload
  * while building never loses which slides are out (they would snap shut).
  */
 const holder = globalThis as typeof globalThis & { __fw3dRvStore?: RigStore };
-export const useRvExtras: RigStore = (holder.__fw3dRvStore ??= makeRigStore());
+export const useRvExtras: RigStore = (holder.__fw3dRvStore ??= useFreshRvExtras);
 // Dev only: lets the browser checks read the switches.
 if (typeof window !== "undefined" && process.env.NODE_ENV !== "production")
   (window as Window & { __fw3dRv?: RigStore }).__fw3dRv = useRvExtras;

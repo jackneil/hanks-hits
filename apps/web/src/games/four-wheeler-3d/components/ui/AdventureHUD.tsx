@@ -1,5 +1,5 @@
 "use client";
-import { StuntParkHud } from "./StuntParkHud";
+import { StuntParkHud, StuntsButton } from "./StuntParkHud";
 import { useFlightLatch, type VerticalCommand } from "../../lib/flightHold";
 import { TramHud } from "./TramHud";
 import { YachtBar } from "./YachtBar";
@@ -20,7 +20,14 @@ import { ArmyPanel, armyPanelTitle } from "../army/ArmyPanel";
 import { ArmyHud } from "../army/ArmyHud";
 import { TreeCrashWalkButton } from "./TreeCrashWalkButton";
 import { WinchButtons } from "./WinchButtons";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   useAdventureSession,
   type WorldPanel,
@@ -79,6 +86,9 @@ import {
 } from "./HelpGuide";
 import { openHelp, useHelpState } from "../../lib/helpState";
 import { keyBelongsToTarget } from "@/shared/lib/keyboardTarget";
+import { ActivitiesControls } from "./ActivitiesPanel";
+import { ActionButton, HudButton } from "./HudButton";
+import { contextSlotVars } from "../../lib/hudLayout";
 import "./adventure.css";
 import { ReadAloudButton } from "@/shared/components/ReadAloudButton";
 
@@ -323,6 +333,8 @@ export function AdventureHUD({
   // tree stand, E always gets you down, so it keeps a label of its own.
   // Under the lake in a submarine: no hopping off or fishing (Surface first).
   const diving = useSea((s) => s.mode === "sub");
+  // On a phone the map label says why the food buttons are in the slot.
+  const hungry = useHunger() !== null;
   const useLabel =
     mode === "mount"
       ? session.mountId?.startsWith("horse-")
@@ -348,8 +360,29 @@ export function AdventureHUD({
   // A tapped or clicked HUD button gives focus back to the game, so the next
   // key (T to hitch, E to use) drives the game instead of the button.
   useEffect(() => releaseButtonFocusAfterClick(), []);
+  const interiorButtons = mode === "interior" && (
+    <>
+      <HudButton onPress={() => action("home:exit")} className="fw-primary">
+        Go outside
+      </HudButton>
+      {session.interior?.kind === "garage" && (
+        <HudButton
+          onPress={() => action("property:manage", session.interior!.id)}
+        >
+          Manage parked rides
+        </HudButton>
+      )}
+    </>
+  );
+  // On a phone every button that depends on where you are (Use, Hop off, Go
+  // outside, the mower, the harvester, the toy hauler, the RV switches,
+  // Stunts) lives in the one context slot, which the shared layout keeps
+  // clear of the thumb controls (lib/hudLayout.ts).
   return (
-    <div className={`fw-ui ${mobile ? "fw-mobile" : ""}`}>
+    <div
+      className={`fw-ui ${mobile ? "fw-mobile" : ""}`}
+      style={mobile ? (contextSlotVars() as CSSProperties) : undefined}
+    >
       <UnderwaterTint />
       <div className="fw-topline">
         <div className="fw-location">
@@ -375,29 +408,29 @@ export function AdventureHUD({
           }}
         >
           {retrievables.length > 0 && (
-            <button
-              onClick={() => action("world:retrieve")}
+            <HudButton
+              onPress={() => action("world:retrieve")}
               style={{ ...topLeftBadge, background: "rgba(20, 120, 60, 0.94)" }}
             >
               🐕 Fetch it
               {retrievables.length > 1 ? ` (${retrievables.length})` : ""}
-            </button>
+            </HudButton>
           )}
           {huntBagValue > 0 && (
-            <button
-              onClick={() => action("hunt:sell")}
+            <HudButton
+              onPress={() => action("hunt:sell")}
               style={{ ...topLeftBadge, background: "rgba(22, 182, 96, 0.96)" }}
             >
               💵 Sell {dollars(huntBagValue)}
-            </button>
+            </HudButton>
           )}
           {fishBagValue > 0 && (
-            <button
-              onClick={() => action("fishing:sell")}
+            <HudButton
+              onPress={() => action("fishing:sell")}
               style={{ ...topLeftBadge, background: "rgba(22, 182, 96, 0.96)" }}
             >
               💵 Sell {dollars(fishBagValue)}
-            </button>
+            </HudButton>
           )}
         </div>
       )}
@@ -408,57 +441,51 @@ export function AdventureHUD({
         {toolsHidden ? (
           // Tucked away: one small arrow pointing back toward where the row
           // lives, so the kid knows where the tools went.
-          <button
+          <HudButton
             className="fw-tools-toggle"
             aria-label="Show tools"
-            onClick={() => setToolsHidden(false)}
+            onPress={() => setToolsHidden(false)}
           >
             ◂
-          </button>
+          </HudButton>
         ) : null}
         {/* Help never hides: a stuck kid must always be able to find it. */}
-        <button className="fw-help-button" onClick={() => openHelp()}>
+        <HudButton className="fw-help-button" onPress={() => openHelp()}>
           <span aria-hidden="true">❓</span>Help
-        </button>
+        </HudButton>
         {toolsHidden ? null : (
           <>
             {/* Phones: the snack bag lives in this row, off the hand brake. */}
             {mobile && <SnackBagTool />}
-            <button onClick={() => open("phone")}>
+            <HudButton onPress={() => open("phone")}>
               <span aria-hidden="true">▯</span>Phone<kbd>P</kbd>
-            </button>
-            <button onClick={() => open("map")}>
+            </HudButton>
+            <HudButton onPress={() => open("map")}>
               <span aria-hidden="true">⌖</span>Map<kbd>M</kbd>
-            </button>
-            <button onClick={() => open("inventory")}>
+            </HudButton>
+            <HudButton onPress={() => open("inventory")}>
               <span aria-hidden="true">▣</span>Gear<kbd>I</kbd>
-            </button>
+            </HudButton>
             <CameraControls />
-            <button onClick={() => open("ride")}>Ride</button>
-            <button onClick={() => open("activities")}>Activities</button>
-            <button onClick={() => open("settings")} aria-label="Game settings">
+            <HudButton onPress={() => open("ride")}>Ride</HudButton>
+            <HudButton onPress={() => open("activities")}>Activities</HudButton>
+            <HudButton onPress={() => open("settings")} aria-label="Game settings">
               ⚙
-            </button>
+            </HudButton>
             {/* Buttons for keys an iPad keyboard or a phone may not have. */}
-            <button
-              onClick={() => pressUiOneShot("reset")}
+            <HudButton
+              onPress={() => pressUiOneShot("reset")}
               aria-label="Flip my ride back over"
             >
               🔄<kbd>R</kbd>
-            </button>
-            <button
-              onClick={() => useFourWheeler3dStore.getState().setPaused(true)}
-              aria-label="Pause the game"
-            >
-              ⏸
-            </button>
-            <button
+            </HudButton>
+            <HudButton
               className="fw-tools-toggle"
               aria-label="Hide tools"
-              onClick={() => setToolsHidden(true)}
+              onPress={() => setToolsHidden(true)}
             >
               ▸
-            </button>
+            </HudButton>
           </>
         )}
       </nav>
@@ -485,7 +512,8 @@ export function AdventureHUD({
           ⚠ Dangerous water level
         </div>
       )}
-      <HungerCard />
+      {/* On a phone the food buttons are in the context slot below. */}
+      {!mobile && <HungerCard />}
       <div className="fw-navigation">
         <GearShifter />
         {mode !== "interior" && <WorldMap mini />}
@@ -538,23 +566,15 @@ export function AdventureHUD({
               <strong>
                 {session.interior?.kind === "garage" ? "Your garage" : "Inside"}
               </strong>
-              <span>Walk around. Press E to use nearby things.</span>
-              <button
-                onClick={() => action("home:exit")}
-                className="fw-primary"
-              >
-                Go outside
-              </button>
-              {session.interior?.kind === "garage" && (
-                <button
-                  onClick={() =>
-                    action("property:manage", session.interior!.id)
-                  }
-                >
-                  Manage parked rides
-                </button>
-              )}
+              <span>
+                {mobile
+                  ? "Walk around. Tap Use for nearby things."
+                  : "Walk around. Press E to use nearby things."}
+              </span>
+              {!mobile && interiorButtons}
             </>
+          ) : mobile && hungry ? (
+            <HungerLabel />
           ) : waypoint ? (
             <>
               <strong>{waypoint.label}</strong>
@@ -580,9 +600,14 @@ export function AdventureHUD({
       <TramHud />
       <YachtBar />
       <SnackBag floating={!mobile} />
-      <ToyHaulerBar />
-      <MowerButton />
-      <HarvestBar />
+      {/* On a phone these live in the context slot below. */}
+      {!mobile && (
+        <>
+          <ToyHaulerBar />
+          <MowerButton />
+          <HarvestBar />
+        </>
+      )}
 
       <div className="fw-context" hidden={mode === "train"}>
         <TreeCrashWalkButton />
@@ -593,30 +618,46 @@ export function AdventureHUD({
         {/* King of the Sea and the sea Roadsters: boat, submarine, car. */}
         <SeaButtons />
         {useLabel !== null && (
-          <button onClick={() => action("world:interact")}>
-            <kbd>E</kbd>
+          <HudButton onPress={() => action("world:interact")}>
+            {/* The key badge is for a keyboard; a finger taps the button. */}
+            {!mobile && <kbd>E</kbd>}
             {useLabel}
-          </button>
+          </HudButton>
         )}
-        {/* Inside an RV or camper: Open Slides and Open Awning (lib/rvExtras.ts). */}
-        <RvSwitchButtons />
         {["vehicle", "boat"].includes(mode) && !diving && (
-          <button onClick={() => action("world:exit")}>Hop off</button>
+          <HudButton onPress={() => action("world:exit")}>Hop off</HudButton>
         )}
-        {["vehicle", "boat", "aircraft"].includes(mode) && (
-          <button onClick={() => useFourWheeler3dStore.getState().startNos()}>
+        {mobile && interiorButtons}
+        {/* Inside an RV or camper: Open Slides and Open Awning (lib/rvExtras.ts),
+            right beside Go outside. */}
+        <RvSwitchButtons />
+        {/* On a phone NOS sits with the pedals (MobileControls). */}
+        {!mobile && ["vehicle", "boat", "aircraft"].includes(mode) && (
+          <ActionButton onPress={() => useFourWheeler3dStore.getState().startNos()}>
             NOS
-          </button>
+          </ActionButton>
         )}
         {["boat", "deck"].includes(mode) && !diving && (
-          <button onClick={() => open("fishing")}>Fishing</button>
+          <HudButton onPress={() => open("fishing")}>Fishing</HudButton>
         )}
         {mode === "aircraft" && (
           <>
             {/* One tap latches: Climb keeps climbing, Descend keeps going down,
                 until another is tapped. Level holds this height (lib/flightHold.ts). */}
             <FlightLatchButtons action={action} />
-            <button onClick={() => action("air:parachute")}>Parachute</button>
+            <ActionButton onPress={() => action("air:parachute")}>
+              Parachute
+            </ActionButton>
+          </>
+        )}
+        <ActivitiesControls />
+        {mobile && (
+          <>
+            <HungerButtons />
+            <ToyHaulerBar />
+            <MowerButton />
+            <HarvestBar />
+            <StuntsButton />
           </>
         )}
       </div>
@@ -675,7 +716,7 @@ export function AdventureHUD({
       <AircraftOfferCard />
       <RoadsterBatteryCard />
       {/* Hank's Stunt Park: popups, lap timer, ⭐ Stunts board. */}
-      <StuntParkHud />
+      <StuntParkHud button={!mobile} />
       <AutopilotOfferCard />
       <StarveCard />
       {party && (
@@ -820,61 +861,87 @@ function BuyConfirmCard() {
   );
 }
 
-/**
- * The friendly "time to eat" card, top center under the tool belt. The X snoozes
- * it for two game hours; under 10% it comes back in red and the snooze is over.
- */
-export function HungerCard() {
+/** The hunger alert, with what its buttons do (the card and the phone's slot). */
+function useHunger() {
   const p = useFourWheeler3dStore((s) => s.progress),
     clock = useFourWheeler3dStore((s) => s.clock),
     snooze = useAdventureSession((s) => s.hungerSnooze),
-    setWaypoint = useAdventureSession((s) => s.setWaypoint),
     action = useAdventureSession((s) => s.requestAction);
   const now = gameHours(p.day, clock);
   // A dog that has died is not hungry: only your own meter can warn you then.
   const dogHunger = p.adventure.dog.alive ? p.adventure.dog.hungerHours : 0;
   const alert = hungerAlert(p.hunger, dogHunger, now, snooze);
   if (!alert) return null;
-  // You can eat anywhere (Hank's rule): a snack from your pack, same price as
-  // a kitchen meal. Making kids drive home while starving felt broken.
-  const eat = () => action("home:eat");
+  return {
+    alert,
+    title: alert.critical
+      ? "Eat NOW or you’ll starve!"
+      : alert.you && alert.dog
+        ? "🍔 You and your dog are hungry!"
+        : alert.you
+          ? "🍔 You’re getting hungry!"
+          : "🐕 Your dog is hungry!",
+    // You can eat anywhere (Hank's rule): a snack from your pack, same price as
+    // a kitchen meal. Making kids drive home while starving felt broken.
+    eat: () => action("home:eat"),
+    feedDog: () => action("dog:feed"),
+    snooze: () =>
+      useAdventureSession.setState({
+        hungerSnooze: snoozeHunger(now, alert.critical),
+      }),
+  };
+}
+
+/**
+ * The friendly "time to eat" card, top center under the tool belt. The X snoozes
+ * it for two game hours; under 10% it comes back in red and the snooze is over.
+ * On a phone the same buttons sit in the one context slot instead
+ * (HungerButtons), and the map label says why.
+ */
+export function HungerCard() {
+  const hunger = useHunger();
+  if (!hunger) return null;
+  const { alert } = hunger;
   return (
     <div
       className={`fw-hunger-card${alert.critical ? " fw-hunger-red" : ""}`}
       role="status"
     >
-      <button
-        type="button"
-        className="fw-hunger-x"
-        aria-label="Close"
-        onClick={() =>
-          useAdventureSession.setState({
-            hungerSnooze: snoozeHunger(now, alert.critical),
-          })
-        }
-      >
+      <HudButton className="fw-hunger-x" aria-label="Close" onPress={hunger.snooze}>
         ✕
-      </button>
-      <strong>
-        {alert.critical
-          ? "Eat NOW or you’ll starve!"
-          : alert.you && alert.dog
-            ? "🍔 You and your dog are hungry!"
-            : alert.you
-              ? "🍔 You’re getting hungry!"
-              : "🐕 Your dog is hungry!"}
-      </strong>
-      {alert.you && (
-        <button type="button" onClick={eat}>
-          🍔 Eat · $100
-        </button>
-      )}
-      {alert.dog && (
-        <button type="button" onClick={() => action("dog:feed")}>
-          🐕 Feed dog · $10
-        </button>
-      )}
+      </HudButton>
+      <strong>{hunger.title}</strong>
+      {alert.you && <HudButton onPress={hunger.eat}>🍔 Eat · $100</HudButton>}
+      {alert.dog && <HudButton onPress={hunger.feedDog}>🐕 Feed dog · $10</HudButton>}
     </div>
+  );
+}
+
+/** The hunger card's buttons, for the phone's context slot. */
+function HungerButtons() {
+  const hunger = useHunger();
+  if (!hunger) return null;
+  const { alert } = hunger;
+  return (
+    <>
+      {alert.you && <HudButton onPress={hunger.eat}>🍔 Eat · $100</HudButton>}
+      {alert.dog && <HudButton onPress={hunger.feedDog}>🐕 Feed dog · $10</HudButton>}
+      <HudButton aria-label="Hide the food reminder" onPress={hunger.snooze}>
+        ✕
+      </HudButton>
+    </>
+  );
+}
+
+/** The phone's map label while the food reminder is up. */
+function HungerLabel() {
+  const hunger = useHunger();
+  if (!hunger) return null;
+  return (
+    <>
+      <strong>{hunger.title}</strong>
+      <span>Tap Eat to snack from your pack, anywhere.</span>
+    </>
   );
 }
 
@@ -1229,14 +1296,14 @@ function CashBlock({
 function FlightLatchButtons({ action }: { action: (name: string) => void }) {
   const command = useFlightLatch((s) => s.command);
   const button = (name: VerticalCommand, label: string) => (
-    <button
+    <ActionButton
       key={name}
       className={command === name ? "fw-latch-on" : undefined}
       aria-pressed={command === name}
-      onClick={() => action(`air:${name}`)}
+      onPress={() => action(`air:${name}`)}
     >
       {label}
-    </button>
+    </ActionButton>
   );
   return (
     <>

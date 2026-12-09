@@ -13,6 +13,18 @@ export interface GameMetadata {
   description: string;
   category: CategoryId;
   madeByKid: boolean;
+  /**
+   * The module records gameplay clips (metadata literal clips: true). The
+   * generator always writes it; it is optional so a hand-made lookup entry
+   * (a test) can leave it out, which means false.
+   */
+  clips?: boolean;
+  /**
+   * The orientation the game plays best in on a phone (metadata literal
+   * preferredOrientation). GameShell shows the orientation tip from it.
+   * Absent for a game that plays well both ways.
+   */
+  preferredOrientation?: "portrait" | "landscape";
 }
 
 export const GAME_METADATA: Record<string, GameMetadata> = {
@@ -23,6 +35,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Slide and merge numbers",
     category: "arcade",
     madeByKid: false,
+    clips: true,
   },
   "arkanoid": {
     name: "Arkanoid",
@@ -31,6 +44,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Watch balls multiply in this mesmerizing chain reaction game!",
     category: "arcade",
     madeByKid: false,
+    clips: true,
   },
   "asteroids": {
     name: "Asteroids",
@@ -39,14 +53,16 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Vector space shooter",
     category: "arcade",
     madeByKid: false,
+    clips: true,
   },
   "blitz-bomber": {
     name: "Blitz Bomber",
     icon: "✈️",
     color: "cyan",
-    description: "WWII bombing run",
+    description: "Flatten the cartoon city and land your plane",
     category: "action",
     madeByKid: false,
+    clips: true,
   },
   "bomberman": {
     name: "Bomberman",
@@ -55,6 +71,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Grid-based bomb action",
     category: "action",
     madeByKid: false,
+    clips: true,
   },
   "breakout": {
     name: "Breakout",
@@ -63,6 +80,8 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Brick breaker with power-ups",
     category: "arcade",
     madeByKid: false,
+    clips: true,
+    preferredOrientation: "portrait",
   },
   "checkers": {
     name: "Checkers",
@@ -71,6 +90,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Classic checkers game",
     category: "board",
     madeByKid: false,
+    clips: true,
   },
   "chess": {
     name: "Chess",
@@ -79,14 +99,16 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Classic chess game",
     category: "board",
     madeByKid: false,
+    clips: true,
   },
   "cookie-clicker": {
     name: "Cookie Clicker",
     icon: "🍪",
     color: "purple",
-    description: "Click cookies, buy upgrades",
+    description: "Tap the cookie, buy upgrades",
     category: "puzzle",
     madeByKid: false,
+    clips: true,
   },
   "dino-runner": {
     name: "Dino Runner",
@@ -95,6 +117,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Chrome-style endless runner",
     category: "racing",
     madeByKid: false,
+    clips: true,
   },
   "endless-runner": {
     name: "Endless Runner",
@@ -103,6 +126,8 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Run forever, dodge obstacles",
     category: "action",
     madeByKid: false,
+    clips: true,
+    preferredOrientation: "landscape",
   },
   "flappy-bird": {
     name: "Flappy Bird",
@@ -111,6 +136,8 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Tap to fly through pipes",
     category: "arcade",
     madeByKid: false,
+    clips: true,
+    preferredOrientation: "portrait",
   },
   "four-wheeler-3d": {
     name: "Four-Wheeler Adventure 3D",
@@ -119,6 +146,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Ride, hunt, fish, fly and build inside a big 3D world",
     category: "racing",
     madeByKid: true,
+    clips: true,
   },
   "four-wheeler-adventure": {
     name: "Four-Wheeler Adventure",
@@ -127,6 +155,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Ride, hunt, fish & race in a huge open world",
     category: "racing",
     madeByKid: true,
+    clips: true,
   },
   "hextris": {
     name: "Hextris",
@@ -135,6 +164,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Hexagon color matching",
     category: "puzzle",
     madeByKid: false,
+    clips: true,
   },
   "hill-climb": {
     name: "Hill Climb",
@@ -143,6 +173,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Physics-based hill climbing",
     category: "racing",
     madeByKid: false,
+    clips: true,
   },
   "math-attack": {
     name: "Math Attack",
@@ -151,6 +182,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Solve math problems before they hit the ground",
     category: "arcade",
     madeByKid: false,
+    clips: true,
   },
   "memory-match": {
     name: "Memory Match",
@@ -159,6 +191,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Match the cards",
     category: "puzzle",
     madeByKid: false,
+    clips: true,
   },
   "monster-truck": {
     name: "Monster Truck",
@@ -167,6 +200,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "3D monster truck open world",
     category: "racing",
     madeByKid: false,
+    clips: true,
   },
   "oregon-trail": {
     name: "Oregon Trail",
@@ -175,6 +209,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Classic pioneer adventure",
     category: "retro",
     madeByKid: false,
+    clips: true,
   },
   "platformer": {
     name: "Platformer",
@@ -183,6 +218,8 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Jump and run adventure",
     category: "action",
     madeByKid: false,
+    clips: true,
+    preferredOrientation: "landscape",
   },
   "quoridor": {
     name: "Quoridor",
@@ -191,6 +228,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Strategic wall-placing game",
     category: "board",
     madeByKid: false,
+    clips: true,
   },
   "retro-arcade": {
     name: "Retro Arcade",
@@ -199,6 +237,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Classic console emulator",
     category: "retro",
     madeByKid: false,
+    clips: true,
   },
   "snake": {
     name: "Snake",
@@ -207,6 +246,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Classic snake game",
     category: "arcade",
     madeByKid: false,
+    clips: true,
   },
   "space-invaders": {
     name: "Space Invaders",
@@ -215,6 +255,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Classic alien shooter",
     category: "arcade",
     madeByKid: false,
+    clips: true,
   },
   "wordle": {
     name: "Wordle",
@@ -223,6 +264,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Guess the word with age-appropriate difficulty",
     category: "puzzle",
     madeByKid: false,
+    clips: true,
   },
   "drawing-app": {
     name: "Drawing",
@@ -231,6 +273,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Draw and create art",
     category: "apps",
     madeByKid: false,
+    clips: false,
   },
   "drum-machine": {
     name: "Drum Machine",
@@ -239,6 +282,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Make beats and loops",
     category: "apps",
     madeByKid: false,
+    clips: false,
   },
   "joke-generator": {
     name: "Jokes",
@@ -247,6 +291,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Funny jokes for kids",
     category: "apps",
     madeByKid: false,
+    clips: false,
   },
   "toy-finder": {
     name: "Toy Finder",
@@ -255,6 +300,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Find cool toys",
     category: "apps",
     madeByKid: false,
+    clips: false,
   },
   "trivia": {
     name: "Trivia Quiz",
@@ -263,6 +309,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Test your knowledge with age-appropriate trivia questions",
     category: "apps",
     madeByKid: false,
+    clips: false,
   },
   "virtual-pet": {
     name: "Virtual Pet",
@@ -271,6 +318,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Raise your digital pet",
     category: "apps",
     madeByKid: false,
+    clips: false,
   },
   "weather": {
     name: "Weather",
@@ -279,6 +327,7 @@ export const GAME_METADATA: Record<string, GameMetadata> = {
     description: "Check the weather",
     category: "apps",
     madeByKid: false,
+    clips: false,
   },
 };
 
@@ -298,37 +347,41 @@ export function getGameMetadata(appId: string): GameMetadata {
       description: "A game",
       category: "arcade" as CategoryId,
       madeByKid: false,
+      clips: false,
     }
   );
 }
 
 /**
- * Static gradient class map - Tailwind can't analyze dynamic classes.
+ * Static card color map - Tailwind can't analyze dynamic classes.
+ * One solid 700 shade per color: white text on every one of them measures
+ * at least 4.5:1. (A gradient from 500 to 700 failed at the light end, and
+ * a gradient on every card is decoration nobody chose.)
  */
-const GRADIENT_MAP: Record<string, string> = {
-  green: "from-green-500 to-green-700",
-  red: "from-red-500 to-red-700",
-  amber: "from-amber-500 to-amber-700",
-  slate: "from-slate-500 to-slate-700",
-  emerald: "from-emerald-500 to-emerald-700",
-  sky: "from-sky-500 to-sky-700",
-  orange: "from-orange-500 to-orange-700",
-  lime: "from-lime-500 to-lime-700",
-  purple: "from-purple-500 to-purple-700",
-  yellow: "from-yellow-500 to-yellow-700",
-  cyan: "from-cyan-500 to-cyan-700",
-  blue: "from-blue-500 to-blue-700",
-  pink: "from-pink-500 to-pink-700",
-  stone: "from-stone-500 to-stone-700",
-  indigo: "from-indigo-500 to-indigo-700",
-  violet: "from-violet-500 to-violet-700",
-  gray: "from-gray-500 to-gray-700",
+const SURFACE_MAP: Record<string, string> = {
+  green: "bg-green-700",
+  red: "bg-red-700",
+  amber: "bg-amber-700",
+  slate: "bg-slate-700",
+  emerald: "bg-emerald-700",
+  sky: "bg-sky-700",
+  orange: "bg-orange-700",
+  lime: "bg-lime-700",
+  purple: "bg-purple-700",
+  yellow: "bg-yellow-700",
+  cyan: "bg-cyan-700",
+  blue: "bg-blue-700",
+  pink: "bg-pink-700",
+  stone: "bg-stone-700",
+  indigo: "bg-indigo-700",
+  violet: "bg-violet-700",
+  gray: "bg-gray-700",
 };
 
 /**
- * Get Tailwind background gradient classes for a game.
+ * Get the Tailwind background class of a game's card (one solid color).
  */
-export function getGameGradient(appId: string): string {
+export function getGameSurface(appId: string): string {
   const { color } = getGameMetadata(appId);
-  return GRADIENT_MAP[color] || GRADIENT_MAP.gray;
+  return SURFACE_MAP[color] || SURFACE_MAP.gray;
 }
