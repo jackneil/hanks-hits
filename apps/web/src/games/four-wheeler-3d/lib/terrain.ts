@@ -50,6 +50,7 @@ import { ARMY_BASE, ARMY_GATE_APRON, ROBOT_BASE } from "./armyBase";
 import { createNoise2D } from "simplex-noise";
 
 import { WORLD } from "./constants";
+import { BIG_JET_APRONS } from "./airport";
 import { STRIP_GROUND, STRIP_LENGTH, stripLevel, worldToStrip } from "./speedStrip";
 import { BUCKYS_GROUND, buckysPads, MINI_BUCKYS_SITES, miniPads, miniRoadPoint } from "./buckys";
 import { STUNT_GROUND, stuntPads } from "./stuntRamp";
@@ -105,6 +106,8 @@ export const SHORE_RADIUS = 372;
 
 /** The hub compound sits on a flat pad at this height. */
 const HUB_HEIGHT = 2;
+/** The big jets' aprons sit at the land's own height there (about 1.2 m). */
+const APRON_GROUND = 1.2;
 
 /** How wide the skirt around the hub pad is. */
 const HUB_SKIRT = 40;
@@ -389,6 +392,10 @@ function getNetwork(): RoadNetwork {
       false,
     ),
   );
+  // The big jets' concrete aprons south of the runway (lib/airport.ts): level,
+  // and no trees through their wings.
+  for (const apron of BIG_JET_APRONS)
+    pads.push({ x: apron.x, z: apron.z, half: apron.half, skirt: 8, height: APRON_GROUND });
   // Recreation lawn extends the compound without overlapping its shop entrances.
   pads.push({ x: -479, z: 39, half: 38, skirt: 12, height: HUB_HEIGHT });
   // Bucky's travel center: one level lot beside the northwest road (lib/buckys.ts).

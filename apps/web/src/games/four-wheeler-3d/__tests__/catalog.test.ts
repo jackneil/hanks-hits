@@ -71,7 +71,8 @@ describe("original game catalogs", () => {
   });
   it("has all original specialist shops and twelve phone destinations", () => {
     expect(STORE_CATALOGS.huntStore).toHaveLength(13);
-    expect(STORE_CATALOGS.flyStore).toHaveLength(6);
+    // Six original aircraft plus the 737 airliner.
+    expect(STORE_CATALOGS.flyStore).toHaveLength(7);
     expect(STORE_CATALOGS.standStore).toHaveLength(2);
     expect(STORE_CATALOGS.saddleShop).toHaveLength(6);
     expect(STORE_CATALOGS.bucketShop).toHaveLength(8);

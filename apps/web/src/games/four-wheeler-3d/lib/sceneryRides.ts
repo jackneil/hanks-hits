@@ -167,6 +167,10 @@ export function rideHalfExtents(type: string): [number, number, number] {
   }
   if (isAirVehicle(type)) {
     const t = transportTuning(type);
+    // The real-size big jets: the G700's 2.6 m fuselage, the 737's 3.76 m,
+    // as tall as their roofs (you still walk under the wings to the stairs).
+    if (type === "jet") return [1.3, (t.deckHeight + 1.3) / 2, t.length / 2];
+    if (type === "airliner") return [1.88, (t.deckHeight + 1.88) / 2, t.length / 2];
     const fuselage = type === "chopper" ? 2.4 : type === "heli" ? 1.8 : 1.7;
     return [fuselage / 2, 1.3, t.length / 2];
   }
