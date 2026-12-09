@@ -10,6 +10,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { guardFire } from "../../multiplayer/fireGuard";
 import { useGameContext } from "../../lib/gameContext";
 import { useFourWheeler3dStore } from "../../lib/store";
 import { useAdventureSession } from "../../lib/adventureSession";
@@ -170,6 +171,8 @@ export function ArmyWorld() {
       }
     }
     const from = { x: p.x + dir.x * 0.6, y: p.y + 1.45, z: p.z + dir.z * 0.6 };
+    // Hank's rule: never at another player (multiplayer/fireGuard.ts).
+    if (!guardFire("foot-rifle", from, aim)) return;
     const v = aimVelocity(from, aim, FOOT_RIFLE);
     launchShot({
       ...from,

@@ -1,0 +1,403 @@
+/* Four-Wheeler multiplayer: the start choice, the PIN pad, the HUD and the
+   tags over other players. Big targets (44px+), high contrast. */
+
+.fw-mp-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.fw-start-play.fw-mp-choice {
+  font-size: 18px;
+}
+.fw-start-play.fw-mp-choice:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.fw-mp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 340px;
+}
+.fw-mp-back {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #ffffff66;
+  border-radius: 8px;
+  background: #0006;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.fw-mp-name {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fw-mp-name-warning {
+  font-weight: 800;
+  font-size: 15px;
+  color: #ffe7a8;
+}
+.fw-mp-name-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fw-mp-input {
+  flex: 1 1 150px;
+  min-height: 46px;
+  min-width: 0;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 2px solid #e9cc91;
+  background: #fffdf6;
+  color: #1d2b22;
+  font-size: 18px;
+  font-weight: 700;
+}
+.fw-mp-small {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #263b2d;
+  color: #fff;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fw-mp-chips,
+.fw-mp-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fw-mp-chip {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 22px;
+  border: 1px solid #e9cc91;
+  background: #1d2b22e6;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.fw-mp-oops {
+  margin: 0;
+  color: #b8f5c8;
+  font-weight: 800;
+}
+.fw-mp-error {
+  margin: 0;
+  max-width: 320px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #7a1f1fe6;
+  color: #fff;
+  font-weight: 800;
+}
+.fw-mp-status,
+.fw-mp-note {
+  margin: 0;
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+}
+.fw-mp-note {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #0007;
+}
+
+/* The PIN pad: phone-style keys, numbers only. */
+.fw-mp-pin {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fw-mp-pin-slots {
+  display: flex;
+  gap: 6px;
+}
+.fw-mp-pin-slots > span {
+  width: 42px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: #fffdf6;
+  color: #1d2b22;
+  font-size: 28px;
+  font-weight: 900;
+}
+.fw-mp-pin-slots > .fw-mp-pin-gap {
+  margin-left: 10px;
+}
+.fw-mp-pin-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.fw-mp-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  max-width: 300px;
+}
+.fw-mp-key {
+  min-height: 52px;
+  border: 0;
+  border-radius: 10px;
+  background: #e9cc91;
+  color: #1d2b22;
+  font-size: 26px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.fw-mp-key:active {
+  background: #f1d9a4;
+}
+
+/* In the game. The PIN takes the top-left corner, where the county name sits. */
+body:has(.fw-mp-hud) .fw-location {
+  visibility: hidden;
+}
+.fw-mp-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 46; /* just over the adventure HUD (.fw-ui, 45) and its top shade */
+}
+.fw-mp-hud button,
+.fw-mp-hud input,
+.fw-mp-hud form,
+.fw-mp-hud section {
+  pointer-events: auto;
+}
+/* Under the shell header and its Share gameplay / Leaderboard bar
+   (GameShell --shell-bar-h). */
+.fw-mp-hud {
+  --fw-mp-top: calc(var(--shell-header-h, 44px) + var(--shell-bar-h, 0px));
+}
+.fw-mp-top {
+  position: absolute;
+  top: calc(var(--fw-mp-top) + 8px);
+  left: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.fw-mp-pinbadge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 12px;
+  background: #1d2b22f0;
+  color: #fff;
+  box-shadow: 0 4px 14px #0007;
+  pointer-events: auto;
+}
+.fw-mp-pinbadge strong {
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+  color: #ffe7a8;
+}
+.fw-mp-pinlabel {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+.fw-mp-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.fw-mp-count {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 18px;
+  background: #0009;
+  color: #fff;
+  font-weight: 800;
+}
+.fw-mp-leave {
+  background: #7a3b1f;
+}
+.fw-mp-recent {
+  position: absolute;
+  left: 66px;
+  top: calc(var(--fw-mp-top) + 122px);
+  max-width: min(320px, 60vw);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fw-mp-recent li {
+  animation: fw-mp-fade 8s forwards;
+}
+@keyframes fw-mp-fade {
+  0%, 85% { opacity: 1; }
+  100% { opacity: 0; visibility: hidden; }
+}
+.fw-mp-recent li,
+.fw-mp-log li {
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #000a;
+  color: #fff;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.is-system {
+  background: #7a1f1fd9 !important;
+  font-weight: 700;
+}
+.fw-mp-log .is-mine {
+  background: #1f4d7ad9;
+}
+.fw-mp-chatbutton {
+  position: absolute;
+  left: 10px;
+  top: calc(var(--fw-mp-top) + 122px);
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 24px;
+  background: #263b2d;
+  font-size: 22px;
+  box-shadow: 0 4px 14px #0007;
+  cursor: pointer;
+}
+.fw-mp-chat {
+  position: absolute;
+  left: 10px;
+  top: calc(var(--fw-mp-top) + 178px);
+  bottom: 12px;
+  width: min(360px, calc(100vw - 20px));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #101a14ee;
+  color: #fff;
+}
+.fw-mp-log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fw-mp-send {
+  display: flex;
+  gap: 6px;
+}
+.fw-mp-emotes {
+  display: flex;
+  gap: 6px;
+}
+.fw-mp-emote {
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: #ffffff22;
+  font-size: 26px;
+  cursor: pointer;
+}
+.fw-mp-players {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fw-mp-players li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+/* Over other players' heads (drei Html). */
+.fw-mp-tagwrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transform: translateY(-50%);
+}
+.fw-mp-tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 10px;
+  border-radius: 14px;
+  background: #1d2b22e0;
+  color: #fff;
+  font: 800 14px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+}
+.fw-mp-mute {
+  min-width: 34px;
+  min-height: 34px;
+  border: 0;
+  border-radius: 17px;
+  background: #ffffff26;
+  font-size: 16px;
+  cursor: pointer;
+}
+.fw-mp-bubble {
+  width: max-content;
+  max-width: 220px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: #fffdf6;
+  color: #1d2b22;
+  font: 700 15px/1.25 system-ui, sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+  box-shadow: 0 3px 10px #0006;
+}
+.fw-mp-bonk {
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: #ffd23f;
+  color: #1d2b22;
+  font: 900 20px/1 system-ui, sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px #0006;
+}
+
+/* "🛑 Do not shoot other people." Big, in the middle, for a moment. */
+.fw-mp-alert {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 12px 20px;
+  border-radius: 16px;
+  background: #7a1f1ff2;
+  color: #fff;
+  font: 900 22px/1.2 system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 6px 18px #0008;
+}

@@ -393,7 +393,16 @@ export class FourWheelerSounds {
   }
 
   /** HONK. */
-  playHorn() {
+  /** Who wants to know when you honk (multiplayer shows other players). */
+  private hornListeners = new Set<() => void>();
+  onHorn(listener: () => void): () => void {
+    this.hornListeners.add(listener);
+    return () => this.hornListeners.delete(listener);
+  }
+
+  /** Honk. `remote` is another player's horn: it plays, nobody is told. */
+  playHorn(remote = false) {
+    if (!remote) for (const listener of this.hornListeners) listener();
     if (!this.enabled) return;
     const ctx = this.ctx();
     if (!ctx) return;

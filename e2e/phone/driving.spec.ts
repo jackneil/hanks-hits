@@ -212,6 +212,8 @@ test("driving: Four-Wheeler Adventure 3D on four iPhone screens", async ({ brows
         const play = page.getByRole("button", { name: "▶ Play!" });
         await play.waitFor();
         await finger.tap(play);
+        // Start shows the three ways to play (multiplayer); this drives alone.
+        await finger.tap(page.getByRole("button", { name: /Play by myself/ }));
         const readout = page.locator(".fw-speedo-compact");
         await readout.waitFor();
         await page.waitForTimeout(1500);

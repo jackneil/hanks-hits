@@ -1,10 +1,12 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export type LiveTicket = { userId: string | null; expires: number };
 const sign = (body: string, secret: string) => createHmac("sha256", secret).update(`hh-live-v1:${body}`).digest("base64url");
 
 export function issueLiveTicket(userId: string | null, secret: string, now = Date.now()): string {
-  const body = Buffer.from(JSON.stringify({ userId, expires: now + 60_000 })).toString("base64url");
+  // A random nonce makes every ticket unique, so a server can count its uses
+  // (the multiplayer socket allows a ticket only a couple of sockets).
+  const body = Buffer.from(JSON.stringify({ userId, expires: now + 60_000, n: randomBytes(9).toString("base64url") })).toString("base64url");
   return `${body}.${sign(body, secret)}`;
 }
 

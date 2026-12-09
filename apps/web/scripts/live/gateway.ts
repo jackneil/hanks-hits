@@ -5,6 +5,7 @@ import { connect, type Socket } from "node:net";
 import { pipeline } from "node:stream";
 import { verifyLiveTicket } from "../../src/lib/live/ticket";
 import type { Release } from "../../src/lib/live/release";
+import { createPlayServer } from "./play";
 
 type Options = { port: number; upstreamPort: number; secret: string; release: Release; databaseUrl?: string; host?: string; development?: boolean };
 const safeError = (error: unknown) => ({ name: error instanceof Error ? error.name : "Error",
@@ -51,6 +52,16 @@ export function startGateway(options: Options) {
   const invalidate = (userId?: string) => {
     for (const [socket, owner] of owners) if (owner.userId && (!userId || owner.userId === userId)) send(socket, { type: "inbox" });
   };
+  function originAllowed(req: IncomingMessage) {
+    try {
+      const parsed = new URL(req.headers.origin ?? "");
+      const configured = process.env.AUTH_URL ? new URL(process.env.AUTH_URL).origin : null;
+      // Do not trust a caller-controlled X-Forwarded-Host to grant origins.
+      return configured ? parsed.origin === configured
+        : parsed.host === req.headers.host && (parsed.protocol === "https:" || (process.env.NODE_ENV !== "production" && parsed.protocol === "http:"));
+    } catch { return false; /* Reject malformed or opaque origins. */ }
+  }
+  const play = createPlayServer({ secret: options.secret, originAllowed });
   const reject = (socket: { end: (data: string) => unknown }, status = 403) => socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\n\r\n`);
   server.on("upgrade", (req: IncomingMessage, socket, head) => {
     // Node hands raw socket ownership to this handler, including rejected
@@ -71,16 +82,10 @@ export function startGateway(options: Options) {
       socket.on("error", () => upstream.destroy());
       return;
     }
+    // Four-Wheeler multiplayer: its own socket server and limits (play.ts).
+    if (!stopping && req.url === play.path) { play.handleUpgrade(req, socket, head); return; }
     if (stopping || req.url !== "/api/live") { reject(socket, 404); return; }
-    const origin = req.headers.origin;
-    let allowed = false;
-    try {
-      const parsed = new URL(origin ?? "");
-      const configured = process.env.AUTH_URL ? new URL(process.env.AUTH_URL).origin : null;
-      // Do not trust a caller-controlled X-Forwarded-Host to grant origins.
-      allowed = configured ? parsed.origin === configured
-        : parsed.host === req.headers.host && (parsed.protocol === "https:" || (process.env.NODE_ENV !== "production" && parsed.protocol === "http:"));
-    } catch { /* Reject malformed or opaque origins. */ }
+    const allowed = originAllowed(req);
     const protocols = req.headers["sec-websocket-protocol"]?.split(",").map(part => part.trim()) ?? [];
     const token = protocols.find(part => part.startsWith("ticket."))?.slice(7) ?? "";
     const ticket = verifyLiveTicket(token, options.secret);
@@ -154,6 +159,7 @@ export function startGateway(options: Options) {
     async close() {
       stopping = true;
       clearInterval(heartbeat);
+      play.close();
       if (retry) clearTimeout(retry);
       for (const socket of owners.keys()) socket.terminate();
       for (const socket of developmentSockets) socket.destroy();
