@@ -18,6 +18,7 @@ import { installColorGrade } from "./components/colorGrade";
 import { ChunkCounter } from "./components/hud/ChunkCounter";
 import { Speedo } from "./components/hud/Speedo";
 import { HintToast } from "./components/hud/HintToast";
+import { PurchaseBanner } from "./components/hud/PurchaseBanner";
 import { MobileControls } from "./components/MobileControls";
 import { useGameControls } from "./hooks/useControls";
 import { useAdventureEscape } from "./hooks/useAdventureEscape";
@@ -181,6 +182,7 @@ export function FourWheeler3dGame() {
                 />
               )}
               <HintToast raised={controls.isMobile} />
+              <PurchaseBanner />
               {mode !== "space" && mode !== "planet" && (
                 <AdventureHUD mobile={controls.isMobile}>
                   {panel === "inventory" ? (

@@ -41,6 +41,17 @@
   cursor: not-allowed;
   transform: none;
 }
+/* A Buy button that can't buy right now (components/ui/BuyButton.tsx): it
+   looks greyed out but still takes the tap, which says why. */
+.fw-cant-buy,
+.fw-ui button.fw-cant-buy,
+.fw-ui .fw-primary.fw-cant-buy,
+[data-cant-buy] {
+  opacity: 0.55;
+  filter: grayscale(0.85);
+  cursor: not-allowed;
+  transform: none;
+}
 .fw-ui button:focus-visible,
 .fw-ui a:focus-visible,
 .fw-ui input:focus-visible,
@@ -2702,5 +2713,25 @@ button.fw-latch-on {
   .fw-mobile .fw-context .fw-mower-button:active,
   .fw-mobile .fw-context .fw-stunt-button:active {
     transform: none;
+  }
+}
+
+/* The big "You bought it!" banner (components/hud/PurchaseBanner.tsx). */
+.fw-purchase-banner {
+  animation: fw-banner-in 220ms ease-out;
+}
+@keyframes fw-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fw-purchase-banner {
+    animation: none;
   }
 }
