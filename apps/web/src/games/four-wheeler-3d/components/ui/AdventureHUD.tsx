@@ -683,7 +683,11 @@ export function AdventureHUD({
                 ? armyPanelTitle(session.panelId)
                 : session.panel === "home" && session.interior?.kind === "yacht"
                   ? "Your yacht cabin"
-                  : PANEL_NAMES[session.panel]
+                  : session.panel === "home" && session.interior?.kind === "g700"
+                    ? "Your jet's bedroom"
+                    : session.panel === "home" && session.interior?.kind === "airliner"
+                      ? "Your airliner seat"
+                      : PANEL_NAMES[session.panel]
           }
           onClose={() => open(null)}
         >

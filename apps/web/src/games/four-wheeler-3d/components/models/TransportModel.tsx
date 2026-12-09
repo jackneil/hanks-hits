@@ -67,6 +67,9 @@ function materialFor(
           side: THREE.DoubleSide,
         });
       return sailMaterial;
+    case "livery":
+      // The airliner's own blue (no real airline's colors).
+      return solidFinish("#1f4e9c");
     case "navRed":
       return navLight("#d0302a", lightsOn);
     case "navGreen":

@@ -124,17 +124,27 @@ export const TRANSPORT_TUNING: Record<string, TransportTuning> = {
     width: 9,
     deckHeight: 0.85,
   },
-  // Gulfstream G700 at two-thirds size: the real one is 33.5 m long with a
-  // 31.4 m span and does not fit the apron between the runway, the biplane
-  // and the farm dealer (lib/airport.ts). Its body sits 2.53 m up on its
-  // gear, so 1.7 m here. Flight feel unchanged.
+  // Gulfstream G700 at its real size (Hank: "about the same size as a real
+  // jet"): 33.5 m long with a 31.4 m span, its body 2.53 m up on its gear.
+  // It parks on its own apron south of the runway (lib/airport.ts).
   jet: {
     maxSpeed: 110,
     acceleration: 18,
     turnRate: 0.4,
-    length: 22.5,
-    width: 21.1,
-    deckHeight: 1.7,
+    length: 33.5,
+    width: 31.4,
+    deckHeight: 2.53,
+  },
+  // Boeing 737-800 airliner at its real size: 39.5 m long, 35.9 m span, the
+  // fuselage axis about 3.2 m up. A little slower and wider-turning than the
+  // business jet.
+  airliner: {
+    maxSpeed: 100,
+    acceleration: 12,
+    turnRate: 0.32,
+    length: 39.5,
+    width: 35.9,
+    deckHeight: 3.2,
   },
   heli: {
     maxSpeed: 24,

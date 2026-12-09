@@ -271,6 +271,9 @@ const aircraft: [string, string, number][] = [
   ["plane", "Plane", 60000],
   ["biplane", "Biplane", 40000],
   ["jet", "Jet", 200000],
+  // A Boeing 737-800 airliner (Hank: "the same exact jet... real life").
+  // Real size; it parks on its own apron south of the runway (lib/airport.ts).
+  ["airliner", "Airliner", 900000],
   ["heli", "Helicopter", 80000],
   ["chopper", "Chopper", 120000],
   ["rocket", "Rocket Ship", 500000],
@@ -683,10 +686,16 @@ export const AIR_VEHICLES = [
   "biplane",
   "chopper",
   "jet",
+  "airliner",
 ] as const;
 /**
+ * What the $1,000,000 Aircraft Package hands over: every aircraft except the
+ * airliner, which is sold on its own at the Fly Store.
+ */
+export const PACKAGE_AIRCRAFT = AIR_VEHICLES.filter((type) => type !== "airliner");
+/**
  * Which aircraft the package still has to hand over: every type in
- * AIR_VEHICLES the kid does not have yet. A yacht's helicopter belongs to the
+ * PACKAGE_AIRCRAFT the kid does not have yet. A yacht's helicopter belongs to the
  * yacht (its id carries ":toy:"), so it never counts as owning one.
  */
 export function missingPackageAircraft(
@@ -697,7 +706,7 @@ export function missingPackageAircraft(
       .filter((v) => !v.id.includes(":toy:"))
       .map((v) => v.type),
   );
-  return AIR_VEHICLES.filter((type) => !owned.has(type));
+  return PACKAGE_AIRCRAFT.filter((type) => !owned.has(type));
 }
 export const TRAILER_TYPES = [
   "trailer",

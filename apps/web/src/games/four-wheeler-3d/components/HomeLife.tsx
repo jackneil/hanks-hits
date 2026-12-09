@@ -43,7 +43,9 @@ import { materialFor, SURFACES } from "./architecture/materials";
 import { projectUV } from "./architecture/kit";
 import { wornPaint } from "../lib/condition";
 
-import { parkActive, saveRiderPosition } from "./AdventureRuntime";
+import { boardVehicle, parkActive, saveRiderPosition } from "./AdventureRuntime";
+import { JetCabin } from "./JetCabin";
+import { cabinForKind, cabinStationAt, canSleepAboard, nearbyJetDoor } from "../lib/jetCabins";
 import {
   nearbyCamper,
   positionXYZ,
@@ -76,6 +78,13 @@ export function interiorInteraction(
   /** RV stations that moved out with a slide: station id to x offset (rvInterior.ts rvStationShift). */
   shift: Record<string, number> = {},
 ) {
+  // A jet cabin (lib/jetCabins.ts): its own stations, the nearest within reach.
+  if (cabinForKind(kind)) {
+    const station = cabinStationAt(kind, position);
+    return station && station.id !== INTERIOR_EXIT.id
+      ? { id: station.id, label: station.label, kind: "interior", icon: "⌂", distance: 0, ready: true }
+      : { ...INTERIOR_EXIT };
+  }
   // The RV coach is narrow, so its stations sit closer and need a closer walk.
   const rv = kind === "rv" || kind === "camper";
   // The nearest station wins (the RV's stations sit close together), and the
@@ -129,10 +138,8 @@ export function enterInterior(id: string, kind: string, rooms = 1) {
     milking: null,
   });
   s.openPanel(null);
-  s.relocate(
-    { x: 0, y: INTERIOR_Y + 0.1, z: kind === "garage" ? 0 : 0.5 },
-    Math.PI,
-  );
+  const spot = roomSpawn(kind);
+  s.relocate({ x: spot.x, y: INTERIOR_Y + 0.1, z: spot.z }, spot.heading);
   store.setMode("interior");
   store.setHint(
     isCoarsePointer()
@@ -140,6 +147,34 @@ export function enterInterior(id: string, kind: string, rooms = 1) {
       : "You’re inside. Press E or Go outside to leave.",
   );
   saveRiderPosition();
+}
+/** Where you appear in a room: by a jet's door, else the middle. */
+function roomSpawn(kind: string) {
+  const cabin = cabinForKind(kind);
+  return cabin ? cabin.spawn : { x: 0, z: kind === "garage" ? 0 : 0.5, heading: Math.PI };
+}
+/**
+ * "✈️ Fly" from the pilot seat: out of the cabin and straight into the
+ * jet's controls, the way climbing in from outside does.
+ */
+export function flyFromCockpit() {
+  const s = useAdventureSession.getState(),
+    store = useFourWheeler3dStore.getState();
+  const id = s.interior?.id;
+  const jet = id ? store.progress.adventure.fleet[id] : undefined;
+  if (!id || !jet) return;
+  s.setInteraction(null);
+  useAdventureSession.setState({
+    interior: null,
+    playerSnapshot: { ...positionXYZ(jet.position), heading: jet.heading, speed: 0 },
+  });
+  boardVehicle(id);
+  // Climbing in failed (a locked jet): back outside by the door, never lost.
+  if (useFourWheeler3dStore.getState().mode !== "aircraft") {
+    const p = s.interior?.returnPosition ?? jet.position;
+    s.relocate({ x: p.x, y: Math.max(heightAt(p.x, p.z) + 0.1, p.y), z: p.z }, 0);
+    store.setMode("foot");
+  }
 }
 export function leaveInterior() {
   const s = useAdventureSession.getState(),
@@ -250,6 +285,26 @@ export function HomeLife() {
           leaveInterior();
           return;
         }
+        // "🚶 Go inside" at a big jet's airstair (lib/jetCabins.ts).
+        if (action.name === "home:jet") {
+          const jet = nearbyJetDoor(p.adventure, s.playerSnapshot, store.mode);
+          if (!jet || (action.payload && jet.id !== action.payload)) {
+            store.setHint("Walk to the bottom of the jet's stairs to go inside.");
+            return;
+          }
+          const cabin = cabinForKind(jet.type === "airliner" ? "airliner" : "g700");
+          enterInterior(jet.id, cabin!.kind, 1);
+          store.setHint(
+            jet.type === "airliner"
+              ? "Welcome aboard! Walk to the cockpit to ✈️ Fly, or find seat 6C to 😴 take a nap."
+              : "Welcome aboard! The cockpit is up front. The bedroom is at the back. 🛏️",
+          );
+          return;
+        }
+        if (action.name === "jet:fly") {
+          if (s.interior && cabinForKind(s.interior.kind)) flyFromCockpit();
+          return;
+        }
         if (action.name === "home:eat") {
           const next = eatMeal(p);
           if (next) {
@@ -262,6 +317,17 @@ export function HomeLife() {
               });
             store.setHint("Yum! Full again.");
           } else store.setHint("You need $100 for a meal.");
+          return;
+        }
+        // Sleeping aboard a jet only works with it parked on the ground.
+        if (
+          (action.name === "home:sleep" || action.name === "home:rest") &&
+          s.interior &&
+          cabinForKind(s.interior.kind) &&
+          !canSleepAboard(p.adventure.fleet[s.interior.id])
+        ) {
+          s.openPanel(null);
+          store.setHint("Land and park the jet first, then you can sleep aboard.");
           return;
         }
         if (action.name === "home:sleep" && (home || s.interior)) {
@@ -445,7 +511,8 @@ export function HomeLife() {
     // Fell out of a room (its floor was rebuilt under you)? Back inside,
     // instead of falling forever through an empty white sky.
     if (s.interior && store.mode === "interior" && fellOutOfRoom(playerPos.current.y)) {
-      s.relocate({ x: 0, y: INTERIOR_Y + 0.1, z: s.interior.kind === "garage" ? 0 : 0.5 }, Math.PI);
+      const spot = roomSpawn(s.interior.kind);
+      s.relocate({ x: spot.x, y: INTERIOR_Y + 0.1, z: spot.z }, spot.heading);
       return;
     }
     if (s.interior) {
@@ -575,6 +642,9 @@ function Interior({
     trophy = kind === "trophy";
   if (garage) return <GarageInterior stored={stored} fleet={adventure.fleet} />;
   if (kind === "rv" || kind === "camper") return <RvInterior variant={kind} id={id} />;
+  // The big jets' cabins (components/JetCabin.tsx).
+  const cabin = cabinForKind(kind);
+  if (cabin) return <JetCabin kind={cabin.kind} floorY={INTERIOR_Y} />;
   // The Mega Yacht's luxury cabin (components/YachtInterior.tsx).
   if (kind === "yacht") return <YachtInterior floorY={INTERIOR_Y} />;
   return (
