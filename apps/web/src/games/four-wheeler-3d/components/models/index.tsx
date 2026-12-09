@@ -16,6 +16,8 @@ export { GenericVehicleModel } from "./GenericVehicleModel";
 export type { VehicleModelProps };
 export { AtvModel, LandVehicleModel };
 import { GooseneckHitch } from "./GooseneckHitch";
+import { CarDoorModel } from "./CarDoorModel";
+import { carDoorSpec } from "../../lib/carDoors";
 export type VehicleModelSwitchProps = VehicleModelProps & {
   id: string;
   /** A Farm Equipment store model on this ride (lib/farmModels.ts): its own badges. */
@@ -165,6 +167,17 @@ export function VehicleModel({ id, model, ...props }: VehicleModelSwitchProps) {
       <VehicleBadges id={id} model={model} />
       {/* The gooseneck ball in a pickup's bed (lib/gooseneck.ts). */}
       <GooseneckHitch id={id} tuning={props.tuning} />
+      {/* Doors, trunk and frunk that open, the cabin screens and the riders (lib/carDoors.ts). */}
+      {props.rvId && carDoorSpec(id) && (
+        <CarDoorModel
+          type={id}
+          fleetId={props.rvId}
+          paint={props.paint}
+          mud={props.mud}
+          lift={carDoorSpec(id)!.body === "built" ? bodyLift({ parts: props.parts ?? [] }, props.tuning.wheelRadius) : 0}
+          driven={props.detail !== "parked"}
+        />
+      )}
     </group>
   );
 }

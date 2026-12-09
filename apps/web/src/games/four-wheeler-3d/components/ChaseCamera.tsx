@@ -53,6 +53,9 @@ import {
   zoomOrbit,
 } from "../lib/cameraPresets";
 import { tuningFor, type VehicleId } from "../lib/vehicles";
+import { insideLook, myEye } from "../lib/carSeats";
+import { carDoorSpec } from "../lib/carDoors";
+import { bodyLift } from "../lib/parts";
 import type { OneShot } from "../lib/controls";
 
 // x and z follow the ride's own position exactly and only spring the offset
@@ -416,16 +419,24 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
       bobPhase.current += Math.abs(speed) * dt;
       const bob =
         onFoot && !reduced.current ? headBob(bobPhase.current, speed) : 0;
-      eyes.current
-        .set(0, eye.height + bob, eye.forward)
-        .applyQuaternion(rotation)
-        .add(position);
+      // In a car with doors (lib/carSeats.ts): the eyes of the seat you sit
+      // in, and a head you turn round the cabin by dragging.
+      const a = store.progress.adventure,
+        car = store.mode === "vehicle" && a.activeVehicleId ? a.fleet[a.activeVehicleId] : undefined,
+        seatEye = car ? myEye(car.type, car.id) : null;
+      if (seatEye && car) {
+        const lift = carDoorSpec(car.type)?.body === "built" ? bodyLift(car, tuning.wheelRadius) : 0;
+        eyes.current.set(seatEye[0], seatEye[1] + lift, seatEye[2]);
+      } else eyes.current.set(0, eye.height + bob, eye.forward);
+      eyes.current.applyQuaternion(rotation).add(position);
       camera.position.copy(eyes.current);
+      const look = seatEye ? insideLook : null;
       // Facing the ride's own forward is a half turn from its rotation, and
       // through that half turn the body pitch reads the other way round.
       yawEuler.current.set(
-        -headPitch.current - eye.pitch,
-        headYaw.current + Math.PI,
+        // A seat's eyes look nearly level, over the dash and down the road.
+        -headPitch.current - (look ? 0.05 : eye.pitch) + (look?.pitch ?? 0),
+        headYaw.current + Math.PI + (look?.yaw ?? 0),
         headLean.current,
         "YXZ",
       );
