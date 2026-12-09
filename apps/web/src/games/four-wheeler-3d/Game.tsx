@@ -38,6 +38,8 @@ import { RacePanel, RaceStatus } from "./components/ui/RacePanel";
 import { TrainPanel, TrainHUD } from "./components/ui/TrainPanel";
 import { SpacePanel, SpaceHUD } from "./components/ui/SpacePanel";
 import { ActivitiesPanel } from "./components/ui/ActivitiesPanel";
+import { MultiplayerHud } from "./components/multiplayer/MultiplayerHud";
+import { stopMultiplayer } from "./multiplayer/session";
 
 /** Filmic curve plus a warm, sunny grade (see components/colorGrade.ts). */
 const WORLD_TONE_MAPPING = installColorGrade()
@@ -120,6 +122,10 @@ export function FourWheeler3dGame() {
   // Escape closes a panel or the scope before the site's pause menu sees it.
   useAdventureEscape();
 
+  // Leaving the game (or Restart) leaves any multiplayer room.
+  useEffect(() => () => stopMultiplayer(), []);
+  const setHint = useFourWheeler3dStore((s) => s.setHint);
+
   // The engine starts on the tap that starts the game, which is the tap the
   // browser needs before it will play any sound at all.
   useEffect(() => {
@@ -199,6 +205,7 @@ export function FourWheeler3dGame() {
                 </AdventureHUD>
               )}
               <RaceStatus />
+              <MultiplayerHud onHint={setHint} />
               <RainbowCelebration />
               <TrainHUD />
               <SpaceHUD />

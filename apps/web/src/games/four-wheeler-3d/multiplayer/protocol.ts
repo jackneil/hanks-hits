@@ -1,0 +1,242 @@
+/**
+ * Four-Wheeler Adventure 3D multiplayer: the wire protocol.
+ *
+ * Shared by the browser and the live gateway (scripts/live/play.ts), so it is
+ * pure TypeScript plus zod: no React, no three, no game state. Everything a
+ * client sends is parsed with these strict schemas and then clamped. Nothing
+ * here can carry an account id, an email, an IP or a location: the only
+ * identity is a random per-connection id the server makes up.
+ *
+ * Design: design/games/four-wheeler-3d-multiplayer.md
+ */
+import { z } from "zod";
+
+/** The WebSocket path and subprotocol, separate from the notifications socket. */
+export const PLAY_PATH = "/api/play";
+export const PLAY_PROTOCOL = "hh-play";
+
+/** Hard limits. The design doc explains each number. */
+export const LIMITS = {
+  /** Largest inbound frame, bytes. A 120 character emoji chat fits easily. */
+  maxPayload: 1024,
+  /** Players in one PIN room. */
+  friendsRoomSize: 8,
+  /** Players in one "Play with everybody" shard. */
+  publicRoomSize: 16,
+  /** Server broadcast rate, per second. */
+  tickHz: 10,
+  /** Client state messages the server accepts per second (extra are dropped). */
+  stateHz: 15,
+  /** Every inbound message, any kind: a token bucket of this rate and burst. */
+  messagesPerSecond: 25,
+  messageBurst: 50,
+  /** Dropped messages in a 10 s window before the socket is closed. */
+  floodStrikes: 100,
+  /** One chat (typed or quick) per this many ms. */
+  chatMs: 1500,
+  emoteMs: 1000,
+  hornMs: 800,
+  /** At most this many bumps a second from one player. */
+  bumpMs: 400,
+  /** Bumps only count between players this close (relayed positions), meters. */
+  bumpRange: 14,
+  /** Free-text chat, characters. */
+  chatChars: 120,
+  /** Nickname, characters (emoji count as one). */
+  nameChars: 16,
+  /** Sockets per IP, and in total. */
+  socketsPerIp: 24,
+  socketsTotal: 1500,
+  /** Rooms in total. */
+  roomsTotal: 1000,
+  /** New PIN rooms one IP may start per window. */
+  roomsPerIpPerWindow: 6,
+  /** Wrong PINs one IP may try per window, then it must wait. */
+  pinFailuresPerIpPerWindow: 8,
+  /** Wrong PINs one socket may try before it is closed. */
+  pinFailuresPerSocket: 5,
+  /** Wrong PINs across the whole server per window (slows a botnet down). */
+  pinFailuresGlobalPerWindow: 400,
+  /** The window for the three limits above, ms. */
+  windowMs: 10 * 60_000,
+  /** An empty PIN room lives this long so a dropped phone can come back, ms. */
+  emptyRoomGraceMs: 2 * 60_000,
+  /** A PIN stops working this long after the room was made, ms. */
+  pinTtlMs: 6 * 60 * 60_000,
+  /** Server ping interval, ms; a socket that misses one pong is dropped. */
+  heartbeatMs: 15_000,
+} as const;
+
+/** The world is 4000 m square around the origin (lib/constants.ts WORLD). */
+export const BOUNDS = { half: 2100, minY: -80, maxY: 1500, maxSpeed: 400 } as const;
+
+/** What a player is doing, for the remote avatar's animation. */
+export const ANIMS = ["idle", "walk", "run", "ride", "fly", "swim", "bonk", "hidden"] as const;
+export type Anim = (typeof ANIMS)[number];
+
+/** Fixed emotes: shown as bubbles over the head. */
+export const EMOTES = { wave: "👋", thumbs: "👍", party: "🎉", laugh: "😂" } as const;
+export type EmoteId = keyof typeof EMOTES;
+export const EMOTE_IDS = Object.keys(EMOTES) as [EmoteId, ...EmoteId[]];
+
+/** Quick chat: friendly preset phrases, in every room. Ids are stable. */
+export const QUICK_CHAT = {
+  hi: "Hi! 👋",
+  race: "Race me! 🏁",
+  nicejump: "Nice jump! 🤩",
+  follow: "Follow me!",
+  farm: "Let's go to the farm! 🚜",
+  lake: "Let's go to the lake! 🎣",
+  town: "Meet at town! 🏪",
+  stunt: "Stunt park! 🛹",
+  mud: "Let's get muddy! 🟤",
+  fly: "Let's fly! ✈️",
+  boat: "Boat ride! 🚤",
+  hunt: "Want to hunt? 🦌",
+  wait: "Wait for me!",
+  hurry: "Hurry up! ⏩",
+  cool: "So cool! 😎",
+  wow: "Wow! 😮",
+  lol: "LOL 😂",
+  gg: "GG! 🤝",
+  good: "Good game!",
+  yes: "Yes! 👍",
+  no: "No thanks 🙅",
+  ok: "OK!",
+  thanks: "Thanks! 🙏",
+  sorry: "Oops, sorry! 😅",
+  help: "Help! 🆘",
+  stuck: "I'm stuck! 😵",
+  lost: "I'm lost! 🗺️",
+  here: "Over here! 📍",
+  bye: "Bye! 👋",
+  brb: "Be right back!",
+  fun: "This is fun! 🎉",
+  truck: "Cool truck! 🛻",
+} as const;
+export type QuickChatId = keyof typeof QUICK_CHAT;
+export const QUICK_CHAT_IDS = Object.keys(QUICK_CHAT) as [QuickChatId, ...QuickChatId[]];
+
+/**
+ * Every ride the game can put you on (not trailers). A unit test keeps this
+ * in step with lib/vehicles.ts, lib/catalog.ts and lib/armyCatalog.ts; the
+ * gateway does not import the game's catalog, so it stays small.
+ */
+export const RIDE_TYPES = [
+  "foot",
+  // Land (lib/vehicles.ts VEHICLE_IDS).
+  "atv", "utv", "truck", "moto", "lambo", "semi", "firetruck", "monster", "racecar", "muscle",
+  "tractor", "rv", "classa", "classb", "bike", "kids", "bmx", "cruiser", "mtb", "road", "ebike",
+  "emtb", "supere", "midtractor", "bigtractor", "combine", "bigcombine", "tesla", "teslas",
+  "teslax", "teslay", "cybertruck", "kingofsea",
+  // Water and air (lib/catalog.ts).
+  "boat", "pontoon", "jetski", "canoe", "sailboat", "tugboat", "minifishingboat", "fishingboat",
+  "yacht", "plane", "heli", "biplane", "chopper", "jet",
+  // Army (lib/armyCatalog.ts MILITARY).
+  "army-tank", "army-lighttank", "army-ifv", "army-apc", "army-humvee", "army-truck", "army-mrap",
+  "army-artillery", "army-missiletruck", "army-aaturret", "army-mortar", "army-attackheli",
+  "army-transportheli", "army-fighterjet", "army-attackjet", "army-drone", "army-patrolboat",
+] as const;
+export type RideType = (typeof RIDE_TYPES)[number];
+const RIDE_SET: ReadonlySet<string> = new Set(RIDE_TYPES);
+export const isRideType = (value: string): value is RideType => RIDE_SET.has(value);
+
+const finite = z.number().finite();
+const paint = z.string().regex(/^#[0-9a-f]{6}$/i);
+const ride = z.string().max(24).refine(isRideType);
+const pin = z.string().regex(/^\d{6}$/);
+const name = z.string().min(1).max(64); // the text filter enforces the real limit
+const playerId = z.string().regex(/^[a-z0-9]{10}$/);
+
+/** Everything a browser may send. `.strict()` drops unknown fields. */
+export const clientMessage = z.discriminatedUnion("t", [
+  // A PIN only (and always) with "pin".
+  z.object({ t: z.literal("join"), how: z.enum(["new", "pin", "everybody"]), pin: pin.optional(), name, ride, paint })
+    .strict()
+    .refine((m) => (m.how === "pin") === (m.pin !== undefined)),
+  z.object({
+    t: z.literal("s"),
+    x: finite, y: finite, z: finite, h: finite, v: finite,
+    a: z.enum(ANIMS), r: ride, p: paint,
+  }).strict(),
+  z.object({ t: z.literal("e"), e: z.enum(EMOTE_IDS) }).strict(),
+  z.object({ t: z.literal("h") }).strict(),
+  z.object({ t: z.literal("c"), text: z.string().min(1).max(LIMITS.chatChars * 2) }).strict(),
+  z.object({ t: z.literal("q"), q: z.enum(QUICK_CHAT_IDS) }).strict(),
+  z.object({ t: z.literal("b"), to: playerId, dx: finite, dz: finite, s: finite }).strict(),
+]);
+export type ClientMessage = z.infer<typeof clientMessage>;
+
+/** A player as everyone else sees them. Nothing else about them exists here. */
+export type PublicPlayer = { id: string; name: string; r: RideType; p: string };
+export type PlayerState = { id: string; x: number; y: number; z: number; h: number; v: number; a: Anim; r: RideType; p: string };
+
+export type RoomKind = "friends" | "everybody";
+export type RefusalCode =
+  | "bad_pin" // no game with that PIN
+  | "full" // the room is full
+  | "slow" // too many tries, wait a bit
+  | "busy" // the server is full
+  | "name" // the nickname is not allowed
+  | "chat_blocked" // that chat message is not allowed (only the sender sees this)
+  | "chat_off"; // typed chat is switched off in this room
+
+/** Everything the server sends. */
+export type ServerMessage =
+  | { t: "hi"; id: string; room: RoomKind; pin: string | null; freeChat: boolean; name: string; players: PublicPlayer[] }
+  | { t: "add"; p: PublicPlayer }
+  | { t: "rm"; id: string }
+  | { t: "w"; s: PlayerState[] }
+  | { t: "e"; id: string; e: EmoteId }
+  | { t: "h"; id: string }
+  | { t: "c"; id: string; text: string }
+  | { t: "q"; id: string; q: QuickChatId }
+  | { t: "b"; from: string; dx: number; dz: number; s: number }
+  | { t: "no"; code: RefusalCode };
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const round = (v: number, places = 2) => Math.round(v * 10 ** places) / 10 ** places;
+
+/** Wrap an angle into -PI..PI. */
+export function wrapAngle(a: number): number {
+  const t = Math.PI * 2;
+  return ((((a + Math.PI) % t) + t) % t) - Math.PI;
+}
+
+/** Keep a reported pose inside the world, rounded to centimeters. */
+export function clampState(m: { x: number; y: number; z: number; h: number; v: number }) {
+  return {
+    x: round(clamp(m.x, -BOUNDS.half, BOUNDS.half)),
+    y: round(clamp(m.y, BOUNDS.minY, BOUNDS.maxY)),
+    z: round(clamp(m.z, -BOUNDS.half, BOUNDS.half)),
+    h: round(wrapAngle(m.h), 3),
+    v: round(clamp(m.v, -BOUNDS.maxSpeed, BOUNDS.maxSpeed), 1),
+  };
+}
+
+/** A bump's push: a unit direction on the ground and a strength 0..1. */
+export function clampBump(m: { dx: number; dz: number; s: number }) {
+  const len = Math.hypot(m.dx, m.dz);
+  if (!(len > 1e-6)) return null;
+  return { dx: round(m.dx / len, 3), dz: round(m.dz / len, 3), s: round(clamp(m.s, 0, 1), 2) };
+}
+
+/** Parse one raw frame. Anything malformed, oversized or unknown is null. */
+export function parseClientMessage(raw: unknown): ClientMessage | null {
+  if (typeof raw !== "string" || raw.length > LIMITS.maxPayload) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  try {
+    const parsed = clientMessage.safeParse(data);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "482913" -> "482 913", the way the badge shows it. */
+export const formatPin = (value: string) => `${value.slice(0, 3)} ${value.slice(3)}`;

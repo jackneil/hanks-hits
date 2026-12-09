@@ -1,0 +1,346 @@
+"use client";
+
+/**
+ * The browser side of multiplayer: one WebSocket, the room you are in, the
+ * other players and the chat. Session only: nothing here is saved, synced
+ * or put into the game's progress. Leaving the page leaves the room.
+ */
+import { create } from "zustand";
+import {
+  EMOTES,
+  PLAY_PATH,
+  PLAY_PROTOCOL,
+  QUICK_CHAT,
+  type ClientMessage,
+  type EmoteId,
+  type PublicPlayer,
+  type QuickChatId,
+  type RefusalCode,
+  type RideType,
+  type RoomKind,
+  type ServerMessage,
+} from "./protocol";
+import { SnapshotBuffer } from "./interpolation";
+import { remoteTargets } from "./fireGuard";
+import { bumpImpulse, type Stumble } from "./bump";
+import { suggestNickname } from "./nicknames";
+import { fetchLiveTicket } from "@/shared/live/playTicket";
+
+export type JoinHow = "new" | "pin" | "everybody";
+export type ChatLine = { key: number; id: string | null; name: string; text: string; mine: boolean; system: boolean };
+export type Bubble = { text: string; until: number; kind: "chat" | "emote" | "horn" };
+
+export type MultiplayerState = {
+  status: "off" | "connecting" | "in" | "error";
+  /** What the kid picked last, for a retry. */
+  how: JoinHow | null;
+  room: RoomKind | null;
+  pin: string | null;
+  freeChat: boolean;
+  myId: string | null;
+  nickname: string;
+  error: RefusalCode | "offline" | "ended" | null;
+  roster: Record<string, PublicPlayer>;
+  muted: Record<string, true>;
+  chat: ChatLine[];
+  bubbles: Record<string, Bubble>;
+  /** A big, short message in the middle of the screen ("🛑 Do not shoot other people."). */
+  alert: { text: string; key: number } | null;
+  /** You were bumped: the stumble and the "Bonk!" puff. */
+  bonk: (Stumble & { onFoot: boolean }) | null;
+};
+
+const initial: Omit<MultiplayerState, "nickname"> = {
+  status: "off", how: null, room: null, pin: null, freeChat: false, myId: null, error: null,
+  roster: {}, muted: {}, chat: [], bubbles: {}, bonk: null, alert: null,
+};
+
+export const useMultiplayerStore = create<MultiplayerState>()(() => ({ ...initial, nickname: suggestNickname() }));
+
+/** Your own pose, written every frame by the scene (MultiplayerLayer.tsx). */
+export const localPose = { x: 0, y: 0, z: 0, h: 0, mode: "" };
+
+/** Interpolation buffers, outside React: written per packet, read per frame. */
+export const remoteBuffers = new Map<string, SnapshotBuffer>();
+
+export const BLOCKED_CHAT = "That message isn't allowed. Keep personal stuff private! 🛡️";
+export const REFUSALS: Record<RefusalCode | "offline" | "ended", string> = {
+  bad_pin: "Hmm, no game with that PIN. Check the numbers!",
+  full: "That game is full right now. Try another one!",
+  slow: "Too many tries! Take a little break, then try again.",
+  busy: "Lots of players right now! Try again in a minute.",
+  name: "Let's pick a different one!",
+  chat_blocked: BLOCKED_CHAT,
+  chat_off: "Typed chat is off here. Try quick chat! 💬",
+  offline: "Can't reach the other players right now. Want to play by yourself?",
+  ended: "That game ended. Start a new one!",
+};
+
+/** Hooks the game provides: the shove when bumped, sounds and hints. */
+type Hooks = {
+  applyImpulse: (impulse: { x: number; y: number; z: number }) => void;
+  mode: () => string;
+  remoteHorn: (id: string) => void;
+  hint: (text: string) => void;
+};
+let hooks: Hooks = { applyImpulse: () => {}, mode: () => "foot", remoteHorn: () => {}, hint: () => {} };
+export function setMultiplayerHooks(next: Hooks) {
+  hooks = next;
+}
+
+let socket: WebSocket | null = null;
+let joinRequest: { how: JoinHow; pin?: string } | null = null;
+let ride: () => { ride: RideType; paint: string } = () => ({ ride: "foot", paint: "#e0241f" });
+let retries = 0;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let chatKey = 0;
+let joined = false;
+
+export function setPresenceSource(source: () => { ride: RideType; paint: string }) {
+  ride = source;
+}
+
+function addChat(line: Omit<ChatLine, "key">) {
+  useMultiplayerStore.setState((s) => ({ chat: [...s.chat.slice(-29), { ...line, key: ++chatKey }] }));
+}
+function addBubble(id: string, bubble: Bubble) {
+  useMultiplayerStore.setState((s) => ({ bubbles: { ...s.bubbles, [id]: bubble } }));
+}
+const nameOf = (id: string) => (id === useMultiplayerStore.getState().myId ? useMultiplayerStore.getState().nickname : useMultiplayerStore.getState().roster[id]?.name ?? "Someone");
+
+/** Send one message, if connected. */
+export function send(message: ClientMessage): boolean {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+  socket.send(JSON.stringify(message));
+  return true;
+}
+
+function forget(id: string) {
+  remoteBuffers.delete(id);
+  remoteTargets.delete(id);
+}
+
+/** One message from the server. Exported for tests. */
+export function handleServerMessage(msg: ServerMessage, now = performance.now()) {
+  const state = useMultiplayerStore.getState();
+  switch (msg.t) {
+    case "hi": {
+      joined = true;
+      retries = 0;
+      const roster: Record<string, PublicPlayer> = {};
+      for (const p of msg.players) roster[p.id] = p;
+      // A rejoin keeps who you muted.
+      useMultiplayerStore.setState({
+        status: "in", room: msg.room, pin: msg.pin, freeChat: msg.freeChat, myId: msg.id,
+        nickname: msg.name, error: null, roster,
+      });
+      if (msg.room === "friends" && msg.pin) joinRequest = { how: "pin", pin: msg.pin };
+      return;
+    }
+    case "add":
+      useMultiplayerStore.setState((s) => ({ roster: { ...s.roster, [msg.p.id]: msg.p } }));
+      return;
+    case "rm": {
+      forget(msg.id);
+      useMultiplayerStore.setState((s) => {
+        const roster = { ...s.roster };
+        delete roster[msg.id];
+        const bubbles = { ...s.bubbles };
+        delete bubbles[msg.id];
+        return { roster, bubbles };
+      });
+      return;
+    }
+    case "w": {
+      const roster = { ...state.roster };
+      let changed = false;
+      for (const p of msg.s) {
+        if (p.id === state.myId) continue;
+        let buffer = remoteBuffers.get(p.id);
+        if (!buffer) remoteBuffers.set(p.id, (buffer = new SnapshotBuffer()));
+        buffer.push({ at: now, x: p.x, y: p.y, z: p.z, h: p.h, v: p.v, a: p.a });
+        const known = roster[p.id];
+        if (known && (known.r !== p.r || known.p !== p.p)) {
+          roster[p.id] = { ...known, r: p.r, p: p.p };
+          changed = true;
+        }
+      }
+      if (changed) useMultiplayerStore.setState({ roster });
+      return;
+    }
+    case "e":
+      if (state.muted[msg.id]) return;
+      addBubble(msg.id, { text: EMOTES[msg.e], until: now + 3000, kind: "emote" });
+      return;
+    case "h":
+      if (state.muted[msg.id]) return;
+      addBubble(msg.id, { text: "📣", until: now + 1200, kind: "horn" });
+      hooks.remoteHorn(msg.id);
+      return;
+    case "c":
+    case "q": {
+      if (state.muted[msg.id]) return;
+      const text = msg.t === "c" ? msg.text : QUICK_CHAT[msg.q];
+      const mine = msg.id === state.myId;
+      addChat({ id: msg.id, name: nameOf(msg.id), text, mine, system: false });
+      addBubble(msg.id, { text, until: now + 5000, kind: "chat" });
+      return;
+    }
+    case "b": {
+      const impulse = bumpImpulse(hooks.mode(), msg);
+      if (!impulse) return;
+      hooks.applyImpulse(impulse);
+      const onFoot = hooks.mode() === "foot" || hooks.mode() === "mount";
+      useMultiplayerStore.setState({ bonk: { startedAt: now, strength: msg.s, onFoot } });
+      return;
+    }
+    case "no":
+      if (msg.code === "chat_blocked" || msg.code === "chat_off") {
+        addChat({ id: null, name: "", text: REFUSALS[msg.code], mine: true, system: true });
+        return;
+      }
+      // Refused before getting in: show why and hang up.
+      if (!joined) {
+        useMultiplayerStore.setState({ status: "error", error: msg.code });
+        hangUp();
+      } else hooks.hint(REFUSALS[msg.code]);
+      return;
+  }
+}
+
+function hangUp() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  const ws = socket;
+  socket = null;
+  if (ws) {
+    ws.onclose = null;
+    ws.close();
+  }
+}
+
+async function open() {
+  hangUp();
+  joined = false;
+  useMultiplayerStore.setState({ status: "connecting", error: null });
+  try {
+    const ticket = await fetchLiveTicket();
+    if (!joinRequest) return;
+    const url = `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${PLAY_PATH}`;
+    const ws = new WebSocket(url, [PLAY_PROTOCOL, `ticket.${ticket}`]);
+    socket = ws;
+    ws.onopen = () => {
+      if (socket !== ws || !joinRequest) return;
+      const me = ride();
+      const name = useMultiplayerStore.getState().nickname;
+      const join: ClientMessage =
+        joinRequest.how === "pin"
+          ? { t: "join", how: "pin", pin: joinRequest.pin ?? "", name, ride: me.ride, paint: me.paint }
+          : { t: "join", how: joinRequest.how, name, ride: me.ride, paint: me.paint };
+      ws.send(JSON.stringify(join));
+    };
+    ws.onmessage = (event) => {
+      if (socket !== ws || typeof event.data !== "string" || event.data.length > 64_000) return;
+      try {
+        handleServerMessage(JSON.parse(event.data) as ServerMessage);
+      } catch {
+        /* Ignore anything malformed. */
+      }
+    };
+    ws.onclose = () => {
+      if (socket !== ws) return;
+      socket = null;
+      lost();
+    };
+    ws.onerror = () => ws.close();
+  } catch {
+    lost();
+  }
+}
+
+/** The connection dropped: try again a few times, then say so. */
+function lost() {
+  const wasIn = joined;
+  joined = false;
+  for (const id of [...remoteBuffers.keys()]) forget(id);
+  if (!joinRequest) return;
+  if (retries >= 5) {
+    useMultiplayerStore.setState({ status: "error", error: "offline", roster: {} });
+    return;
+  }
+  const delay = Math.min(8000, 600 * 2 ** retries++) + Math.random() * 300;
+  useMultiplayerStore.setState({ status: "connecting", roster: wasIn ? {} : useMultiplayerStore.getState().roster });
+  retryTimer = setTimeout(() => void open(), delay);
+}
+
+/** Join a room: a new PIN game, a friend's PIN, or everybody. */
+export function startMultiplayer(how: JoinHow, options: { pin?: string } = {}) {
+  joinRequest = { how, pin: options.pin };
+  retries = 0;
+  useMultiplayerStore.setState({ ...initial, how, nickname: useMultiplayerStore.getState().nickname, status: "connecting" });
+  void open();
+}
+
+/** Leave the room (Leave game, the start screen, leaving the page). */
+export function stopMultiplayer() {
+  joinRequest = null;
+  hangUp();
+  for (const id of [...remoteBuffers.keys()]) forget(id);
+  useMultiplayerStore.setState({ ...initial, nickname: useMultiplayerStore.getState().nickname });
+}
+
+/** Show a big message for a moment (the HUD clears it). */
+export function showAlert(text: string) {
+  useMultiplayerStore.setState({ alert: { text, key: Date.now() } });
+}
+
+export function setNickname(name: string) {
+  useMultiplayerStore.setState({ nickname: name });
+}
+
+export function toggleMute(id: string) {
+  useMultiplayerStore.setState((s) => {
+    const muted = { ...s.muted };
+    if (muted[id]) delete muted[id];
+    else muted[id] = true;
+    const bubbles = { ...s.bubbles };
+    if (muted[id]) delete bubbles[id];
+    // A muted player's lines leave your chat log too.
+    const chat = muted[id] ? s.chat.filter((line) => line.id !== id) : s.chat;
+    return { muted, bubbles, chat };
+  });
+}
+
+let lastSent = { chat: 0, emote: 0 };
+/** Send a typed line. False if it was too soon (the server limits it too). */
+export function sendChat(text: string, now = Date.now()): boolean {
+  if (now - lastSent.chat < 1500) return false;
+  if (!send({ t: "c", text })) return false;
+  lastSent = { ...lastSent, chat: now };
+  return true;
+}
+export function sendQuickChat(q: QuickChatId, now = Date.now()): boolean {
+  if (now - lastSent.chat < 1500) return false;
+  if (!send({ t: "q", q })) return false;
+  lastSent = { ...lastSent, chat: now };
+  return true;
+}
+export function sendEmote(e: EmoteId, now = Date.now()): boolean {
+  if (now - lastSent.emote < 1000) return false;
+  if (!send({ t: "e", e })) return false;
+  lastSent = { ...lastSent, emote: now };
+  return true;
+}
+/** For tests: forget the client-side send timers. */
+export function resetSendTimers() {
+  lastSent = { chat: 0, emote: 0 };
+}
+
+// A development-only handle for browser checks (never in a production build).
+if (process.env.NODE_ENV !== "production" && typeof window !== "undefined")
+  (window as unknown as { __fw3dMp?: unknown }).__fw3dMp = {
+    state: () => useMultiplayerStore.getState(),
+    buffers: () => [...remoteBuffers].map(([id, b]) => [id, b.size, b.latest()]),
+    targets: () => [...remoteTargets],
+    me: () => ({ ...localPose }),
+  };

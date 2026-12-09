@@ -27,6 +27,7 @@ import {
   type RapierRigidBody,
 } from "@react-three/rapier";
 import * as THREE from "three";
+import { guardFire } from "../../multiplayer/fireGuard";
 import { keyBelongsToTarget } from "@/shared/lib/keyboardTarget";
 import type { GameControls } from "../../hooks/useControls";
 import type { FleetVehicle } from "../../lib/adventureTypes";
@@ -467,6 +468,14 @@ export function ArmyRide({
           const speed = weapon.speed + Math.max(0, s.speed);
           v = { x: toAim.x * speed, y: toAim.y * speed, z: toAim.z * speed };
         }
+        // Hank's rule: never at another player (multiplayer/fireGuard.ts).
+        // Checked every round, so a player stepping in stops the burst.
+        const reach = Math.max(60, Math.hypot(aim.current.x - muzzle.current.x, aim.current.y - muzzle.current.y, aim.current.z - muzzle.current.z));
+        const speed = Math.hypot(v.x, v.y, v.z) || 1;
+        const lineEnd = { x: muzzle.current.x + (v.x / speed) * reach, y: muzzle.current.y + (v.y / speed) * reach, z: muzzle.current.z + (v.z / speed) * reach };
+        const clear = guardFire(spec.weapon, muzzle.current, lineEnd) && guardFire(spec.weapon, muzzle.current, aim.current);
+        if (!clear) burstLeft.current = 0;
+        else {
         // Scoped shots are steady, like the rifle's.
         const wob = weapon.spread * (useAdventureSession.getState().scope ? SCOPED_SPREAD : 1);
         launchShot({
@@ -493,6 +502,7 @@ export function ArmyRide({
         if (weapon.round === "shell") addBlast({ x: muzzle.current.x, y: muzzle.current.y, z: muzzle.current.z, size: 4, kind: "dirt" });
         recoil.current = weapon.round === "shell" ? 1 : 0.25;
         playArmy(SOUND_FOR[weapon.round], 0);
+        }
       }
     }
     hudClock.current += dt;

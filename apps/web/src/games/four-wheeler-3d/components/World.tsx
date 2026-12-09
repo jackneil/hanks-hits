@@ -76,6 +76,7 @@ import { YachtRuntime } from "./YachtRuntime";
 import { ArmyWorld } from "./army/ArmyWorld";
 import { isMilitaryType } from "../lib/armyCatalog";
 import { savedRider } from "../lib/migration";
+import { MultiplayerLayer } from "./multiplayer/MultiplayerLayer";
 
 /** Anything longer in the air than this lands with a real thump. */
 const BIG_AIR_SECONDS = 1.2;
@@ -261,6 +262,8 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
             <CarryRuntime />
           </>
         )}
+        {/* Other players, in multiplayer (components/multiplayer). */}
+        <MultiplayerLayer />
         <Space
           getControls={controls.getControlValues}
           takeOneShot={controls.takeOneShot}
