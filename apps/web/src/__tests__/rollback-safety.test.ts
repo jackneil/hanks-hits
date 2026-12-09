@@ -90,20 +90,57 @@ describe("the fixtures", () => {
   });
 });
 
+/**
+ * Accepted rollback loss: the ONLY exemption in this file.
+ *
+ * Jack accepted this on 2026-12-09 for release PR #102 (the Four-Wheeler
+ * farm store / harvesting / Stunt Park release). Its saves add fields that
+ * the strict schema of ROLLBACK_COMMIT 83021f4 does not know, so a rollback
+ * to 83021f4 resets four-wheeler fleets and hunting extras for saves written
+ * by this release (the old code loads the defaults for those fields).
+ *
+ * Exempt: only the two "same progress" equality assertions of the
+ * four-wheeler-3d store, for its "played" and "untouched" saves. Every other
+ * assertion (no load errors, a rewritten save exists and loads, the
+ * timestamps) still runs for four-wheeler-3d, and every other store is fully
+ * checked. An exempt assertion must still FAIL: when it starts to pass, the
+ * exemption is stale and this test fails until the entry is removed.
+ *
+ * Remove the entry when ROLLBACK_COMMIT moves past this release.
+ */
+const ACCEPTED_ROLLBACK_LOSS: Readonly<Record<string, Readonly<Record<string, readonly ("loaded" | "rewritten")[]>>>> = {
+  "four-wheeler-3d": {
+    played: ["loaded", "rewritten"],
+    untouched: ["loaded", "rewritten"],
+  },
+};
+
+/** The same-progress check, or (for an accepted loss) a check that the loss is still real. */
+function expectSameProgress(appId: string, name: string, check: "loaded" | "rewritten", same: boolean) {
+  if (ACCEPTED_ROLLBACK_LOSS[appId]?.[name]?.includes(check)) {
+    expect(
+      same,
+      `${appId} ${name} ${check}: the accepted rollback loss is gone; remove its ACCEPTED_ROLLBACK_LOSS entry`
+    ).toBe(false);
+    return;
+  }
+  expect(same).toBe(true);
+}
+
 describe.each(cases)("%s (%s save): the old code", (appId, name) => {
   const save = NEW[appId].saves[name];
   const load = LOADS[appId][name];
 
   it("loads the new save with no error, and with its progress", () => {
     expect(load.errors).toEqual([]);
-    expect(sameProgress(load.loaded, save.progress, TIME_KEYS)).toBe(true);
+    expectSameProgress(appId, name, "loaded", sameProgress(load.loaded, save.progress, TIME_KEYS));
   });
 
   it("writes a save that the new code loads with the same progress", () => {
     expect(load.rewritten).not.toBeNull();
     const back = progressFromSave(appId, JSON.parse(load.rewritten!).state);
     expect(back).not.toBeNull();
-    expect(sameProgress(back, save.progress, TIME_KEYS)).toBe(true);
+    expectSameProgress(appId, name, "rewritten", sameProgress(back, save.progress, TIME_KEYS));
     const before = extractTimestamp(save.progress) ?? 0;
     const after = extractTimestamp(back as AppProgressData) ?? 0;
     // Progress that a player made keeps a time, so it never loses to an
@@ -114,6 +151,14 @@ describe.each(cases)("%s (%s save): the old code", (appId, name) => {
     else {
       expect(before).toBeGreaterThan(0);
       expect(after).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("the accepted rollback loss", () => {
+  it("names only stores and saves that exist", () => {
+    for (const [appId, saves] of Object.entries(ACCEPTED_ROLLBACK_LOSS)) {
+      for (const name of Object.keys(saves)) expect(cases, `${appId} ${name}`).toContainEqual([appId, name]);
     }
   });
 });
