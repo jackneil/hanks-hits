@@ -387,6 +387,7 @@ export const TRANSPORT_BRANDS: Record<string, Brand> = {
   plane: { make: "Cessna", model: "172 Skyhawk", name: "Cessna 172 Skyhawk", kind: "Plane" },
   biplane: { make: "Stearman", model: "Model 75", name: "Stearman Model 75 Biplane", kind: "Biplane" },
   jet: { make: "Gulfstream", model: "G700", name: "Gulfstream G700 Jet", kind: "Jet" },
+  airliner: { make: "Boeing", model: "737-800", name: "Boeing 737-800 Airliner", kind: "Airliner" },
   heli: { make: "Bell", model: "407", name: "Bell 407 Helicopter", kind: "Helicopter" },
   chopper: { make: "Sikorsky", model: "Black Hawk", name: "Sikorsky Black Hawk", kind: "Chopper" },
 };

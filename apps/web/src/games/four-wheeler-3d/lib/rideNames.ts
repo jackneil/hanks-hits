@@ -67,6 +67,7 @@ const NICKNAMES: Record<string, string> = {
   plane: "airplane aeroplane",
   biplane: "airplane plane",
   jet: "airplane plane private jet",
+  airliner: "airplane plane jet airliner 737 big plane passenger",
 };
 
 /** What a store search looks through for a ride: name, make, model, kind, nicknames. */

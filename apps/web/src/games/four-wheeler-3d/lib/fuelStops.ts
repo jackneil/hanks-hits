@@ -42,11 +42,11 @@ export const FUEL_DEPOTS: readonly {
     label: "the airport",
     x: RUNWAY.x,
     z: RUNWAY.z,
-    // The runway, the aprons north of it (the business jet's corner) and a
-    // little room around them.
-    minX: RUNWAY.x - RUNWAY.length / 2 - 15,
+    // The runway, the aprons north of it, and the big jets' aprons south of
+    // it (lib/airport.ts BIG_JET_APRONS), with a little room around them.
+    minX: RUNWAY.x - RUNWAY.length / 2 - 45,
     maxX: RUNWAY.x + RUNWAY.length / 2 + 30,
-    minZ: RUNWAY.z - 15,
+    minZ: RUNWAY.z - 140,
     maxZ: RUNWAY.z + 32,
   },
   {

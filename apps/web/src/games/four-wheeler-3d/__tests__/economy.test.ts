@@ -115,7 +115,8 @@ describe("atomic commerce", () => {
             Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z),
           ).toBeGreaterThanOrEqual(8);
     const jet = air.find((v) => v.type === "jet")!;
-    expect(Math.hypot(jet.position.x - RUNWAY.x, jet.position.z - RUNWAY.z)).toBeLessThan(40);
+    // The real-size G700 parks on its own apron just south of the runway.
+    expect(Math.hypot(jet.position.x - RUNWAY.x, jet.position.z - RUNWAY.z)).toBeLessThan(65);
     const chopper = air.find((v) => v.type === "chopper")!;
     expect(
       Math.hypot(
@@ -172,7 +173,8 @@ describe("atomic commerce", () => {
     p = apply(p, advanceDelivery(p, 60, { x: 300, y: 0, z: 300 }));
     expect(p.adventure.delivery).toBeNull();
     const jet = Object.values(p.adventure.fleet).find((v) => v.type === "jet")!;
-    expect(Math.hypot(jet.position.x - RUNWAY.x, jet.position.z - RUNWAY.z)).toBeLessThan(40);
+    // The real-size G700 parks on its own apron just south of the runway.
+    expect(Math.hypot(jet.position.x - RUNWAY.x, jet.position.z - RUNWAY.z)).toBeLessThan(65);
     expect(canBoardFleetVehicle(p.adventure, "starter-plane")).toBe(true);
   });
   it("lets the phone helper fetch the package, and never twice", () => {

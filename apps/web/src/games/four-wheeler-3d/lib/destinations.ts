@@ -355,3 +355,16 @@ export function routeTo(
   }
   return [...points, to];
 }
+
+/**
+ * The Space Launch tower stands right beside the starter helicopter's pad,
+ * and its prompt used to take E from the helicopter. When you are closer to
+ * a ride than to the launch tower, the ride's "Get in" wins.
+ */
+export function rideBeatsPlace(
+  place: { kind?: string; x: number; z: number },
+  ride: { position: { x: number; z: number } } | undefined,
+  p: { x: number; z: number },
+): boolean {
+  return place.kind === "launch" && !!ride && distanceTo(p, ride.position) < distanceTo(p, place);
+}

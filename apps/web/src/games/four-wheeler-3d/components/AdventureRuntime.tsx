@@ -21,6 +21,7 @@ import { onStuntLane } from "../lib/stuntRamp";
 import { useRoadsterFx } from "./RoadsterFlight";
 import { fuelInteraction } from "../lib/fuelStops";
 import { hopOffPlan, isFlying, landedHeight } from "../lib/hopOff";
+import { hopOutSpot, nearbyJetDoor } from "../lib/jetCabins";
 import { rideLabelFor } from "../lib/rideNames";
 import { washLive } from "../lib/carWash";
 import {
@@ -106,6 +107,7 @@ import {
 import {
   DESTINATIONS,
   distanceTo,
+  rideBeatsPlace,
   nearbyDestination,
 } from "../lib/destinations";
 import { heightAt } from "../lib/terrain";
@@ -260,9 +262,12 @@ export function exitVehicle() {
   }
   parkActive();
   resetSea();
-  const heading = s.playerSnapshot.heading,
-    x = s.playerSnapshot.x + Math.cos(heading) * 2.3,
-    z = s.playerSnapshot.z - Math.sin(heading) * 2.3;
+  const heading = s.playerSnapshot.heading;
+  // A big jet lets you out at the bottom of its airstair, never under a wing
+  // (lib/jetCabins.ts); everything else, right beside the seat.
+  const stair = hopOutSpot({ type: rideType, position: s.playerSnapshot, heading });
+  const x = stair?.x ?? s.playerSnapshot.x + Math.cos(heading) * 2.3,
+    z = stair?.z ?? s.playerSnapshot.z - Math.sin(heading) * 2.3;
   store.updateProgress((p) => ({
     ...p,
     adventure: {
@@ -790,6 +795,11 @@ export function interact() {
     s.requestAction("home:camper", i.id);
     return;
   }
+  // "🚶 Go inside" a big jet at its airstair (lib/jetCabins.ts).
+  if (i?.kind === "jet-door") {
+    s.requestAction("home:jet", i.id.slice("jetdoor:".length));
+    return;
+  }
   // Fill up at a Bucky's pump, or charge at a charger (components/Buckys.tsx).
   if (i?.kind === "fuel") {
     s.requestAction("buckys:fill", i.id);
@@ -1147,6 +1157,7 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
         { x: p.x, y: p.y, z: p.z },
         store.mode,
       );
+      const jetDoor = nearbyJetDoor(store.progress.adventure, p, store.mode);
       const next = nearestInteraction([
         property,
         store.mode === "foot" &&
@@ -1180,6 +1191,16 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
               ready: true,
             }
           : null,
+        jetDoor
+          ? {
+              id: `jetdoor:${jetDoor.id}`,
+              label: "🚶 Go inside",
+              icon: "⌂",
+              kind: "jet-door",
+              distance: 0.5,
+              ready: true,
+            }
+          : null,
         vehicle
           ? null
           : lockedAircraftInteraction(store.progress.adventure, p, store.mode),
@@ -1193,7 +1214,9 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
               ready: true,
             }
           : null,
-        near
+        // The Space Launch prompt never takes E from a closer ride (the
+        // starter helicopter parks right beside the launch tower).
+        near && !rideBeatsPlace(near, vehicle, p)
           ? {
               id: near.id,
               label: near.label,

@@ -189,7 +189,7 @@ function inward(g: THREE.BufferGeometry, by: number) {
 }
 
 /** A swept, tapered flying surface from a planform outline, `thick` deep. */
-function surface(outline: [number, number][], thick: number) {
+export function surface(outline: [number, number][], thick: number) {
   const shape = new THREE.Shape(outline.map(([a, b]) => new THREE.Vector2(a, b)));
   const g = new THREE.ExtrudeGeometry(shape, {
     depth: thick,
@@ -204,7 +204,7 @@ function surface(outline: [number, number][], thick: number) {
 }
 
 /** Mirror a part to the other side (-x), keeping its faces outward. */
-function mirrorX(g: THREE.BufferGeometry) {
+export function mirrorX(g: THREE.BufferGeometry) {
   g.scale(-1, 1, 1);
   const p = g.getAttribute("position").array as Float32Array;
   for (let i = 0; i < p.length; i += 9)

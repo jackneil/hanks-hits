@@ -34,17 +34,27 @@ export const AIRCRAFT_PADS: Record<string, AircraftPad> = {
     heading: Math.PI,
     kind: "apron",
   },
-  // The G700 (22.5 m long, 21 m span) fills the corner between the biplane,
-  // the runway's east end and the farm dealer: nose just off the runway,
-  // tail clear of the dealer's yard. Its taxi line turns west, back onto
-  // the runway.
+  // The real-size G700 (33.5 m long, 31.4 m span) and the Boeing 737-800
+  // (39.5 m, 35.9 m) are too big for the corner north of the runway, so they
+  // park on their own level concrete aprons south of it (BIG_JET_APRONS),
+  // nose east like the starter plane. Their taxi lines run north onto the
+  // runway.
+  // Both sit clear of the county roads and their signposts there.
   jet: {
-    x: RUNWAY.x + 28,
-    z: RUNWAY.z + 16,
-    heading: Math.PI,
+    x: RUNWAY.x - 53,
+    z: RUNWAY.z - 30,
+    heading: Math.PI / 2,
     kind: "apron",
-    box: { long: 23, wide: 24 },
-    turn: -1,
+    box: { long: 35, wide: 33 },
+    turn: 1,
+  },
+  airliner: {
+    x: RUNWAY.x - 23,
+    z: RUNWAY.z - 112,
+    heading: Math.PI / 2,
+    kind: "apron",
+    box: { long: 43, wide: 39 },
+    turn: 1,
   },
   // Two marked helipads: the starter pad and one beside it.
   heli: {
@@ -60,6 +70,15 @@ export const AIRCRAFT_PADS: Record<string, AircraftPad> = {
     kind: "helipad",
   },
 };
+
+/**
+ * The level concrete aprons the big jets park on (lib/terrain.ts flattens
+ * them and keeps trees off): square pads, `half` meters from the middle.
+ */
+export const BIG_JET_APRONS: readonly { type: string; x: number; z: number; half: number }[] = [
+  { type: "jet", x: RUNWAY.x - 53, z: RUNWAY.z - 30, half: 18.5 },
+  { type: "airliner", x: RUNWAY.x - 23, z: RUNWAY.z - 112, half: 23 },
+];
 
 /** Concrete helipad radius, in meters. */
 export const HELIPAD_RADIUS = 4;
