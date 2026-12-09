@@ -35,7 +35,7 @@ import {
   useAdventureSession,
   type WorldPanel,
 } from "../../lib/adventureSession";
-import { useFourWheeler3dStore, UNLIMITED_MONEY, STARTER_TOP_UP_HINT } from "../../lib/store";
+import { useFourWheeler3dStore, UNLIMITED_MONEY } from "../../lib/store";
 import { useWaterWarning } from "../../lib/water";
 import { useThrottledPlayerSnapshot } from "../../lib/gameContext";
 import { STORE_LABELS, type StoreId } from "../../lib/catalog";
@@ -283,19 +283,6 @@ export function AdventureHUD({
     mode = useFourWheeler3dStore((s) => s.mode);
   const armyCls = militarySpec(p.adventure.fleet[p.adventure.activeVehicleId ?? ""]?.type ?? "")?.cls;
   const armyAircraft = armyCls === "heli" || armyCls === "jet";
-  // The one-time welcome-back top-up (lib/store.ts withStarterTopUp) says so
-  // once the ride is on screen, also when a cloud save brings it later.
-  const welcomeGift = useFourWheeler3dStore((s) => s.welcomeGift);
-  useEffect(() => {
-    if (!welcomeGift) return;
-    // After the world's first heavy frames: a toast set while they load would
-    // run out its time before the kid ever sees it.
-    const timer = window.setTimeout(
-      () => useFourWheeler3dStore.setState({ welcomeGift: false, hint: STARTER_TOP_UP_HINT }),
-      WELCOME_GIFT_DELAY_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [welcomeGift]);
   // The money-code party overlay (confetti, disco ball, dancers, announcer).
   const [party, setParty] = useState(false);
   // Any window or card the kid opens ends the party, so it never covers them.
@@ -1238,9 +1225,6 @@ function RescueStatus() {
     </div>
   );
 }
-
-/** How long after the ride appears the welcome-back toast shows (ms). */
-export const WELCOME_GIFT_DELAY_MS = 1500;
 
 /** The secret codes that fill your wallet. Hank picked them. Nothing else works. */
 const MONEY_CODES = ["7744", "hank"];

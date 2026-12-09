@@ -122,26 +122,27 @@ describe("Four-Wheeler 3D money for a signed-in kid", () => {
     view.unmount();
   });
 
-  it("an account that spent everything before the top-up gets $20,000 once, and the account keeps the flag", async () => {
+  it("an account that spent everything keeps $0: no welcome-back gift, however many times it loads", async () => {
+    // Hank: "if you've started a bunch of times, you should not get a
+    // welcome-back gift, because then everybody would just try to come on
+    // and off... and make money."
     const now = Date.now();
-    const spent = { ...fresh(), money: 0, totalEarned: 60_000, lastModified: now - 60_000 };
-    delete spent.starterTopUp;
-    putRow(spent, new Date(now - 60_000));
-    const view = mount();
-    await settle(10000);
-    expect(money()).toBe(START_MONEY);
-    expect(row()!.data).toMatchObject({ money: START_MONEY, starterTopUp: true });
+    for (const flag of [undefined, true]) {
+      pg.reset();
+      const spent = { ...fresh(), money: 0, totalEarned: 60_000, lastModified: now - 60_000, starterTopUp: flag };
+      if (flag === undefined) delete spent.starterTopUp;
+      putRow(spent, new Date(now - 60_000));
+      for (let load = 0; load < 3; load += 1) {
+        act(() => useFourWheeler3dStore.getState().setProgress(fresh()));
+        const view = mount();
+        await settle(10000);
+        expect(money()).toBe(0);
+        expect((row()!.data as { money: number }).money).toBe(0);
+        expect(useFourWheeler3dStore.getState().hint).toBeNull();
+        view.unmount();
+      }
+    }
     expect(posts().every((p) => p.status === 200)).toBe(true);
-    view.unmount();
-    // Spent again, on another device: the account's flag stops a second top-up.
-    pg.reset();
-    putRow({ ...spent, money: 0, starterTopUp: true }, new Date(now - 30_000));
-    act(() => useFourWheeler3dStore.getState().setProgress(fresh()));
-    const again = mount();
-    await settle(10000);
-    expect(money()).toBe(0);
-    expect((row()!.data as { money: number }).money).toBe(0);
-    again.unmount();
   });
 
   it("a fresh device that already drove a little never zeroes or replaces the account's money", async () => {
