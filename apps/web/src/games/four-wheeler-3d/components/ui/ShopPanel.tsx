@@ -44,6 +44,8 @@ import { useFourWheeler3dStore } from "../../lib/store";
 import { useAdventureSession } from "../../lib/adventureSession";
 import { DESTINATIONS, distanceTo } from "../../lib/destinations";
 import { announceAircraft, noMoneyHint } from "../AdventureRuntime";
+import { BuyButton } from "./BuyButton";
+import { cantBuyReason, moneyBlock, needMoreLabel } from "../../lib/buyFeedback";
 import { AskQuestionButton } from "./HelpGuide";
 import { displayPickupSpot } from "../../lib/storeDisplays";
 import { buyAtRvTown } from "../../lib/rvTown";
@@ -311,20 +313,15 @@ export function ShopPanel({
                 </button>
               </>
             )}
-            <button
-              className="fw-primary"
-              disabled={
-                progress.money < o.price ||
-                (delivery && !!progress.adventure.delivery)
-              }
-              onClick={() => purchase(o.id)}
-            >
-              {progress.money < o.price
-                ? `Need ${dollars(o.price - progress.money)} more`
-                : delivery
-                  ? "Order delivery"
-                  : "Buy"}
-            </button>
+            {(() => {
+              // Can't buy it right now? Say why on the button and on a tap.
+              const why = cantBuyReason(progress, o.id, delivery);
+              return (
+                <BuyButton className="fw-primary" blocked={why?.message} onBuy={() => purchase(o.id)}>
+                  {why ? why.label : delivery ? "Order delivery" : "Buy"}
+                </BuyButton>
+              );
+            })()}
             {!delivery && o.storeId === "rvTown" && <RentButton offer={o} canShop={atStore} />}
             {progress.money < o.price && (
               <AskQuestionButton
@@ -407,19 +404,19 @@ function PartCard({
       </div>
       <h3>{part.label}</h3>
       <p>{part.blurb}</p>
-      <button
+      <BuyButton
         className="fw-primary"
-        disabled={on || money < price}
-        onClick={onBuy}
+        blocked={on ? "That part is already on your ride! ✅" : moneyBlock(money, price)}
+        onBuy={onBuy}
       >
         {on
           ? "On your ride ✅"
           : money < price
-            ? `Need ${dollars(price - money)} more`
+            ? needMoreLabel(price - money)
             : price === 0
               ? "Put it back · free"
               : `Bolt it on · ${dollars(price)}`}
-      </button>
+      </BuyButton>
     </article>
   );
 }
@@ -451,22 +448,22 @@ function Workshop({
         {conditionPercent(vehicle.wear)}% · ⏱️ Hours:{" "}
         {Math.floor(vehicle.hours).toLocaleString("en-US")}
       </p>
-      <button
+      <BuyButton
         className="fw-primary"
         style={{ minHeight: 56 }}
-        disabled={repair === 0 || money < repair}
-        onClick={() => transact((p) => repairVehicle(p, vehicle.id))}
+        blocked={repair === 0 ? "This ride runs like new already! ✅" : moneyBlock(money, repair)}
+        onBuy={() => transact((p) => repairVehicle(p, vehicle.id))}
       >
         {label("🔧 Repair", repair, "Runs like new ✅")}
-      </button>{" "}
-      <button
+      </BuyButton>{" "}
+      <BuyButton
         className="fw-primary"
         style={{ minHeight: 56 }}
-        disabled={repaint === 0 || money < repaint}
-        onClick={() => transact((p) => repaintVehicle(p, vehicle.id))}
+        blocked={repaint === 0 ? "The paint is shiny already! ✅" : moneyBlock(money, repaint)}
+        onBuy={() => transact((p) => repaintVehicle(p, vehicle.id))}
       >
         {label("🎨 Repaint", repaint, "Paint is shiny ✅")}
-      </button>
+      </BuyButton>
       {repair === 0 && repaint === 0 && (
         <p className="fw-muted">
           This ride is like new! Come back after some hard work.

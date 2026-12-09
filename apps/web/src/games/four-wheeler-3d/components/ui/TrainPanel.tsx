@@ -3,6 +3,8 @@
 import { useFourWheeler3dStore } from "../../lib/store";
 import { useAdventureSession } from "../../lib/adventureSession";
 import { RAIL_BOARD_RANGE, RAIL_STOPS } from "../../lib/rail";
+import { BuyButton } from "./BuyButton";
+import { moneyBlock } from "../../lib/buyFeedback";
 
 const action = (name: string, payload?: string) =>
   useAdventureSession.getState().requestAction(`rail:${name}`, payload);
@@ -26,13 +28,13 @@ export function TrainPanel() {
         stations, cross the home bridge, or take the three loops in the sky.
       </p>
       {!owned ? (
-        <button
+        <BuyButton
           className="fw-primary"
-          disabled={money < 110000}
-          onClick={() => action("buy")}
+          blocked={moneyBlock(money, 110000)}
+          onBuy={() => action("buy")}
         >
           Buy train · $110,000
-        </button>
+        </BuyButton>
       ) : mode !== "train" ? (
         <div className="fw-products">
           <button

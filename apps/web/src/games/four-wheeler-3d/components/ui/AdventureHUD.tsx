@@ -95,6 +95,7 @@ import { contextSlotVars } from "../../lib/hudLayout";
 import { militarySpec } from "../../lib/armyCatalog";
 import "./adventure.css";
 import { ReadAloudButton } from "@/shared/components/ReadAloudButton";
+import { moneyBlock } from "../../lib/buyFeedback";
 
 const PANEL_NAMES: Record<Exclude<WorldPanel, null>, string> = {
   ride: "Make the most of your ride",
@@ -1003,8 +1004,14 @@ export function DogGoneCard() {
         <button
           type="button"
           autoFocus
-          onClick={adopt}
-          disabled={money < ADOPT_DOG_PRICE}
+          onClick={() => {
+            // Short of money: say how much more (it used to be a silent grey button).
+            const short = moneyBlock(money, ADOPT_DOG_PRICE);
+            if (short) useFourWheeler3dStore.getState().setHint(short);
+            else adopt();
+          }}
+          aria-disabled={money < ADOPT_DOG_PRICE ? true : undefined}
+          className={money < ADOPT_DOG_PRICE ? "fw-cant-buy" : undefined}
         >
           🐶 Get a new puppy · ${ADOPT_DOG_PRICE}
         </button>

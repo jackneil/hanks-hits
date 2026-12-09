@@ -360,7 +360,7 @@ function grant(
   }
 }
 
-function alreadyUnlocked(a: AdventureProgress, item: StoreOffer): boolean {
+export function alreadyUnlocked(a: AdventureProgress, item: StoreOffer): boolean {
   return (
     (item.kind === "train" && a.trainOwned) ||
     (item.kind === "rocket" && a.rocketOwned) ||
@@ -404,7 +404,7 @@ function fleetOverflow(
       MAX_FLEET_VEHICLES,
   );
 }
-function fleetRoom(
+export function fleetRoom(
   a: AdventureProgress,
   item: StoreOffer,
   delivered: boolean,
@@ -415,7 +415,7 @@ function fleetRoom(
  * The "no room" answer. The Aircraft Package brings several rides at once,
  * so it says exactly how many to sell before it fits.
  */
-function fleetFull(
+export function fleetFull(
   a?: AdventureProgress,
   item?: StoreOffer,
   delivered = false,

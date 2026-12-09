@@ -22,6 +22,7 @@ import { useRoadsterFx } from "./RoadsterFlight";
 import { fuelInteraction } from "../lib/fuelStops";
 import { hopOffPlan, isFlying, landedHeight } from "../lib/hopOff";
 import { hopOutSpot, nearbyJetDoor } from "../lib/jetCabins";
+import { purchaseBannerText, showPurchaseBanner } from "../lib/purchaseBanner";
 import { rideLabelFor } from "../lib/rideNames";
 import { washLive } from "../lib/carWash";
 import {
@@ -445,7 +446,11 @@ export function buyDisplay(spotId: string) {
     store.setHint(result.message);
     return;
   }
+  const before = store.progress;
   store.updateProgress((prev) => ({ ...prev, ...result.patch }));
+  // The big "🎉 You bought it!" banner, like every other till (lib/transactions.ts).
+  const banner = purchaseBannerText(before, { ...before, ...result.patch }, result.message);
+  if (banner) showPurchaseBanner(banner);
   // The question is answered and the window's work is done: close both.
   useAdventureSession.getState().setConfirmBuy(null);
   useAdventureSession.getState().setViewingDisplay(null);

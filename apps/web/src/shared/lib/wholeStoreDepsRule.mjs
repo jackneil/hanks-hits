@@ -60,6 +60,7 @@ export const OTHER_STORE_HOOKS = Object.freeze([
   "useHelpState",
   "useHillCarry",
   "useMediaLibrary",
+  "usePurchaseBanner",
   "useRoadsterFx",
   "useSea",
   "useShellOverlays",

@@ -21,6 +21,7 @@ import { transact } from "../../lib/transactions";
 import { LONG_BATTERY_UPGRADE } from "../../lib/teslaRoadster";
 import type { AdventurePosition } from "../../lib/adventureTypes";
 import { buyChoice, choicePrice, familyOf, type TeslaChannel, type TeslaFamily } from "../../lib/teslaOrder";
+import { needMoreHint } from "../../lib/buyFeedback";
 import { BATTERY_QUESTION, upgradeableRoadsters, upgradeRoadsterBattery } from "../../lib/roadsterBattery";
 import {
 
@@ -214,8 +215,13 @@ export function RoadsterBatteryCard() {
               type="button"
               className="fw-offer-main"
               data-battery={long ? "long" : "regular"}
-              disabled={short(price(long)) > 0}
-              onClick={() => finish(transact((p) => buyChoice(p, family, channel, at, picked, long)))}
+              aria-disabled={short(price(long)) > 0 ? true : undefined}
+              data-cant-buy={short(price(long)) > 0 ? "" : undefined}
+              onClick={() => {
+                const gap = short(price(long));
+                if (gap > 0) useFourWheeler3dStore.getState().setHint(needMoreHint(gap));
+                else finish(transact((p) => buyChoice(p, family, channel, at, picked, long)));
+              }}
             >
               {short(price(long)) > 0
                 ? `You need ${dollars(short(price(long)))} more`

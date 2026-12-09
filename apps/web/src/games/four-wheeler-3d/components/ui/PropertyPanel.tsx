@@ -8,6 +8,11 @@ import {
 import { useFourWheeler3dStore } from "../../lib/store";
 import { useAdventureSession } from "../../lib/adventureSession";
 import { dollars } from "./ShopPanel";
+import { BuyButton } from "./BuyButton";
+import { moneyBlock } from "../../lib/buyFeedback";
+
+/** What a tap says when you are not standing on the land (or are riding). */
+const WALK_TO_LAND = "Hop off and walk onto this land first! 🚶";
 import {
   BUILDING_LABELS,
   GARAGE_BAYS,
@@ -40,13 +45,13 @@ export function PropertyPanel({ id }: { id: string | null }) {
     <>
       <p>Two building spots, room to grow, and a view all your own.</p>
       {!plot.owned ? (
-        <button
+        <BuyButton
           className="fw-primary"
-          disabled={!manage || progress.money < LAND_PRICE}
-          onClick={() => action("buy")}
+          blocked={!manage ? WALK_TO_LAND : moneyBlock(progress.money, LAND_PRICE)}
+          onBuy={() => action("buy")}
         >
           Buy this land · {dollars(LAND_PRICE)}
-        </button>
+        </BuyButton>
       ) : (
         <>
           <p>
@@ -196,14 +201,14 @@ export function PropertyPanel({ id }: { id: string | null }) {
                 ) : (
                   <div className="fw-build-list">
                     {Object.entries(BUILD_PRICES).map(([type, price]) => (
-                      <button
+                      <BuyButton
                         key={type}
-                        disabled={!manage || progress.money < price}
-                        onClick={() => action("build", slot, type)}
+                        blocked={!manage ? WALK_TO_LAND : moneyBlock(progress.money, price)}
+                        onBuy={() => action("build", slot, type)}
                       >
                         {BUILDING_LABELS[type as keyof typeof BUILD_PRICES]}
                         <small>{dollars(price)}</small>
-                      </button>
+                      </BuyButton>
                     ))}
                   </div>
                 )}
@@ -294,9 +299,9 @@ export function HomePanel() {
       <section>
         <h3>Kitchen</h3>
         <p>A good meal gets you ready for another adventure.</p>
-        <button disabled={p.money < 100} onClick={() => action("home:eat")}>
+        <BuyButton blocked={moneyBlock(p.money, 100)} onBuy={() => action("home:eat")}>
           Eat a meal · $100
-        </button>
+        </BuyButton>
       </section>
       <section>
         <h3>Get some rest</h3>
