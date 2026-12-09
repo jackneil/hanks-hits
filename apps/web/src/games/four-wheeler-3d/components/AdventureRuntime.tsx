@@ -20,6 +20,7 @@ import { atCharger, atGasPump } from "../lib/buckys";
 import { onStuntLane } from "../lib/stuntRamp";
 import { useRoadsterFx } from "./RoadsterFlight";
 import { fuelInteraction } from "../lib/fuelStops";
+import { hopOffPlan, isFlying, landedHeight } from "../lib/hopOff";
 import { rideLabelFor } from "../lib/rideNames";
 import { washLive } from "../lib/carWash";
 import {
@@ -212,8 +213,43 @@ export function parkActive() {
 export function exitVehicle() {
   const store = useFourWheeler3dStore.getState(),
     s = useAdventureSession.getState();
-  if (Math.abs(s.playerSnapshot.speed) > 3) {
-    store.setHint("Slow down before getting off.");
+  // One rule for every ride (lib/hopOff.ts): planes, jets and helicopters
+  // too. High up, Hop off opens the parachute; just above the ground it says
+  // "Land first"; rolling, it says slow down.
+  const me = s.playerSnapshot;
+  const activeId = store.progress.adventure.activeVehicleId;
+  const rideType = (activeId && store.progress.adventure.fleet[activeId]?.type) || "";
+  // (Only while riding: world:exit can also arrive on foot, e.g. to aim.)
+  const flying = ["vehicle", "boat", "aircraft"].includes(store.mode) && isFlying(rideType, store.mode);
+  const plan = hopOffPlan({
+    type: rideType,
+    mode: store.mode,
+    speed: me.speed,
+    altitude: flying ? me.y - Math.max(0, heightAt(me.x, me.z)) - landedHeight(rideType) : 0,
+  });
+  if (plan.kind === "blocked") {
+    store.setHint(plan.hint);
+    return;
+  }
+  if (plan.kind === "parachute") {
+    // Park the aircraft where it is (it settles onto the ground below when
+    // its controller lets go), then float down beside it.
+    parkActive();
+    const x = me.x + Math.cos(me.heading) * 2,
+      z = me.z - Math.sin(me.heading) * 2;
+    // A reload mid-air wakes up on the ground below, never back in the sky.
+    store.updateProgress((p) => ({
+      ...p,
+      adventure: {
+        ...p.adventure,
+        rider: { mode: "foot", position: { x, y: Math.max(0, heightAt(x, z)) + 0.1, z }, heading: me.heading },
+      },
+    }));
+    s.relocate({ x, y: me.y, z }, me.heading);
+    store.setMode("parachute");
+    store.clearNos();
+    s.openPanel(null);
+    store.setHint("\u{1FA82} Parachute open! Your ride lands itself below. Steer toward a clear spot.");
     return;
   }
   // A submarine comes up before anyone climbs out (lib/seaCar.ts).
@@ -953,7 +989,7 @@ export function interact() {
     s.openPanel(destination.kind, i.id);
     return;
   }
-  if (["vehicle", "boat"].includes(store.mode)) exitVehicle();
+  if (["vehicle", "boat", "aircraft"].includes(store.mode)) exitVehicle();
   else store.setHint("Walk closer to a ride, store, or activity.");
 }
 export function AdventureRuntime({ controls }: { controls: GameControls }) {

@@ -9,7 +9,7 @@ import {
   lotToWorld,
   onBuckysLot,
 } from "../lib/buckys";
-import { fuelStopAt } from "../lib/fuelStops";
+import { atFuelDepot, fuelStopAt } from "../lib/fuelStops";
 import { STORE_CATALOGS, STORE_LABELS } from "../lib/catalog";
 import { BUCKYS_GOODS, PUMP_ONLY } from "../lib/buckysGoods";
 import { MUDDYS_GOODS, MUD_SHOP_LIFT_TRUCK, MUD_TREADS, MUD_TRUCKS } from "../lib/mudfestGoods";
@@ -74,10 +74,15 @@ describe("gas only at the stations", () => {
     ]);
   });
 
-  it("never offers fuel or a charge anywhere off a station lot", () => {
+  it("never offers a pump or a charger anywhere off a station lot", () => {
     for (let x = -1900; x <= 1900; x += 23)
-      for (let z = -1900; z <= 1900; z += 23)
-        if (fuelStopAt(x, z)) expect(buckysSiteAt(x, z, 1)).not.toBeNull();
+      for (let z = -1900; z <= 1900; z += 23) {
+        const stop = fuelStopAt(x, z);
+        // Aircraft and army rides also fill up at the airport, the army base
+        // and the Marina (lib/fuelStops.ts FUEL_DEPOTS); cars never do.
+        if (stop === "depot") expect(atFuelDepot(x, z)).toBe(true);
+        else if (stop) expect(buckysSiteAt(x, z, 1)).not.toBeNull();
+      }
   });
 
   it("has working pumps and chargers at Muddy's", () => {
