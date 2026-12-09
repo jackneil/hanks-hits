@@ -85,15 +85,38 @@ describe("bumps are cartoony and harmless", () => {
     expect(touching({ x: 0, y: 0, z: 0, radius: 1 }, { x: 0, y: 30, z: 0, radius: 1 })).toBe(false);
   });
 
-  it("applies a bump from the server and shows the Bonk", () => {
+  it("applies a bump from a player right next to you, and shows the Bonk", async () => {
+    const { setMultiplayerHooks, localPose, remoteBuffers } = await import("../multiplayer/session");
+    const { SnapshotBuffer } = await import("../multiplayer/interpolation");
     const pushes: unknown[] = [];
-    // The layer installs real hooks; here a stand-in records the shove.
-    return import("../multiplayer/session").then(({ setMultiplayerHooks }) => {
-      setMultiplayerHooks({ applyImpulse: (i) => pushes.push(i), mode: () => "foot", remoteHorn: () => {}, hint: () => {} });
-      handleServerMessage({ t: "b", from: "abcdefghij", dx: 1, dz: 0, s: 0.5 }, 1000);
-      expect(pushes).toHaveLength(1);
-      expect(useMultiplayerStore.getState().bonk).toMatchObject({ startedAt: 1000, onFoot: true });
-    });
+    setMultiplayerHooks({ applyImpulse: (i) => pushes.push(i), mode: () => "foot", remoteHorn: () => {}, hint: () => {} });
+    Object.assign(localPose, { x: 0, y: 0, z: 0 });
+    const near = new SnapshotBuffer();
+    near.push({ at: 0, x: 2, y: 0, z: 0, h: 0, v: 5, a: "ride" });
+    remoteBuffers.set("abcdefghij", near);
+    const far = new SnapshotBuffer();
+    far.push({ at: 0, x: 40, y: 0, z: 0, h: 0, v: 5, a: "ride" });
+    remoteBuffers.set("farfarfarf", far);
+    const ghost = new SnapshotBuffer();
+    ghost.push({ at: 0, x: 1, y: 0, z: 0, h: 0, v: 0, a: "hidden" });
+    remoteBuffers.set("hiddenhidd", ghost);
+
+    handleServerMessage({ t: "b", from: "farfarfarf", dx: 1, dz: 0, s: 1 }, 1000);
+    handleServerMessage({ t: "b", from: "hiddenhidd", dx: 1, dz: 0, s: 1 }, 1000);
+    handleServerMessage({ t: "b", from: "nobodyyyyy", dx: 1, dz: 0, s: 1 }, 1000);
+    expect(pushes).toHaveLength(0);
+
+    handleServerMessage({ t: "b", from: "abcdefghij", dx: 1, dz: 0, s: 0.5 }, 1000);
+    expect(pushes).toHaveLength(1);
+    expect(useMultiplayerStore.getState().bonk).toMatchObject({ startedAt: 1000, onFoot: true });
+    // Still seeing stars: no second shove.
+    handleServerMessage({ t: "b", from: "abcdefghij", dx: 1, dz: 0, s: 0.5 }, 1500);
+    expect(pushes).toHaveLength(1);
+    // Muted players cannot bump you either.
+    useMultiplayerStore.setState({ bonk: null });
+    toggleMute("abcdefghij");
+    handleServerMessage({ t: "b", from: "abcdefghij", dx: 1, dz: 0, s: 0.5 }, 5000);
+    expect(pushes).toHaveLength(1);
   });
 });
 

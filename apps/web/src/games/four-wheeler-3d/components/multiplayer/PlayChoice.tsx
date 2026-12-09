@@ -133,6 +133,10 @@ export function PlayChoice({
   const error = useMultiplayerStore((s) => s.error);
   const [pin, setPin] = useState("");
   const [rejections, setRejections] = useState(0);
+  // The "pick a different one" note belongs to the name that was refused:
+  // it goes away as soon as the kid picks or types another one.
+  const [refusedName, setRefusedName] = useState<string | null>(null);
+  const nickname = useMultiplayerStore((s) => s.nickname);
   const waiting = useRef(false);
 
   // In the room: into the world we go.
@@ -142,15 +146,16 @@ export function PlayChoice({
       onStart();
     }
   }, [status, onStart]);
-  const nameRejected = rejections > 0 || error === "name";
+  const nameRejected = refusedName !== null ? refusedName === nickname : error === "name";
 
   const join = (how: JoinHow) => {
     const name = checkName(useMultiplayerStore.getState().nickname);
     if (!name.ok) {
       setRejections((n) => n + 1);
+      setRefusedName(useMultiplayerStore.getState().nickname);
       return;
     }
-    setRejections(0);
+    setRefusedName(null);
     setNickname(name.name);
     waiting.current = true;
     startMultiplayer(how, { pin: how === "pin" ? pin : undefined });
@@ -166,7 +171,7 @@ export function PlayChoice({
   if (view === "menu")
     return (
       <div className="fw-mp-choices">
-        <button autoFocus aria-label="▶ Play!" className="fw-start-play fw-mp-choice" onClick={() => { stopMultiplayer(); onStart(); }}>
+        <button autoFocus className="fw-start-play fw-mp-choice" onClick={() => { stopMultiplayer(); onStart(); }}>
           🙋 Play by myself <span aria-hidden="true">↗</span>
         </button>
         <button className="fw-start-play fw-mp-choice" onClick={() => setView("friends")}>

@@ -141,12 +141,33 @@ describe("brute force and rate limits", () => {
     expect(last(later.conn, "no")!.code).toBe("bad_pin");
   });
 
-  it("slows every guess down when the whole server sees too many wrong PINs", () => {
+  it("slows guessers down when the whole server sees too many wrong PINs, but never locks out real players", () => {
     const { join } = setup({ limits: { pinFailuresGlobalPerWindow: 3 } });
-    for (let i = 0; i < 3; i++) join(`7.0.0.${i}`).send({ t: "join", how: "pin", pin: "111111", ...me });
-    const next = join("7.0.0.99");
-    next.send({ t: "join", how: "pin", pin: "111111", ...me });
-    expect(last(next.conn, "no")!.code).toBe("slow");
+    const host = join("7.7.7.7");
+    host.send({ t: "join", how: "new", ...me });
+    const pin = last(host.conn, "hi")!.pin!;
+    const wrong = pin === "111111" ? "222222" : "111111";
+    for (let i = 0; i < 3; i++) join(`7.0.0.${i}`).send({ t: "join", how: "pin", pin: wrong, ...me });
+    // A guesser who already missed waits...
+    const again = join("7.0.0.0");
+    again.send({ t: "join", how: "pin", pin: wrong, ...me });
+    expect(last(again.conn, "no")!.code).toBe("slow");
+    // ...but a kid with the right PIN and no misses still gets in.
+    const friend = join("7.9.9.9");
+    friend.send({ t: "join", how: "pin", pin, ...me });
+    expect(last(friend.conn, "hi")!.pin).toBe(pin);
+  });
+
+  it("counts a whole IPv6 /64 as one address", async () => {
+    const { ipKey } = await import("../multiplayer/server/hub");
+    expect(ipKey("2001:db8:1:2:aaaa::1")).toBe(ipKey("2001:0db8:0001:0002:ffff:ffff:ffff:ffff"));
+    expect(ipKey("2001:db8:1:2::1")).not.toBe(ipKey("2001:db8:1:3::1"));
+    expect(ipKey("::ffff:203.0.113.9")).toBe("203.0.113.9");
+    const { hub, join } = setup({ limits: { socketsPerIp: 2 } });
+    join("2001:db8:1:2::1");
+    join("2001:db8:1:2::2");
+    expect(hub.admit("2001:db8:1:2::3")).toBe(false);
+    expect(hub.admit("2001:db8:1:3::1")).toBe(true);
   });
 
   it("limits new rooms per IP", () => {
@@ -278,6 +299,21 @@ describe("chat", () => {
     expect(last(b.conn, "c")!.text).toBe("Race me to the farm!");
     expect(last(a.conn, "no")!.code).toBe("chat_blocked");
     expect(b.conn.got.some((m) => m.t === "no")).toBe(false);
+  });
+
+  it("blocks a phone number sent a few digits at a time", () => {
+    const { join, advance } = setup();
+    const a = join("1.0.0.1"), b = join("1.0.0.2");
+    a.send({ t: "join", how: "new", ...me });
+    b.send({ t: "join", how: "pin", pin: last(a.conn, "hi")!.pin!, ...me });
+    a.send({ t: "c", text: "555" });
+    advance(2000);
+    a.send({ t: "c", text: "123-4" });
+    expect(b.conn.got.filter((m) => m.t === "c").map((m) => (m as { text: string }).text)).toEqual(["555"]);
+    expect(last(a.conn, "no")!.code).toBe("chat_blocked");
+    advance(61_000);
+    a.send({ t: "c", text: "I have 3 trucks" });
+    expect(last(b.conn, "c")!.text).toBe("I have 3 trucks");
   });
 
   it("allows typed chat in public rooms by default (flag ON)", () => {

@@ -25,7 +25,21 @@ import {
   type RoomKind,
   type ServerMessage,
 } from "../protocol";
-import { checkChat, checkName } from "../textFilter";
+import { checkChat, checkName, numberDigits } from "../textFilter";
+
+/**
+ * The key an address is counted under. An IPv6 user usually controls a whole
+ * /64, so the limits count the /64, not each address in it.
+ */
+export function ipKey(ip: string): string {
+  const raw = ip.trim().toLowerCase().replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, "");
+  if (!raw.includes(":")) return raw;
+  const [head, tail = ""] = raw.split("::");
+  const left = head ? head.split(":") : [];
+  const right = raw.includes("::") && tail ? tail.split(":") : [];
+  const groups = raw.includes("::") ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
 
 export type Conn = {
   /** Send one already-serialized frame. */
@@ -53,6 +67,8 @@ type Member = {
   lastHorn: number;
   lastBump: number;
   pinFailures: number;
+  /** Digits sent in number-only chat lines lately (a phone number split up). */
+  digits: { at: number; n: number }[];
 };
 
 type Room = {
@@ -109,11 +125,13 @@ export class PlayHub {
   }
 
   /** May one more socket from this IP connect? */
-  admit(ip: string): boolean {
+  admit(address: string): boolean {
+    const ip = ipKey(address);
     return this.members.size < this.limits.socketsTotal && (this.ipSockets.get(ip) ?? 0) < this.limits.socketsPerIp;
   }
 
-  connect(conn: Conn, ip: string): string {
+  connect(conn: Conn, address: string): string {
+    const ip = ipKey(address);
     let id = this.playerId();
     while (this.members.has(id)) id = this.playerId();
     const now = this.now();
@@ -121,7 +139,7 @@ export class PlayHub {
       id, conn, ip, room: null, name: "", r: "foot", p: "#e0241f", state: null,
       tokens: this.limits.messageBurst, tokensAt: now, strikes: [],
       lastState: -Infinity, lastChat: -Infinity, lastEmote: -Infinity, lastHorn: -Infinity,
-      lastBump: -Infinity, pinFailures: 0,
+      lastBump: -Infinity, pinFailures: 0, digits: [],
     });
     this.ipSockets.set(ip, (this.ipSockets.get(ip) ?? 0) + 1);
     return id;
@@ -190,6 +208,13 @@ export class PlayHub {
         const checked = checkChat(msg.text);
         // Only the sender hears about a blocked line. Its words go nowhere.
         if (!checked.ok) return this.refuse(m, "chat_blocked");
+        // A phone number sent a few digits at a time ("555", "123", "4567").
+        const digits = numberDigits(msg.text);
+        if (digits) {
+          m.digits = m.digits.filter((d) => now - d.at < 60_000);
+          m.digits.push({ at: now, n: digits });
+          if (m.digits.reduce((sum, d) => sum + d.n, 0) >= 5) return this.refuse(m, "chat_blocked");
+        }
         return this.broadcast(room, { t: "c", id: m.id, text: checked.text });
       }
       case "b": {
@@ -294,7 +319,10 @@ export class PlayHub {
   private joinPin(m: Member, pin: string, now: number) {
     const fails = this.recent(this.ipPinFailures, m.ip, now);
     this.globalPinFailures = this.globalPinFailures.filter((t) => now - t < this.limits.windowMs);
-    if (fails.length >= this.limits.pinFailuresPerIpPerWindow || this.globalPinFailures.length >= this.limits.pinFailuresGlobalPerWindow)
+    // The server-wide cap slows guessers only: an address with no wrong PIN
+    // lately still gets in, so nobody can lock every kid out of PIN games.
+    const guessing = fails.length > 0 || m.pinFailures > 0;
+    if (fails.length >= this.limits.pinFailuresPerIpPerWindow || (guessing && this.globalPinFailures.length >= this.limits.pinFailuresGlobalPerWindow))
       return this.refuse(m, "slow");
     const room = this.pins.get(pin);
     if (!room || now - room.createdAt > this.limits.pinTtlMs) {

@@ -22,7 +22,10 @@ import {
 } from "./protocol";
 import { SnapshotBuffer } from "./interpolation";
 import { remoteTargets } from "./fireGuard";
-import { bumpImpulse, type Stumble } from "./bump";
+import { bumpImpulse, STUMBLE_MS, type Stumble } from "./bump";
+
+/** A bump only counts from a player this close to you (your own view), meters. */
+const BUMP_TOUCH_RANGE = 8;
 import { suggestNickname } from "./nicknames";
 import { fetchLiveTicket } from "@/shared/live/playTicket";
 
@@ -95,6 +98,10 @@ let retries = 0;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let chatKey = 0;
 let joined = false;
+/** Reconnecting by ourselves after a drop (not the kid typing a PIN). */
+let rejoining = false;
+/** Bumped by every open() and hang-up, so a stale ticket never opens a socket. */
+let generation = 0;
 
 export function setPresenceSource(source: () => { ride: RideType; paint: string }) {
   ride = source;
@@ -126,6 +133,7 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
   switch (msg.t) {
     case "hi": {
       joined = true;
+      rejoining = false;
       retries = 0;
       const roster: Record<string, PublicPlayer> = {};
       for (const p of msg.players) roster[p.id] = p;
@@ -187,6 +195,14 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
       return;
     }
     case "b": {
+      // Checked here too, whatever the server let through: not from someone
+      // you muted, not from someone you cannot see, only from someone right
+      // next to you, and not again while you are still seeing stars.
+      if (state.muted[msg.from]) return;
+      const from = remoteBuffers.get(msg.from)?.sample(now);
+      if (!from || from.a === "hidden") return;
+      if (Math.hypot(from.x - localPose.x, from.z - localPose.z) > BUMP_TOUCH_RANGE) return;
+      if (state.bonk && now - state.bonk.startedAt < STUMBLE_MS) return;
       const impulse = bumpImpulse(hooks.mode(), msg);
       if (!impulse) return;
       hooks.applyImpulse(impulse);
@@ -201,7 +217,11 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
       }
       // Refused before getting in: show why and hang up.
       if (!joined) {
-        useMultiplayerStore.setState({ status: "error", error: msg.code });
+        // Coming back to a PIN game that ended meanwhile (a deploy, or the
+        // room sat empty): say so, rather than "check the numbers".
+        const ended = rejoining && msg.code === "bad_pin";
+        if (ended) joinRequest = null;
+        useMultiplayerStore.setState({ status: "error", error: ended ? "ended" : msg.code });
         hangUp();
       } else hooks.hint(REFUSALS[msg.code]);
       return;
@@ -221,11 +241,13 @@ function hangUp() {
 
 async function open() {
   hangUp();
+  const mine = ++generation;
   joined = false;
   useMultiplayerStore.setState({ status: "connecting", error: null });
   try {
     const ticket = await fetchLiveTicket();
-    if (!joinRequest) return;
+    // Leave (or another join) happened while we waited for the ticket.
+    if (!joinRequest || mine !== generation) return;
     const url = `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${PLAY_PATH}`;
     const ws = new WebSocket(url, [PLAY_PROTOCOL, `ticket.${ticket}`]);
     socket = ws;
@@ -262,6 +284,7 @@ async function open() {
 function lost() {
   const wasIn = joined;
   joined = false;
+  if (wasIn) rejoining = true;
   for (const id of [...remoteBuffers.keys()]) forget(id);
   if (!joinRequest) return;
   if (retries >= 5) {
@@ -276,6 +299,7 @@ function lost() {
 /** Join a room: a new PIN game, a friend's PIN, or everybody. */
 export function startMultiplayer(how: JoinHow, options: { pin?: string } = {}) {
   joinRequest = { how, pin: options.pin };
+  rejoining = false;
   retries = 0;
   useMultiplayerStore.setState({ ...initial, how, nickname: useMultiplayerStore.getState().nickname, status: "connecting" });
   void open();
@@ -284,6 +308,8 @@ export function startMultiplayer(how: JoinHow, options: { pin?: string } = {}) {
 /** Leave the room (Leave game, the start screen, leaving the page). */
 export function stopMultiplayer() {
   joinRequest = null;
+  rejoining = false;
+  generation++;
   hangUp();
   for (const id of [...remoteBuffers.keys()]) forget(id);
   useMultiplayerStore.setState({ ...initial, nickname: useMultiplayerStore.getState().nickname });

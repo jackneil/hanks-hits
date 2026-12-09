@@ -131,7 +131,7 @@ export const RIDE_TYPES = [
   "teslax", "teslay", "cybertruck", "kingofsea",
   // Water and air (lib/catalog.ts).
   "boat", "pontoon", "jetski", "canoe", "sailboat", "tugboat", "minifishingboat", "fishingboat",
-  "yacht", "plane", "heli", "biplane", "chopper", "jet",
+  "yacht", "plane", "heli", "biplane", "chopper", "jet", "airliner",
   // Army (lib/armyCatalog.ts MILITARY).
   "army-tank", "army-lighttank", "army-ifv", "army-apc", "army-humvee", "army-truck", "army-mrap",
   "army-artillery", "army-missiletruck", "army-aaturret", "army-mortar", "army-attackheli",

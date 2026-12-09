@@ -19,18 +19,26 @@ afterEach(() => {
   useFourWheeler3dStore.setState({ hasStarted: false });
 });
 
+/** Hank: the three choices appear when you tap Start, before the world starts. */
+function openChoices() {
+  render(<StartScreen />);
+  expect(screen.queryByRole("button", { name: /Play with friends/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "▶ Play!" }));
+  expect(useFourWheeler3dStore.getState().hasStarted).toBe(false);
+}
+
 describe("three ways to play", () => {
-  it("shows the three big choices", () => {
-    render(<StartScreen />);
-    expect(screen.getByRole("button", { name: "▶ Play!" })).toHaveTextContent("🙋 Play by myself");
+  it("shows the three big choices after tapping Start", () => {
+    openChoices();
+    expect(screen.getByRole("button", { name: /Play by myself/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Play with friends/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Play with everybody/ })).toBeInTheDocument();
   });
 
   it("Play by myself starts the game with no networking at all", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    render(<StartScreen />);
-    fireEvent.click(screen.getByRole("button", { name: "▶ Play!" }));
+    openChoices();
+    fireEvent.click(screen.getByRole("button", { name: /Play by myself/ }));
     expect(useFourWheeler3dStore.getState().hasStarted).toBe(true);
     expect(useMultiplayerStore.getState().status).toBe("off");
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -38,7 +46,7 @@ describe("three ways to play", () => {
   });
 
   it("friends: start a new game or join with a PIN, with the nickname warning", () => {
-    render(<StartScreen />);
+    openChoices();
     fireEvent.click(screen.getByRole("button", { name: /Play with friends/ }));
     expect(screen.getByText(NAME_WARNING)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start a new game/ })).toBeInTheDocument();
@@ -48,14 +56,14 @@ describe("three ways to play", () => {
   });
 
   it("everybody: tells the kid what other players can see", () => {
-    render(<StartScreen />);
+    openChoices();
     fireEvent.click(screen.getByRole("button", { name: /Play with everybody/ }));
     expect(screen.getByText(/Other players can see your character/)).toBeInTheDocument();
     expect(screen.getByText(NAME_WARNING)).toBeInTheDocument();
   });
 
   it("deletes a bad word from the nickname as it is typed, with a gentle note", () => {
-    render(<StartScreen />);
+    openChoices();
     fireEvent.click(screen.getByRole("button", { name: /Play with friends/ }));
     const box = screen.getByLabelText(NAME_WARNING) as HTMLInputElement;
     fireEvent.change(box, { target: { value: `Cool ${rot("shpx")}` } });
@@ -66,13 +74,16 @@ describe("three ways to play", () => {
   });
 
   it("says let's pick a different one for a nickname that is not allowed", () => {
-    render(<StartScreen />);
+    openChoices();
     fireEvent.click(screen.getByRole("button", { name: /Play with friends/ }));
     const box = screen.getByLabelText(NAME_WARNING) as HTMLInputElement;
     fireEvent.change(box, { target: { value: "Maple Street" } });
     fireEvent.click(screen.getByRole("button", { name: /Start a new game/ }));
     expect(screen.getByRole("alert")).toHaveTextContent("Let's pick a different one!");
     expect(useMultiplayerStore.getState().status).toBe("off");
+    // Picking another name clears the note.
+    fireEvent.click(screen.getAllByRole("button").find((b) => b.classList.contains("fw-mp-chip"))!);
+    expect(screen.queryByText(/Let's pick a different one/)).not.toBeInTheDocument();
   });
 });
 

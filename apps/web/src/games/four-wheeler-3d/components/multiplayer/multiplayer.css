@@ -172,7 +172,7 @@ body:has(.fw-mp-hud) .fw-location {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 45;
+  z-index: 46; /* just over the adventure HUD (.fw-ui, 45) and its top shade */
 }
 .fw-mp-hud button,
 .fw-mp-hud input,
@@ -180,10 +180,14 @@ body:has(.fw-mp-hud) .fw-location {
 .fw-mp-hud section {
   pointer-events: auto;
 }
-/* Under the shell header and its 44px leaderboard bar (GameShell). */
+/* Under the shell header and its Share gameplay / Leaderboard bar
+   (GameShell --shell-bar-h). */
+.fw-mp-hud {
+  --fw-mp-top: calc(var(--shell-header-h, 44px) + var(--shell-bar-h, 0px));
+}
 .fw-mp-top {
   position: absolute;
-  top: calc(var(--shell-header-h, 44px) + 52px);
+  top: calc(var(--fw-mp-top) + 8px);
   left: 10px;
   display: flex;
   flex-direction: column;
@@ -234,7 +238,7 @@ body:has(.fw-mp-hud) .fw-location {
 .fw-mp-recent {
   position: absolute;
   left: 66px;
-  top: calc(var(--shell-header-h, 44px) + 166px);
+  top: calc(var(--fw-mp-top) + 122px);
   max-width: min(320px, 60vw);
   margin: 0;
   padding: 0;
@@ -267,7 +271,7 @@ body:has(.fw-mp-hud) .fw-location {
 .fw-mp-chatbutton {
   position: absolute;
   left: 10px;
-  top: calc(var(--shell-header-h, 44px) + 166px);
+  top: calc(var(--fw-mp-top) + 122px);
   width: 48px;
   height: 48px;
   border: 0;
@@ -280,7 +284,7 @@ body:has(.fw-mp-hud) .fw-location {
 .fw-mp-chat {
   position: absolute;
   left: 10px;
-  top: calc(var(--shell-header-h, 44px) + 222px);
+  top: calc(var(--fw-mp-top) + 178px);
   bottom: 12px;
   width: min(360px, calc(100vw - 20px));
   overflow-y: auto;
@@ -359,6 +363,7 @@ body:has(.fw-mp-hud) .fw-location {
   cursor: pointer;
 }
 .fw-mp-bubble {
+  width: max-content;
   max-width: 220px;
   padding: 6px 10px;
   border-radius: 14px;

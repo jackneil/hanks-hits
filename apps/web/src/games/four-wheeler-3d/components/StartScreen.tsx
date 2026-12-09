@@ -11,10 +11,11 @@ export function StartScreen() {
     p = useFourWheeler3dStore((s) => s.progress);
   // A phone sees the on-screen controls note instead of the key chips.
   const isCoarse = useCoarsePointer();
-  // Hank's three ways to play (components/multiplayer/PlayChoice.tsx).
-  const [view, setView] = useState<PlayView>("menu");
+  // Hank: tapping Start shows the three ways to play, before the world
+  // starts (components/multiplayer/PlayChoice.tsx).
+  const [view, setView] = useState<PlayView | "start">("start");
   const begin = useCallback(() => start(true), [start]);
-  const menu = view === "menu";
+  const menu = view === "menu" || view === "start";
   return (
     <div
       className="fw-start"
@@ -45,12 +46,25 @@ export function StartScreen() {
         <ReadAloudButton
           className="fw-start-narration"
           text={
-            menu
-              ? "Welcome to Hank County. Pick how to play. Play by myself is just you. Play with friends gives you a secret six number PIN to share, or lets you type a friend's PIN. Play with everybody puts you in a big world with other players. On a phone, hold Gas to drive and use the left and right arrows to steer. On a keyboard, use the arrow keys to drive, E to use something, M for your map, and P for your phone."
+            view === "start"
+              ? "Welcome to Hank County. Tap Start your adventure, then pick how to play: by yourself, with friends, or with everybody. On a phone, hold Gas to drive and use the left and right arrows to steer. Tap Use beside a ride or building. On a keyboard, use the arrow keys to drive, E to use something, M for your map, and P for your phone."
+              : menu
+              ? "Pick how to play. Play by myself is just you. Play with friends gives you a secret six number PIN to share, or lets you type a friend's PIN. Play with everybody puts you in a big world with other players. On a phone, hold Gas to drive and use the left and right arrows to steer. On a keyboard, use the arrow keys to drive, E to use something, M for your map, and P for your phone."
               : "Pick a fun nickname. Do not use your real name! Tap Suggest another for a new idea. Never tell other players your real name, where you live, your school, or your age."
           }
         />
-        <PlayChoice view={view} setView={setView} onStart={begin} />
+        {view === "start" ? (
+          <button
+            autoFocus
+            aria-label="▶ Play!"
+            className="fw-start-play"
+            onClick={() => setView("menu")}
+          >
+            Start your adventure <span aria-hidden="true">↗</span>
+          </button>
+        ) : (
+          <PlayChoice view={view} setView={setView} onStart={begin} />
+        )}
         {menu && (
           <>
             <div className="fw-start-save">

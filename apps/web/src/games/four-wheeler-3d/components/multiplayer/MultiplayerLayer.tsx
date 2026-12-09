@@ -50,6 +50,8 @@ import {
 const TAG_RANGE = 160;
 const HIDDEN_Y = -5000;
 const look = new THREE.Vector3();
+/** A remote body moving faster than this (m/s) passes through you. */
+const MAX_SOLID_SPEED = 25;
 /** Remote players you are still overlapping (ghosts): no bumps with them yet. */
 const ghosts = new Set<string>();
 const BIKES = new Set(["moto", "bike", "kids", "bmx", "cruiser", "mtb", "road", "ebike", "emtb", "supere"]);
@@ -177,7 +179,9 @@ function LocalPresence() {
       const half = rideHalf(me.ride);
       // The longer half of your ride plus a little: the collision stops you
       // right at their edge, so "touching" starts just before it.
-      const mine = { x: p.x, y: p.y, z: p.z, radius: Math.max(half[0], half[2]) + 0.35 };
+      // A short look-ahead at speed: the collision stops you within a frame,
+      // so the bump is caught as you arrive, not after you have stopped.
+      const mine = { x: p.x, y: p.y, z: p.z, radius: Math.max(half[0], half[2]) + 0.35 + Math.min(1.5, speed * 0.12) };
       for (const [id, target] of remoteTargets) {
         if (ghosts.has(id) || !touching(mine, target)) continue;
         const dx = target.x - p.x, dz = target.z - p.z;
@@ -269,6 +273,7 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
   // A player who appears right on top of you (everyone starts at the garage)
   // is a ghost until you are apart; only then do you bump into each other.
   const solid = useRef(false);
+  const lastPose = useRef<{ x: number; y: number; z: number } | null>(null);
   const [now, setNow] = useState(() => performance.now());
   const ride: RideType = player && isRideType(player.r) ? player.r : "foot";
   const half = rideHalf(ride);
@@ -305,10 +310,21 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
     g.rotation.set(0, pose.h, 0);
     const me = playerPos.current;
     const myHalf = rideHalf(localRide());
-    const apart = Math.hypot(pose.x - me.x, pose.z - me.z) > Math.max(half[0], half[2]) + Math.max(myHalf[0], myHalf[2]) + 0.5 || Math.abs(pose.y - me.y) > 4;
-    const overlapping = Math.hypot(pose.x - me.x, pose.z - me.z) < 0.5 * (Math.min(half[0], half[2]) + Math.min(myHalf[0], myHalf[2]));
+    const reach = Math.max(half[0], half[2]) + Math.max(myHalf[0], myHalf[2]);
+    const gap = Math.hypot(pose.x - me.x, pose.z - me.z);
+    const apart = gap > reach + 0.5 || Math.abs(pose.y - me.y) > 4;
+    // Any overlap at all (somebody appears on top of you, or parks on you):
+    // a ghost until you are apart, so nobody is ever trapped or launched.
+    const overlapping = gap < reach * 0.8 && Math.abs(pose.y - me.y) <= 4;
+    // A body sliding faster than any ride drives (a teleport, a jet passing
+    // low, or a cheat) must not hit you at that speed either.
+    const last = lastPose.current;
+    const moved = last ? Math.hypot(pose.x - last.x, pose.y - last.y, pose.z - last.z) / Math.max(dt, 1e-3) : 0;
+    lastPose.current = { x: pose.x, y: pose.y, z: pose.z };
+    const tooFast = moved > MAX_SOLID_SPEED || pose.a === "fly";
     if (apart) solid.current = true;
     else if (overlapping) solid.current = false;
+    if (tooFast) solid.current = false;
     if (solid.current) ghosts.delete(id);
     else ghosts.add(id);
     if (rb && rb.isEnabled() !== solid.current) rb.setEnabled(solid.current);

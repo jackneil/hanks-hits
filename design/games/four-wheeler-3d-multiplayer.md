@@ -28,7 +28,8 @@ Later rules from Hank and Jack (the dad, who owns the servers):
 
 ## Core Loop
 
-1. Start screen: three big buttons. 🙋 Play by myself / 👫 Play with friends /
+1. Start screen: tap **Start your adventure**, and before the world starts the
+   three big buttons appear: 🙋 Play by myself / 👫 Play with friends /
    🌎 Play with everybody.
 2. Friends: pick a nickname, then **Start a new game** (you get a PIN) or **Join
    with a PIN** (a big phone-style number pad, digits only).
@@ -86,7 +87,8 @@ MultiplayerHud.tsx (PIN, chat)                            -> multiplayer/server/
 - **Collisions:** each remote player has a `kinematicPosition` Rapier body
   (capsule on foot, box in a ride) that follows the interpolated pose, so your
   own physics bumps into it. Somebody who appears right on top of you
-  (everyone starts at the garage) is a ghost until you are apart.
+  (everyone starts at the garage), or any body moving faster than 25 m/s or
+  flying, is a ghost: you pass through it, so nobody is trapped or launched.
 - **Client authority:** each client owns its own player. Nobody can move or
   hurt anybody else; a bump is a *request* the victim's own game turns into a
   small shove.
@@ -123,7 +125,8 @@ every outbound message and fails on any other field.
 1. **Nicknames** (`multiplayer/textFilter.ts` `checkName`, client and server):
    2..16 characters, letters, digits, spaces and a few single-code-point emoji
    only. Rejected: bad words (with leetspeak), emails, URLs, `www`, @handles,
-   5+ digits, street words (street, st, road, rd, ave, ...), "my name is". A
+   5+ digits, birth years (1980-2039), street words (street, st, road, rd,
+   ave, ...), "my name is". A
    rejection says "Let's pick a different one!" and offers suggestions.
    Suggestions are "Adjective Animal 42" from curated lists.
 2. **Bad words:** a curated list (`multiplayer/blocklist.ts`, ROT13-encoded so
@@ -139,7 +142,12 @@ every outbound message and fails on any other field.
    digits, spaced or dashed, or number words), emails, links, @handles, social
    apps (snap, insta, discord, tiktok, ...), street addresses, and questions
    like "where do you live", "how old are you", "send a pic", "what school",
-   "don't tell your parents". Blocked lines are never sent on; only the sender
+   "don't tell your parents", gaming handles (roblox, fortnite, xbox, ...),
+   "what state are you in", "wya". Digits in any script count as digits, and
+   number-only lines are added up over a minute, so a phone number sent in
+   pieces is caught. Every invisible character (format, combining, tag,
+   blank-looking letters) is stripped before any check. Blocked lines are
+   never sent on; only the sender
    sees "That message isn't allowed. Keep personal stuff private! 🛡️".
 4. **Chat:** typed chat in PIN rooms always; in public rooms while
    `MULTIPLAYER_PUBLIC_FREE_CHAT` is on (default). Quick chat (32 friendly
@@ -150,7 +158,9 @@ every outbound message and fails on any other field.
 6. **No storage, no logs:** chat, names and positions are relayed in memory
    only. Nothing is written to the database or the console (errors log only an
    error name).
-7. **No hurting anyone:** bumps are a capped shove (≤4 m/s on foot, ≤2.5 m/s in
+7. **No hurting anyone:** a bump is only applied if the bumper is visible, not
+   muted, within 8 m in *your own* view, and you are not already stumbling;
+   the server also checks 14 m between relayed positions. Bumps are a capped shove (≤4 m/s on foot, ≤2.5 m/s in
    a ride) or a 1.4 s stumble with stars and a "Bonk! 💫" puff, then you pop
    back up. No damage, no health, no death.
 8. **No shooting players:** every trigger (hunting rifle and bow, army rifle on
@@ -182,9 +192,9 @@ every outbound message and fails on any other field.
 | Chat (typed or quick) | 1 per 1.5 s, 120 chars |
 | Emote / horn / bump | 1 per 1 s / 0.8 s / 0.4 s |
 | Bump range (relayed positions) | 14 m |
-| Sockets | 24 per IP, 1500 in total |
+| Sockets | 24 per IP (an IPv6 /64 counts as one IP), 1500 in total |
 | Rooms | 1000 in total; 6 new PIN rooms per IP per 10 min |
-| Wrong PINs | 5 per socket (then closed), 8 per IP per 10 min, 400 server-wide per 10 min |
+| Wrong PINs | 5 per socket (then closed), 8 per IP per 10 min; past 400 server-wide per 10 min, only addresses that already missed are slowed |
 | Empty PIN room | kept 2 min (a dropped phone can come back), then the PIN expires |
 | PIN lifetime | 6 h after the room was made (no new joins after that) |
 | Heartbeat | ping every 15 s, a missed pong drops the socket |
@@ -194,6 +204,13 @@ some room with probability 1/10,000. One IP gets 8 wrong guesses per 10 min
 (about 1,150 a day: an 11% chance a day of landing in *some* stranger's room,
 where it would see nicknames and chat, never identity). The server-wide cap of
 400 wrong guesses per 10 min bounds a botnet to about 58,000 guesses a day.
+
+## Open decision (Jack)
+
+A typed nickname can still be a real first and last name ("Sam Smith"); the
+filter cannot tell. The warning says not to, birth years and "my name is" are
+blocked. If that is not enough for "Play with everybody", the simple fix is:
+public rooms only accept the suggested names (or one word plus a number).
 
 ## Environment (Jack)
 

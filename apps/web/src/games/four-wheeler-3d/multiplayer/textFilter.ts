@@ -49,12 +49,32 @@ const LEET: Record<string, string> = {
   "$": "s", "7": "t", "+": "t", "8": "b", "9": "g",
 };
 
-/** Invisible and direction-flipping characters a trick could hide in. */
-const INVISIBLE = /[\u0000-\u001f\u007f-\u009f­͏؜ᅟᅠ឴឵᠎​-‏‪-‮⁠-⁯ㅤ︀-︎﻿]/g;
+/**
+ * Invisible, joining and direction-flipping characters a trick could hide
+ * in: every format and combining mark (Cf, Mn, Me, which covers tag
+ * characters, zero-width joiners and variation selectors), controls,
+ * private-use and unassigned code points, and the blank-looking letters
+ * (Hangul fillers, the braille blank). Only the emoji presentation selector
+ * U+FE0F stays, so emoji look right.
+ */
+const INVISIBLE = /[\p{Cf}\p{Mn}\p{Me}\p{Cc}\p{Co}\p{Cn}\u115F\u1160\u2800\u3164\uFFA0]/gu;
+
+/** Digits from any script ("٥", "５") become plain 0-9. */
+function asciiDigits(text: string): string {
+  return text.replace(/\p{Nd}/gu, (ch) => {
+    const cp = ch.codePointAt(0)!;
+    // Unicode keeps every decimal digit set as 0-9 in a row: find its zero.
+    let zero = cp;
+    while (zero > cp - 9 && /\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero--;
+    return String((cp - zero) % 10);
+  });
+}
 
 /** Strip invisible characters and normalize Unicode. Every check starts here. */
 export function sanitize(text: string): string {
-  return text.normalize("NFKC").replace(INVISIBLE, "");
+  return asciiDigits(
+    text.normalize("NFKC").replace(INVISIBLE, (ch) => (ch === "\uFE0F" ? ch : /\p{Cc}/u.test(ch) ? " " : "")),
+  );
 }
 
 /** One word as the filter sees it: lowercase, no accents, no leetspeak. */
@@ -223,7 +243,7 @@ export function phraseText(text: string): string {
     .join(" ");
 }
 
-const SOCIAL = /\b(snap|snapchat|snapchats|insta|instagram|discord|tiktok|whatsapp|kik|telegram|facebook|fb|twitter|skype|facetime|gmail|hotmail|outlook|icloud|irl|dms)\b/;
+const SOCIAL = /\b(snap|snapchat|snapchats|insta|instagram|discord|tiktok|whatsapp|kik|telegram|facebook|fb|twitter|skype|facetime|gmail|hotmail|outlook|icloud|yahoo|aol|irl|dms|roblox|fortnite|minecraft|xbox|psn|playstation|steam|epic|youtube|twitch|gamertag|username)\b/;
 const STREET_SUFFIX = "street|st|road|rd|avenue|ave|lane|ln|drive|dr|court|ct|boulevard|blvd|way|place|pl|circle|cir|highway|hwy|parkway|pkwy|terrace|trail";
 const PERSONAL_PHRASES: RegExp[] = [
   /\bwhat is your (address|addy|number|phone|cell|email|school|age|last name|real name|full name|name|snap|insta|username|user name)\b/,
@@ -236,6 +256,11 @@ const PERSONAL_PHRASES: RegExp[] = [
   /\bwhere is your (house|home|school)\b/,
   /\bwhere (do|does) you go to school\b/,
   /\bi live (in|on|at|near|by)\b/,
+  /\blive near\b/,
+  /\b(what|which) (state|city|town|country|street|neighborhood|county) (are you|do you|you)\b/,
+  /\bwhere (are )?you at\b/,
+  /\bwya\b/,
+  /\bi am (one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b/,
   /\bhow old\b/,
   /\byour age\b/,
   /\bwhat grade\b/,
@@ -262,6 +287,14 @@ const PERSONAL_PHRASES: RegExp[] = [
 export type PersonalReason = "contact" | "digits" | "link" | "address" | "question" | "social";
 
 /** Why this text looks like personal or contact info, or null if it does not. */
+/** How many digits a line has, if it is mostly a number (for split-up phone numbers). */
+export function numberDigits(input: string): number {
+  const text = sanitize(input);
+  const digits = (text.match(/\d/g) ?? []).length;
+  const rest = text.replace(/[\d\s\-.()/_,+]/g, "");
+  return digits >= 2 && rest.length <= 2 ? digits : 0;
+}
+
 export function personalInfo(input: string): PersonalReason | null {
   const raw = sanitize(input).toLowerCase();
   if (/@\s*[\p{L}\p{N}_]/u.test(raw) || /[([]\s*at\s*[)\]]/.test(raw)) return "contact";
@@ -277,7 +310,10 @@ export function personalInfo(input: string): PersonalReason | null {
     if (run >= 5) return "digits";
   }
   if (new RegExp(`\\b\\d{1,6} (?:[a-z]+ ){0,3}(${STREET_SUFFIX})\\b`).test(words)) return "address";
-  if (SOCIAL.test(words)) return "social";
+  // "s n a p": single letters joined back up for the app names.
+  const plainWords = sanitize(raw).replace(/['’`]/g, "").split(/[^a-z0-9]+/).filter(Boolean).join(" ");
+  const joined = plainWords.replace(/\b(?:[a-z] ){2,}[a-z]\b/g, (run) => run.replace(/ /g, ""));
+  if (SOCIAL.test(words) || SOCIAL.test(joined)) return "social";
   for (const re of PERSONAL_PHRASES) if (re.test(words)) return "question";
   return null;
 }
@@ -311,6 +347,8 @@ export function checkName(input: string): NameCheck {
   if (!/[A-Za-z0-9]/.test(name)) return { ok: false, reason: "chars" };
   if (findProfanity(name).length) return { ok: false, reason: "bad" };
   if (/\d{5,}/.test(name.replace(/\s/g, ""))) return { ok: false, reason: "personal" };
+  // A birth year ("Hank 2016") says how old you are.
+  if (/(19[89]\d|20[0-3]\d)/.test(name.replace(/\s/g, ""))) return { ok: false, reason: "personal" };
   const words = phraseText(name).split(" ");
   if (words.some((w) => STREET_WORDS.has(w))) return { ok: false, reason: "personal" };
   if (/my ?name ?is/i.test(name.replace(/\s+/g, " "))) return { ok: false, reason: "personal" };
