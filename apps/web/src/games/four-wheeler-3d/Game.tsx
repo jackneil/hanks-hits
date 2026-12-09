@@ -26,6 +26,7 @@ import { GameContextProvider, useCreateGameContext } from "./lib/gameContext";
 import { sounds } from "./lib/sounds";
 import { useFourWheeler3dStore, type FourWheeler3dProgress } from "./lib/store";
 import { useAdventureSession } from "./lib/adventureSession";
+import { useEngineOn } from "./lib/carSeats";
 import { AdventureHUD } from "./components/ui/AdventureHUD";
 import { HuntingScope } from "./components/ui/HuntingPanel";
 import { Crosshair } from "./components/ui/Crosshair";
@@ -95,6 +96,7 @@ export function FourWheeler3dGame() {
     (s) => s.race?.phase === "countdown" || s.race?.phase === "racing",
   );
   const mode = useFourWheeler3dStore((s) => s.mode);
+  const engineRunning = useEngineOn();
   const currentVehicle = useFourWheeler3dStore(
     (s) => s.progress.currentVehicle,
   );
@@ -135,7 +137,9 @@ export function FourWheeler3dGame() {
       !hasStarted ||
       isPaused ||
       !soundEnabled ||
-      !["vehicle", "boat", "aircraft"].includes(mode)
+      // Only the driver's seat turns a ride on: a passenger seat, front or
+      // back, sits in a quiet car (lib/carSeats.ts engineOn).
+      !engineRunning
     ) {
       sounds.stopEngine();
       return;
@@ -143,7 +147,7 @@ export function FourWheeler3dGame() {
     sounds.resume();
     sounds.startEngine();
     return () => sounds.stopEngine();
-  }, [hasStarted, isPaused, soundEnabled, mode]);
+  }, [hasStarted, isPaused, soundEnabled, engineRunning]);
 
   return (
     <div className="fixed inset-0 bg-black">

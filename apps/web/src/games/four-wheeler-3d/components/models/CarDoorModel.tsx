@@ -556,7 +556,8 @@ function CarDoorView({ spec, fleetId, paint, mud, lift, driven }: { spec: CarDoo
           <LidSpace key={lidPart(lid)} spec={spec} lid={lid} fleetId={fleetId} />
         ))}
       {/* Screens and the gauges: only while somebody sits inside or a door is open. */}
-      {(open || seated) && <CabinScreens spec={spec} />}
+      {/* Lit only with you in the driver's seat: a passenger seat leaves the car off. */}
+      {(open || seated) && <CabinScreens spec={spec} off={!(driven && mySeat !== null && !!spec.seats.find((x) => x.id === mySeat)?.driver)} />}
       {anyone &&
         spec.seats.map((seat) => {
           if (mySeat === seat.id) return drawMe ? <SeatedPerson key={seat.id} seat={seat} specKey={spec.type} kind="you" shirt={shirt} player /> : null;

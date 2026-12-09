@@ -1,6 +1,6 @@
 "use client";
 import { autopilotDrive } from "./autopilotDrive";
-import { isPassenger } from "../lib/carSeats";
+import { engineOn } from "../lib/carSeats";
 import { isRoadster } from "../lib/teslaRoadster";
 import { Headlights } from "./Headlights";
 
@@ -610,11 +610,13 @@ export function Vehicle({
       motion.current.lastSpeed = 0;
     }
     const race = useAdventureSession.getState().race;
+    // Riding as a passenger (lib/carSeats.ts): nobody is at the wheel and the
+    // engine is off, so no driving and no fuel burn (Hank's back-seat rule).
+    const engineRunning = engineOn("vehicle", id, useFourWheeler3dStore.getState().progress.adventure.activeVehicleId);
     const controls =
       race?.phase === "countdown" ||
       activityMovementLocked() ||
-      // Riding as a passenger (lib/carSeats.ts): nobody is at the wheel.
-      isPassenger(id, useFourWheeler3dStore.getState().progress.adventure.activeVehicleId)
+      !engineRunning
         ? NEUTRAL
         : // A Tesla on Autopilot drives itself to Bucky's (autopilotDrive.ts).
           autopilotDrive(getControls(), id, chassis, vehicle.currentVehicleSpeed(), tuning, world, rapier, dt);
@@ -760,15 +762,18 @@ export function Vehicle({
     drivingConditions.current.boost =
       boost * weather.speedFactor * cond.speedFactor;
     // An empty tank only allows the 8 mph crawl to Bucky's (lib/fuel.ts).
-    const fuelFactor = fuelTick(
-      dt,
-      absSpeed,
-      controls.throttle,
-      tuning.maxSpeed,
-      1,
-      // The Roadster's fans and thrusters eat battery (components/RoadsterFlight.tsx).
-      roadsterDrain(id),
-    );
+    // A parked-up passenger ride burns nothing: the engine is off.
+    const fuelFactor = engineRunning
+      ? fuelTick(
+          dt,
+          absSpeed,
+          controls.throttle,
+          tuning.maxSpeed,
+          1,
+          // The Roadster's fans and thrusters eat battery (components/RoadsterFlight.tsx).
+          roadsterDrain(id),
+        )
+      : 1;
     drivingConditions.current.speedCap =
       fuelFactor < 1 ? tuning.maxSpeed * fuelFactor : Infinity;
     // What the tires stand on: paved roads grip best, mud hardly at all.
