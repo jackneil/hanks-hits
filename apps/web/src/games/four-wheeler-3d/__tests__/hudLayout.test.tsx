@@ -3,8 +3,14 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 import { MobileControls } from "../components/MobileControls";
 import { useFourWheeler3dStore } from "../lib/store";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
+  ARMY_LAYOUT,
+  HAND_BRAKE,
+  CONTEXT_MAX_ROWS,
   CONTEXT_SLOT,
+  contextSlotVars,
   SHORT_MAX_HEIGHT,
   TOUCH_LAYOUT,
   boxStyle,
@@ -307,5 +313,70 @@ describe("NOS sits with the pedals on a phone", () => {
   it("has no NOS on foot", () => {
     render(<MobileControls controls={controls()} walking />);
     expect(screen.queryByRole("button", { name: "NOS boost" })).toBeNull();
+  });
+});
+
+describe("an army ride's FIRE, Aim and flight buttons on an upright phone", () => {
+  const UPRIGHT = [PHONE, ...REAL_PHONES.filter((p) => p.height > SHORT_MAX_HEIGHT)];
+  type Box = { side: "left" | "right"; offset: number; bottom: number; width: number; height: number };
+  const rect = (b: Box, w: number, h: number) => {
+    const left = b.side === "left" ? b.offset : w - b.offset - b.width;
+    return { left, right: left + b.width, top: h - b.bottom - b.height, bottom: h - b.bottom };
+  };
+
+  it("never covers BRAKE, GAS, Hop off (the context slot), the hand brake or each other", () => {
+    const clashes: string[] = [];
+    for (const phone of UPRIGHT) {
+      const others: [string, ReturnType<typeof rect>][] = [
+        ...NAMES.filter((n) => placedByLayout(n, phone.height)).map((n) => [n, rectOf(n, phone.width, phone.height)] as [string, ReturnType<typeof rect>]),
+        ["context", contextRect(CONTEXT_MAX_ROWS, phone.width, phone.height)],
+      ];
+      const { fire, aim, fly } = ARMY_LAYOUT;
+      const army: [string, Box][] = [["fire", fire], ["aim", aim], ["fly", fly]];
+      for (const [name, box] of army) {
+        const r = rect(box, phone.width, phone.height);
+        for (const [other, o] of others) if (clash(r, o)) clashes.push(`${phone.width}x${phone.height}: ${name} covers ${other}`);
+        // A ground ride has the hand brake; an aircraft has the flight column there instead.
+        if (name !== "fly" && clash(r, rect(HAND_BRAKE, phone.width, phone.height))) clashes.push(`${name} covers the hand brake`);
+        expect(r.left).toBeGreaterThanOrEqual(0);
+        expect(r.top).toBeGreaterThanOrEqual(0);
+      }
+      for (let i = 0; i < army.length; i += 1)
+        for (let j = i + 1; j < army.length; j += 1)
+          if (clash(rect(army[i][1], phone.width, phone.height), rect(army[j][1], phone.width, phone.height)))
+            clashes.push(`${army[i][0]} covers ${army[j][0]}`);
+    }
+    expect(clashes).toEqual([]);
+  });
+
+  it("keeps every army button a thumb-sized target", () => {
+    for (const box of Object.values(ARMY_LAYOUT)) {
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  it("the stylesheets read the same numbers", () => {
+    const vars = contextSlotVars();
+    expect(vars["--fw-army-fire-bottom"]).toBe(`${ARMY_LAYOUT.fire.bottom}px`);
+    expect(vars["--fw-army-aim-right"]).toBe(`${ARMY_LAYOUT.aim.offset}px`);
+    expect(vars["--fw-army-fly-bottom"]).toBe(`${ARMY_LAYOUT.fly.bottom}px`);
+    const army = readFileSync(join(__dirname, "..", "components", "army", "army.css"), "utf8");
+    for (const v of ["--fw-army-fire-right", "--fw-army-fire-bottom", "--fw-army-aim-bottom", "--fw-army-fly-bottom"]) expect(army).toContain(`var(${v})`);
+    const hud = readFileSync(join(__dirname, "..", "components", "ui", "adventure.css"), "utf8");
+    const lever = hud.slice(hud.indexOf(".fw-ui .fw-brake-lever {"), hud.indexOf("}", hud.indexOf(".fw-ui .fw-brake-lever {")));
+    expect(lever).toContain(`right: ${HAND_BRAKE.offset}px`);
+    expect(lever).toContain(`bottom: ${HAND_BRAKE.bottom}px`);
+    expect(lever).toContain(`width: ${HAND_BRAKE.width}px`);
+    expect(lever).toContain(`height: ${HAND_BRAKE.height}px`);
+  });
+});
+
+describe("the HUD starts below the site's Share gameplay / Leaderboard bar", () => {
+  it("offsets the whole HUD and the start card by the shell's bar variable", () => {
+    const hud = readFileSync(join(__dirname, "..", "components", "ui", "adventure.css"), "utf8");
+    const ui = hud.slice(hud.indexOf(".fw-ui {"), hud.indexOf("}", hud.indexOf(".fw-ui {")));
+    expect(ui).toMatch(/inset: var\(--shell-bar-h, 0px\) 0 0;/);
+    expect(hud).toMatch(/inset: calc\(var\(--shell-header-h, 48px\) \+ var\(--shell-bar-h, 0px\)\) 0 0;/);
   });
 });

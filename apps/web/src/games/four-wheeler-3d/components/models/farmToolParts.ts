@@ -303,7 +303,7 @@ export function buildFarmTool(
         box("frame", [0.06, 0.06, long], [s * bw / 2, (1.35 + top) / 2, mid], 0.01);
       }
       box("paint", [bw, top - 0.05, 0.07], [0, top / 2, front - 1.0], 0.02);
-      box("frame", [bw, top - 0.05, 0.07], [0, top / 2, back], 0.02);
+      // The back door swings up on its own hinge (BackDoorModel.tsx, lib/backDoors.ts).
       // Pickup reel and the drawbar swan neck over it.
       drum("steel", 2.0, G + 0.3, front - 0.6, 0.3);
       for (let x = -0.9; x <= 0.9; x += 0.15) tube("frame", [x, G + 0.3, front - 0.6], [x, G + 0.05, front - 0.35], 0.012);

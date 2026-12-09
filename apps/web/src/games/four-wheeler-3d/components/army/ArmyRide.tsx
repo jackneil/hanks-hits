@@ -60,6 +60,8 @@ import { playArmy, setArmyLoop, startArmyLoop, stopArmyLoop, type ArmySound, typ
 import { ArmyModel, armyGunInfo, type ArmyRig } from "./ArmyModel";
 import { hitAt, launchShot } from "./ArmyFx";
 import { createPointerTrail } from "@/shared/lib/input";
+import { fuelTick, liveFuelLevel, liveFuelRide, startFuel, stopFuel } from "../../lib/fuelSession";
+import { airborneBurn, EMPTY_CRAWL_MS, emptyFlight, LANDED_HEIGHT } from "../../lib/fuel";
 
 const SOUND_FOR: Record<string, ArmySound> = {
   shell: "cannon",
@@ -222,6 +224,15 @@ export function ArmyRide({
     };
   }, [vehicle.id, flies, floats]);
 
+  // The gas tank and the gauge, like every other ride (lib/fuel.ts).
+  // Turrets never move, so they have none.
+  useEffect(() => {
+    if (cls === "turret") return;
+    startFuel(vehicle.id, vehicle.type);
+    return () => stopFuel();
+  }, [cls, vehicle.id, vehicle.type]);
+  const gliding = useRef(false);
+
   // Engine loop for this kind of ride.
   useEffect(() => {
     const kind: LoopKind =
@@ -302,8 +313,10 @@ export function ArmyRide({
     if (!chassis) return;
     const dt = world.timestep;
     const session = useAdventureSession.getState();
-    const input = controls.getControlValues();
+    let input = controls.getControlValues();
     const s = flies || floats ? air.current : land.current;
+    // Out of gas: a flier glides down and lands itself, anything else crawls.
+    const empty = cls !== "turret" && liveFuelLevel() <= 0 && liveFuelRide() === vehicle.id;
     if (session.relocation && session.relocation.id !== seenRelocation.current) {
       seenRelocation.current = session.relocation.id;
       const p = session.relocation.position;
@@ -316,6 +329,18 @@ export function ArmyRide({
     }
     if (flies || floats) {
       const a = air.current;
+      const top = transportTuning(floats ? PATROL_BOAT_BASE : vehicle.type).maxSpeed;
+      const above = a.y - Math.max(0, heightAt(a.x, a.z)) - deck;
+      if (empty && flies) {
+        const glide = emptyFlight(above, input.throttle, top);
+        input = { ...input, throttle: glide.throttle };
+        climb.current = glide.climb;
+        if (!gliding.current) {
+          gliding.current = true;
+          setFlightLatch("descend");
+        }
+      } else gliding.current = false;
+      if (empty && floats) input = { ...input, throttle: Math.min(input.throttle, EMPTY_CRAWL_MS / top) };
       a.climb = climb.current;
       if (climb.current !== 0) a.autoTakeoff = false;
       stepTransport(
@@ -327,6 +352,7 @@ export function ArmyRide({
         vehicle.speedUpgrade + (floats ? PATROL_BOAT_BOOST : 0),
         false,
       );
+      fuelTick(dt, a.speed, 0, top, 1, flies && above > LANDED_HEIGHT ? airborneBurn(a.speed, top) : 0);
       // As high as it goes: it levels off by itself (lib/flightHold.ts).
       if (a.topped) {
         a.topped = false;
@@ -342,7 +368,10 @@ export function ArmyRide({
     }
     const l = land.current;
     if (cls !== "turret") {
+      // An empty tank holds it to the 8 mph crawl, like every car.
+      if (empty) l.speed = Math.max(-EMPTY_CRAWL_MS, Math.min(EMPTY_CRAWL_MS, l.speed));
       const { dx, dz } = stepLand(l, tune, input, dt, heightAt);
+      fuelTick(dt, l.speed, 0, tune.maxSpeed || 1);
       let mx = dx,
         mz = dz;
       const collider = chassis.numColliders() > 0 ? chassis.collider(0) : null;
@@ -529,7 +558,7 @@ export function ArmyRide({
         position={[0, flies ? half[1] - deck : half[1] + 0.25, 0]}
       />
       <group ref={visual} position={[0, flies ? -deck : 0, 0]}>
-        <ArmyModel type={vehicle.type} paint={vehicle.paint} mud={vehicle.mud} onRig={setRig} lights rotorBlur={flies} />
+        <ArmyModel type={vehicle.type} id={vehicle.id} paint={vehicle.paint} mud={vehicle.mud} onRig={setRig} lights rotorBlur={flies} />
       </group>
       {/* Where the shell will land (world space, outside the ride). */}
       <AimRing ringRef={aimRing} />

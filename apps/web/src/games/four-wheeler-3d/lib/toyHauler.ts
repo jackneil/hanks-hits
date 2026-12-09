@@ -320,6 +320,27 @@ export function parkedInside(local: { x: number; y: number; z: number }, halfLen
   return inGarage(local) && local.z - halfLength > REAR_Z + 0.15 && Math.abs(speed) < 3;
 }
 
+/** Where the lowered ramp meets the ground, local z. */
+const RAMP_FOOT_Z = REAR_Z - TOY_HAULER.door * Math.cos(RAMP_SLOPE);
+
+/**
+ * An army ground ride drives on the ground only (components/army/ArmyRide.tsx)
+ * and cannot climb the ramp, so the ramp stops it. Pulled up square behind
+ * the lowered ramp, its near end on the ramp and still pushing in (forward,
+ * or backing in), it parks inside like a car that drove up. `relHeading` is
+ * the ride's heading minus the trailer's; `local` is the ride's middle in
+ * the trailer's frame.
+ */
+export function atRampFoot(local: { x: number; z: number }, halfLength: number, relHeading: number, speed: number): boolean {
+  const along = Math.cos(relHeading),
+    square = Math.abs(along);
+  if (square < 0.9 || Math.abs(local.x) > TOY_HAULER.innerHalfWidth) return false;
+  // Moving toward the trailer, slowly (the ramp holds it back).
+  const inward = speed * along;
+  if (inward <= 0.05 || Math.abs(speed) >= 3) return false;
+  return local.z < REAR_Z && local.z + halfLength * square > RAMP_FOOT_Z - 0.3;
+}
+
 // ---------------------------------------------------------------------------
 // The follow camera in the garage.
 // ---------------------------------------------------------------------------

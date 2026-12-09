@@ -5,6 +5,7 @@ import { TramHud } from "./TramHud";
 import { YachtBar } from "./YachtBar";
 import { SnackBag, SnackBagTool } from "./SnackBag";
 import { ToyHaulerBar } from "./ToyHaulerBar";
+import { BackDoorButtons } from "./BackDoorButtons";
 import { MowerButton } from "./MowerButton";
 import { HarvestBar } from "./HarvestBar";
 import { RvSwitchButtons } from "./RvSwitchButtons";
@@ -25,6 +26,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -32,7 +34,7 @@ import {
   useAdventureSession,
   type WorldPanel,
 } from "../../lib/adventureSession";
-import { useFourWheeler3dStore, UNLIMITED_MONEY } from "../../lib/store";
+import { useFourWheeler3dStore, UNLIMITED_MONEY, STARTER_TOP_UP_HINT } from "../../lib/store";
 import { useWaterWarning } from "../../lib/water";
 import { useThrottledPlayerSnapshot } from "../../lib/gameContext";
 import { STORE_LABELS, type StoreId } from "../../lib/catalog";
@@ -88,7 +90,9 @@ import { openHelp, useHelpState } from "../../lib/helpState";
 import { keyBelongsToTarget } from "@/shared/lib/keyboardTarget";
 import { ActivitiesControls } from "./ActivitiesPanel";
 import { ActionButton, HudButton } from "./HudButton";
+import { DepotFuelButton } from "../hud/DepotFuelButton";
 import { contextSlotVars } from "../../lib/hudLayout";
+import { militarySpec } from "../../lib/armyCatalog";
 import "./adventure.css";
 import { ReadAloudButton } from "@/shared/components/ReadAloudButton";
 
@@ -276,6 +280,21 @@ export function AdventureHUD({
   const p = useFourWheeler3dStore((s) => s.progress),
     clock = useFourWheeler3dStore((s) => s.clock),
     mode = useFourWheeler3dStore((s) => s.mode);
+  const armyCls = militarySpec(p.adventure.fleet[p.adventure.activeVehicleId ?? ""]?.type ?? "")?.cls;
+  const armyAircraft = armyCls === "heli" || armyCls === "jet";
+  // The one-time welcome-back top-up (lib/store.ts withStarterTopUp) says so
+  // once the ride is on screen, also when a cloud save brings it later.
+  const welcomeGift = useFourWheeler3dStore((s) => s.welcomeGift);
+  useEffect(() => {
+    if (!welcomeGift) return;
+    // After the world's first heavy frames: a toast set while they load would
+    // run out its time before the kid ever sees it.
+    const timer = window.setTimeout(
+      () => useFourWheeler3dStore.setState({ welcomeGift: false, hint: STARTER_TOP_UP_HINT }),
+      WELCOME_GIFT_DELAY_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [welcomeGift]);
   // The money-code party overlay (confetti, disco ball, dancers, announcer).
   const [party, setParty] = useState(false);
   // Any window or card the kid opens ends the party, so it never covers them.
@@ -591,7 +610,9 @@ export function AdventureHUD({
           )}
         </div>
       </div>
-      {mode === "vehicle" && <BrakeButton mobile={mobile} />}
+      {/* An army aircraft on a phone has no hand brake: its Climb / Level /
+          Descend column stands there (lib/hudLayout.ts ARMY_LAYOUT). */}
+      {mode === "vehicle" && !(mobile && armyAircraft) && <BrakeButton mobile={mobile} />}
       {mode === "vehicle" && <ConditionChip mobile={mobile} />}
       {/* An electric ride at the gas pumps: point it to the chargers. */}
       <ChargerPointer />
@@ -624,13 +645,19 @@ export function AdventureHUD({
             {useLabel}
           </HudButton>
         )}
-        {["vehicle", "boat"].includes(mode) && !diving && (
+        {/* Fuel an aircraft or army ride at the airport, army base or Marina. */}
+        <DepotFuelButton />
+        {/* Every ride, planes, jets and helicopters too (lib/hopOff.ts):
+            up high it opens the parachute, on the ground you climb out. */}
+        {["vehicle", "boat", "aircraft"].includes(mode) && !diving && (
           <HudButton onPress={() => action("world:exit")}>Hop off</HudButton>
         )}
         {mobile && interiorButtons}
         {/* Inside an RV or camper: Open Slides and Open Awning (lib/rvExtras.ts),
             right beside Go outside. */}
         <RvSwitchButtons />
+        {/* Open the back of a truck or trailer (lib/backDoors.ts). */}
+        <BackDoorButtons />
         {/* On a phone NOS sits with the pedals (MobileControls). */}
         {!mobile && ["vehicle", "boat", "aircraft"].includes(mode) && (
           <ActionButton onPress={() => useFourWheeler3dStore.getState().startNos()}>
@@ -670,7 +697,11 @@ export function AdventureHUD({
                 ? armyPanelTitle(session.panelId)
                 : session.panel === "home" && session.interior?.kind === "yacht"
                   ? "Your yacht cabin"
-                  : PANEL_NAMES[session.panel]
+                  : session.panel === "home" && session.interior?.kind === "g700"
+                    ? "Your jet's bedroom"
+                    : session.panel === "home" && session.interior?.kind === "airliner"
+                      ? "Your airliner seat"
+                      : PANEL_NAMES[session.panel]
           }
           onClose={() => open(null)}
         >
@@ -1205,6 +1236,9 @@ function RescueStatus() {
   );
 }
 
+/** How long after the ride appears the welcome-back toast shows (ms). */
+export const WELCOME_GIFT_DELAY_MS = 1500;
+
 /** The secret codes that fill your wallet. Hank picked them. Nothing else works. */
 const MONEY_CODES = ["7744", "hank"];
 
@@ -1220,6 +1254,12 @@ function CashBlock({
   onJackpot: () => void;
 }) {
   const [asking, setAsking] = useState(false);
+  // Never a made-up number: until the save has loaded, the cash says "...".
+  const hydrated = useSyncExternalStore(
+    useFourWheeler3dStore.persist.onFinishHydration,
+    useFourWheeler3dStore.persist.hasHydrated,
+    () => false,
+  );
   const [code, setCode] = useState("");
   const submit = () => {
     const store = useFourWheeler3dStore.getState();
@@ -1247,7 +1287,7 @@ function CashBlock({
           cursor: "pointer",
         }}
       >
-        <strong>{dollars(money)}</strong>
+        <strong>{hydrated ? dollars(money) : "..."}</strong>
       </button>
       {asking && (
         <form

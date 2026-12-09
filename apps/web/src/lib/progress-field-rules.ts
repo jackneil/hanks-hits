@@ -252,6 +252,8 @@ export const PROGRESS_FIELD_RULES: {
     money: neither("A wallet. games/four-wheeler-3d/lib/life.ts:10 `money: p.money - 100`"),
     // The grown-up money code turns it on; Start over (a new game) turns it off.
     unlimitedMoney: neither("Start over makes a default save with it off. games/four-wheeler-3d/lib/store.ts:196 `unlimitedMoney: false,`"),
+    // Only ever turns on: a top-up given on one device is never given again.
+    starterTopUp: max("games/four-wheeler-3d/lib/store.ts:94 `money: START_MONEY, starterTopUp: true`"),
     totalEarned: max("games/four-wheeler-3d/lib/store.ts:235 `? state.progress.totalEarned + delta`"),
     ownedVehicles: neither("Start over (a new game, or starving) takes vehicles back. games/four-wheeler-3d/lib/store.ts:181 `ownedVehicles: [\"atv\"]`"),
     currentVehicle: SETTING,

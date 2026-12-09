@@ -299,13 +299,19 @@ function Helipad({ pad }: { pad: AircraftPad }) {
 function ApronSpot({ pad }: { pad: AircraftPad }) {
   const { long, wide } = pad.box ?? APRON_BOX;
   const turn = pad.turn ?? 1;
-  // The plane faces the runway (south, -z), so the taxi line runs from the
-  // front of the box straight onto the runway.
-  const front = pad.z - wide / 2;
-  const runwayEdge = RUNWAY.z + RUNWAY.width / 2;
-  const taxiLength = front - runwayEdge;
+  // North of the runway the plane faces it (south, -z); the big jets' aprons
+  // sit south of it. Either way the taxi line runs from the box's runway
+  // side straight onto the runway.
+  const south = pad.z < RUNWAY.z;
+  const front = south ? pad.z + wide / 2 : pad.z - wide / 2;
+  const runwayEdge = RUNWAY.z + (south ? -1 : 1) * (RUNWAY.width / 2);
+  const taxiLength = Math.abs(front - runwayEdge);
   return (
     <group>
+      {/* The big jets park on a concrete apron (lib/terrain.ts levels it). */}
+      {south && (
+        <Strip x={pad.x} z={pad.z} long={long + 4} wide={wide + 4} color="#a7a79f" lift={LIFT - 0.04} />
+      )}
       {/* The box: two long sides and two short ends. */}
       <Strip
         x={pad.x}
@@ -338,7 +344,7 @@ function ApronSpot({ pad }: { pad: AircraftPad }) {
       {taxiLength > 0 && (
         <Strip
           x={pad.x}
-          z={runwayEdge + taxiLength / 2}
+          z={(runwayEdge + front) / 2}
           long={taxiLength + 0.6}
           wide={0.3}
           color={PAINT_YELLOW}

@@ -20,6 +20,8 @@ import { atCharger, atGasPump } from "../lib/buckys";
 import { onStuntLane } from "../lib/stuntRamp";
 import { useRoadsterFx } from "./RoadsterFlight";
 import { fuelInteraction } from "../lib/fuelStops";
+import { hopOffPlan, isFlying, landedHeight } from "../lib/hopOff";
+import { hopOutSpot, nearbyJetDoor } from "../lib/jetCabins";
 import { rideLabelFor } from "../lib/rideNames";
 import { washLive } from "../lib/carWash";
 import {
@@ -105,6 +107,7 @@ import {
 import {
   DESTINATIONS,
   distanceTo,
+  rideBeatsPlace,
   nearbyDestination,
 } from "../lib/destinations";
 import { heightAt } from "../lib/terrain";
@@ -144,6 +147,7 @@ import { withLiveRide } from "../lib/activities";
 import { takeOverSummon } from "../lib/summon";
 import { roadsideInteraction } from "../lib/roadside";
 import { toyHaulerInteraction } from "./ToyHaulerRuntime";
+import { backInteraction } from "../lib/backDoors";
 import { findField, fieldProgress, hasCrop, litersLabel } from "../lib/fields";
 import { CROPS, findCrop, type CropId } from "../lib/crops";
 import { flushFields, liveField, useFarmUi } from "./Fields";
@@ -211,8 +215,43 @@ export function parkActive() {
 export function exitVehicle() {
   const store = useFourWheeler3dStore.getState(),
     s = useAdventureSession.getState();
-  if (Math.abs(s.playerSnapshot.speed) > 3) {
-    store.setHint("Slow down before getting off.");
+  // One rule for every ride (lib/hopOff.ts): planes, jets and helicopters
+  // too. High up, Hop off opens the parachute; just above the ground it says
+  // "Land first"; rolling, it says slow down.
+  const me = s.playerSnapshot;
+  const activeId = store.progress.adventure.activeVehicleId;
+  const rideType = (activeId && store.progress.adventure.fleet[activeId]?.type) || "";
+  // (Only while riding: world:exit can also arrive on foot, e.g. to aim.)
+  const flying = ["vehicle", "boat", "aircraft"].includes(store.mode) && isFlying(rideType, store.mode);
+  const plan = hopOffPlan({
+    type: rideType,
+    mode: store.mode,
+    speed: me.speed,
+    altitude: flying ? me.y - Math.max(0, heightAt(me.x, me.z)) - landedHeight(rideType) : 0,
+  });
+  if (plan.kind === "blocked") {
+    store.setHint(plan.hint);
+    return;
+  }
+  if (plan.kind === "parachute") {
+    // Park the aircraft where it is (it settles onto the ground below when
+    // its controller lets go), then float down beside it.
+    parkActive();
+    const x = me.x + Math.cos(me.heading) * 2,
+      z = me.z - Math.sin(me.heading) * 2;
+    // A reload mid-air wakes up on the ground below, never back in the sky.
+    store.updateProgress((p) => ({
+      ...p,
+      adventure: {
+        ...p.adventure,
+        rider: { mode: "foot", position: { x, y: Math.max(0, heightAt(x, z)) + 0.1, z }, heading: me.heading },
+      },
+    }));
+    s.relocate({ x, y: me.y, z }, me.heading);
+    store.setMode("parachute");
+    store.clearNos();
+    s.openPanel(null);
+    store.setHint("\u{1FA82} Parachute open! Your ride lands itself below. Steer toward a clear spot.");
     return;
   }
   // A submarine comes up before anyone climbs out (lib/seaCar.ts).
@@ -223,9 +262,12 @@ export function exitVehicle() {
   }
   parkActive();
   resetSea();
-  const heading = s.playerSnapshot.heading,
-    x = s.playerSnapshot.x + Math.cos(heading) * 2.3,
-    z = s.playerSnapshot.z - Math.sin(heading) * 2.3;
+  const heading = s.playerSnapshot.heading;
+  // A big jet lets you out at the bottom of its airstair, never under a wing
+  // (lib/jetCabins.ts); everything else, right beside the seat.
+  const stair = hopOutSpot({ type: rideType, position: s.playerSnapshot, heading });
+  const x = stair?.x ?? s.playerSnapshot.x + Math.cos(heading) * 2.3,
+    z = stair?.z ?? s.playerSnapshot.z - Math.sin(heading) * 2.3;
   store.updateProgress((p) => ({
     ...p,
     adventure: {
@@ -753,6 +795,11 @@ export function interact() {
     s.requestAction("home:camper", i.id);
     return;
   }
+  // "🚶 Go inside" a big jet at its airstair (lib/jetCabins.ts).
+  if (i?.kind === "jet-door") {
+    s.requestAction("home:jet", i.id.slice("jetdoor:".length));
+    return;
+  }
   // Fill up at a Bucky's pump, or charge at a charger (components/Buckys.tsx).
   if (i?.kind === "fuel") {
     s.requestAction("buckys:fill", i.id);
@@ -766,6 +813,11 @@ export function interact() {
   if (i?.kind === "toyhauler") {
     const [, command, id, ...ride] = i.id.split(":");
     s.requestAction(`toyhauler:${command}`, JSON.stringify({ id, ride: ride.length ? ride.join(":") : undefined }));
+    return;
+  }
+  // The back of a truck or trailer (lib/backDoors.ts): "back:toggle:<id>".
+  if (i?.kind === "back") {
+    s.requestAction("back:toggle", i.id.slice("back:toggle:".length));
     return;
   }
   // A roadside cool spot (lib/roadside.ts): find it, climb it, or look.
@@ -947,7 +999,7 @@ export function interact() {
     s.openPanel(destination.kind, i.id);
     return;
   }
-  if (["vehicle", "boat"].includes(store.mode)) exitVehicle();
+  if (["vehicle", "boat", "aircraft"].includes(store.mode)) exitVehicle();
   else store.setHint("Walk closer to a ride, store, or activity.");
 }
 export function AdventureRuntime({ controls }: { controls: GameControls }) {
@@ -1105,6 +1157,7 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
         { x: p.x, y: p.y, z: p.z },
         store.mode,
       );
+      const jetDoor = nearbyJetDoor(store.progress.adventure, p, store.mode);
       const next = nearestInteraction([
         property,
         store.mode === "foot" &&
@@ -1138,6 +1191,16 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
               ready: true,
             }
           : null,
+        jetDoor
+          ? {
+              id: `jetdoor:${jetDoor.id}`,
+              label: "🚶 Go inside",
+              icon: "⌂",
+              kind: "jet-door",
+              distance: 0.5,
+              ready: true,
+            }
+          : null,
         vehicle
           ? null
           : lockedAircraftInteraction(store.progress.adventure, p, store.mode),
@@ -1151,7 +1214,9 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
               ready: true,
             }
           : null,
-        near
+        // The Space Launch prompt never takes E from a closer ride (the
+        // starter helicopter parks right beside the launch tower).
+        near && !rideBeatsPlace(near, vehicle, p)
           ? {
               id: near.id,
               label: near.label,
@@ -1165,6 +1230,8 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
         tramInteraction(p, store.mode),
         roadsideInteraction(p, store.mode, store.progress.adventure, heightAt),
         toyHaulerInteraction(store.progress.adventure, p, store.mode),
+        // The back of a truck or trailer you are standing at (lib/backDoors.ts).
+        backInteraction(store.progress.adventure, p, store.mode),
         ...lumberInteractions(p, store.mode, store.progress.adventure),
         trailerInteraction(
           withLiveRide(

@@ -9,12 +9,14 @@
 import { create } from "zustand";
 import {
   drainFuel,
+  emptyFuelHint,
+  fliesType,
   rangeFactorFor,
   fuelKindFor,
   fuelLevel,
   fuelSpeedFactor,
+  lowFuelHint,
   LOW_FUEL,
-  LOW_FUEL_WARNING,
   type FuelKind,
 } from "./fuel";
 import { useFourWheeler3dStore } from "./store";
@@ -32,9 +34,15 @@ export function lowFuelAlarm(
   return { fire: armed, armed: false };
 }
 
-export const useFuelGauge = create<{ kind: FuelKind; level: number }>(() => ({
+export const useFuelGauge = create<{
+  kind: FuelKind;
+  level: number;
+  /** An aircraft: it gets gas at the airport or the army base, not Bucky's. */
+  flies: boolean;
+}>(() => ({
   kind: "none",
   level: 100,
+  flies: false,
 }));
 
 const live = {
@@ -88,6 +96,7 @@ export function startFuel(rideId: string | null, type: string) {
   useFuelGauge.setState({
     kind: fuelKindFor(type),
     level: Math.round(live.level),
+    flies: fliesType(type),
   });
 }
 
@@ -95,7 +104,7 @@ export function startFuel(rideId: string | null, type: string) {
 export function stopFuel() {
   saveFuel();
   live.rideId = null;
-  useFuelGauge.setState({ kind: "none", level: 100 });
+  useFuelGauge.setState({ kind: "none", level: 100, flies: false });
 }
 
 /** The live level of the ride you are in. */
@@ -141,7 +150,7 @@ export function fuelTick(
     drainFuel(live.level, dt, speed, maxSpeed, kind, rangeFactorFor(live.type) * extraDrain) -
       burnPerSecond * dt,
   );
-  fuelAlarms(kind);
+  fuelAlarms();
   live.sinceSave += dt;
   if (live.sinceSave >= 2) {
     live.sinceSave = 0;
@@ -155,11 +164,11 @@ export function spendFuel(percent: number) {
   const kind = fuelKindFor(live.type);
   if (!live.rideId || kind === "none") return;
   live.level = Math.max(0, live.level - percent);
-  fuelAlarms(kind);
+  fuelAlarms();
 }
 
 /** The gauge, the 10% chime and the empty warning. */
-function fuelAlarms(kind: FuelKind) {
+function fuelAlarms() {
   const shown = Math.round(live.level);
   if (shown !== useFuelGauge.getState().level)
     useFuelGauge.setState({ level: shown });
@@ -169,13 +178,11 @@ function fuelAlarms(kind: FuelKind) {
   if (alarm.fire) {
     sounds.setEnabled(store.progress.settings.soundEnabled);
     sounds.playChime();
-    store.setHint(`\u26FD ${LOW_FUEL_WARNING} Tap "Go to Bucky's" by your gas gauge.`);
+    store.setHint(lowFuelHint(live.type));
   }
   if (!live.warnedEmpty && live.level <= 0) {
     live.warnedEmpty = true;
-    store.setHint(
-      `${LOW_FUEL_WARNING} Your ${kind === "electric" ? "battery" : "tank"} is empty, so you can only go slow.`,
-    );
+    store.setHint(emptyFuelHint(live.type));
   }
 }
 

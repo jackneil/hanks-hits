@@ -35,7 +35,7 @@ import {
 } from "./lumber";
 import { GEAR_PACK_SIZES } from "./hunting";
 import { LAKE, LANDMARKS } from "./landmarks";
-import { AIRCRAFT_PADS } from "./airport";
+import { AIRCRAFT_PADS, BIG_JET_APRONS } from "./airport";
 import { defaultPaintFor } from "./paint";
 import { buyPart, findPart, partFits, partPrice } from "./parts";
 import { repairCost, repaintCost, resaleValue } from "./condition";
@@ -259,8 +259,16 @@ function grant(
       // at the Marina dock. Small boats bought in person come on a trailer.
       const toDock = water && (delivered || !trailerable(item.key));
       const slip = toDock ? waterDeliveryPosition(position, a, item.key) : null;
-      const v = spawn(a, item, slip ?? lot(item.rideType ?? item.key, item.capacity ?? 0));
+      // The real-size big jets are far too big for a store's lot: they wait
+      // on their own apron at the airport (lib/airport.ts BIG_JET_APRONS).
+      const apron = BIG_JET_APRONS.some((x) => x.type === item.key);
+      const v = spawn(
+        a,
+        item,
+        slip ?? (apron ? aircraftParkingSpot(a, item.key) : lot(item.rideType ?? item.key, item.capacity ?? 0)),
+      );
       if (slip?.heading !== undefined) v.heading = slip.heading;
+      if (apron) v.heading = AIRCRAFT_PADS[item.key]?.heading ?? v.heading;
       // One aircraft unlocks just itself, never the starter plane or heli.
       if (isAirVehicle(item.key)) a.inventory[aircraftUnlockKey(v.id)] = 1;
       if (water && !toDock) {

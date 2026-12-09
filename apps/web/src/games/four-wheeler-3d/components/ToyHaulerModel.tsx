@@ -35,6 +35,8 @@ import {
 import { PartMeshes, mergeBuckets, type Buckets } from "./models/vehicleParts";
 import { WheelModel, treadFor, rimColorFor } from "./models/WheelModel";
 import { VehicleModel } from "./models";
+import { ArmyModel } from "./army/ArmyModel";
+import { militarySpec } from "../lib/armyCatalog";
 import {
   doorAngle,
   FLOOR_Y,
@@ -175,6 +177,13 @@ export function ToyHaulerModel({ vehicle: v }: { vehicle: Pick<FleetVehicle, "ty
 function GarageRide({ id, z }: { id: string; z: number }) {
   const ride = useFourWheeler3dStore((s) => s.progress.adventure.fleet[id]);
   if (!ride) return null;
+  // An army ride (the Humvee) has its own model and no driving tuning.
+  if (militarySpec(ride.type))
+    return (
+      <group position={[0, FLOOR_Y, z]}>
+        <ArmyModel type={ride.type} paint={ride.paint || undefined} mud={ride.mud} shadows={false} />
+      </group>
+    );
   const t = liftedTuning(tuningFor(ride.type), liftProfile(ride)),
     pose = parkedPose(t);
   return (

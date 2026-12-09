@@ -12,10 +12,15 @@ import { useFuelGauge } from "../../lib/fuelSession";
 import { LOW_FUEL } from "../../lib/fuel";
 import { useAdventureSession } from "../../lib/adventureSession";
 import { nearestStation, storeWorld } from "../../lib/buckys";
+import { nearestFuelDepot } from "../../lib/fuelStops";
 import { AutopilotHud } from "./AutopilotHud";
 
-/** How far down from the top edge: just under the row of tool buttons. */
-export const FUEL_GAUGE_TOP = 74;
+/**
+ * How far down from the top edge: just under the row of tool buttons (they
+ * sit at 112 to 147 px, about 52 px tall). At 74 px it hid under the site's
+ * header and its Share gameplay bar, so you could barely see it.
+ */
+export const FUEL_GAUGE_TOP = 206;
 
 /** Point the GPS at the nearest station of any kind (Bucky's, a Mini, Hunty's, Muddy's). */
 export function goToBuckys() {
@@ -26,10 +31,23 @@ export function goToBuckys() {
   s.setWaypoint({ id: "buckys", label: near.label, ...storeWorld(near) });
 }
 
+/** An aircraft's gas is at the airport or the army base: point the GPS at the closer one. */
+export function goGetGas() {
+  const s = useAdventureSession.getState();
+  const me = s.playerSnapshot;
+  const depot = nearestFuelDepot(me.x, me.z);
+  // The same "buckys" waypoint id, so the button hides once the GPS is set.
+  s.setWaypoint({ id: "buckys", label: `gas at ${depot.label}`, x: depot.x, z: depot.z });
+}
+
 /** A tall phone: the top strip is full, so the gauge drops below the tools. */
 const PHONE_QUERY = "(max-width: 520px) and (orientation: portrait)";
-/** On a tall phone: the free gap left of the Hop off / NOS row (adventure.css). */
+/**
+ * On a tall phone: just under the tool rows, right of the mini map (which
+ * covers the left edge from 220 px down, so the gauge used to hide behind it).
+ */
 export const PHONE_GAUGE_TOP = 272;
+export const PHONE_GAUGE_LEFT = 150;
 
 function usePhonePortrait() {
   const [phone, setPhone] = useState(false);
@@ -44,7 +62,7 @@ function usePhonePortrait() {
 }
 
 export function FuelGauge() {
-  const { kind, level } = useFuelGauge();
+  const { kind, level, flies } = useFuelGauge();
   const waypoint = useAdventureSession((s) => s.waypoint);
   const phone = usePhonePortrait();
   if (kind === "none") return null;
@@ -57,8 +75,8 @@ export function FuelGauge() {
       style={{
         position: "absolute",
         ...(phone
-          ? // Left of the Hop off row, under the tool buttons, above the gears.
-            { left: 12, top: `calc(env(safe-area-inset-top, 0px) + ${PHONE_GAUGE_TOP}px)` }
+          ? // Under the tool buttons, right of the mini map.
+            { left: PHONE_GAUGE_LEFT, top: `calc(env(safe-area-inset-top, 0px) + ${PHONE_GAUGE_TOP}px)` }
           : {
               left: "50%",
               top: `calc(env(safe-area-inset-top, 0px) + ${FUEL_GAUGE_TOP}px)`,
@@ -122,8 +140,8 @@ export function FuelGauge() {
       {low && waypoint?.id !== "buckys" && (
         <button
           type="button"
-          onClick={goToBuckys}
-          aria-label="Go to Bucky's"
+          onClick={flies ? goGetGas : goToBuckys}
+          aria-label={flies ? "Go get gas" : "Go to Bucky's"}
           style={{
             pointerEvents: "auto",
             minHeight: "44px",
@@ -137,7 +155,7 @@ export function FuelGauge() {
             cursor: "pointer",
           }}
         >
-          {phone ? "🧭 Bucky's" : "🧭 Go to Bucky's"}
+          {flies ? (phone ? "🧭 Gas" : "🧭 Go get gas") : phone ? "🧭 Bucky's" : "🧭 Go to Bucky's"}
         </button>
       )}
     </div>

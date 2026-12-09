@@ -831,6 +831,8 @@ const fourWheeler3dSchema = z.object({
     helmetCam: z.boolean(),
   }).strict(),
   unlimitedMoney: z.boolean().optional(),
+  // The one-time welcome-back top-up is done (games/four-wheeler-3d/lib/store.ts withStarterTopUp).
+  starterTopUp: z.boolean().optional(),
   lastModified: timestampSchema,
 }).strict();
 

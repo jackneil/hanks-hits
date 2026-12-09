@@ -97,6 +97,7 @@ export const DEFAULT_PAINT: Record<string, string> = {
   plane: "#f1f4f8",
   biplane: "#d4341f",
   jet: "#eef0f2", // Gulfstream white
+  airliner: "#f4f6f8", // white with our own blue cheatline
   heli: "#1d6fb8",
   chopper: "#3b4a3f",
   // Trailers and attachments

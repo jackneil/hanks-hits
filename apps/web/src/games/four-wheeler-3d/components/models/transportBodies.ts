@@ -23,6 +23,7 @@ import { lathe, roundLamp, roundLoft } from "./shapes";
 import { MeterKit } from "./carBodies";
 import type { Buckets } from "./vehicleParts";
 import { buildG700, g700Scale } from "./jetBody";
+import { buildAirliner } from "./airlinerBody";
 
 /** One hull station: z, half beam at the sheer, chine half width and height, keel and sheer heights. */
 type Station = [number, number, number, number, number, number];
@@ -563,6 +564,7 @@ function openCockpit(k: MeterKit, z: number, y: number) {
 
 function aircraft(type: string): TransportParts {
   if (type === "jet") return businessJet();
+  if (type === "airliner") return airliner();
   const tune = transportTuning(type);
   const l = tune.length,
     span = tune.width,
@@ -763,6 +765,13 @@ function businessJet(): TransportParts {
   const s = g700Scale(transportTuning("jet").length);
   const b: Buckets = {};
   for (const [key, list] of Object.entries(real)) b[key] = list.map((g) => g.scale(s, s, s));
+  return { body: merge(b) };
+}
+
+/** The Boeing 737-800 style airliner (airlinerBody.ts), built at its real size. */
+function airliner(): TransportParts {
+  const b: Buckets = {};
+  buildAirliner(new MeterKit(b));
   return { body: merge(b) };
 }
 

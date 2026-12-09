@@ -63,6 +63,11 @@ export function Speedo({
   // shows as a small "12 MPH" readout in the shared layout instead.
   if (raised) {
     return (
+      <>
+      {/* A touch screen gets the gas gauge too (it was only on mouse screens). */}
+      <div className="pointer-events-none fixed inset-0 z-40">
+        <FuelGauge />
+      </div>
       <div className="pointer-events-none fixed inset-0 z-40" aria-hidden="true">
         <div
           className={`fw-speedo-touch${racing ? " fw-speedo-racing" : ""}`}
@@ -73,13 +78,15 @@ export function Speedo({
           </div>
         </div>
       </div>
+      </>
     );
   }
 
   return (
     <>
     {/* Gas or battery left, at the top of the screen (Hank's rule). */}
-    <div className="pointer-events-none fixed inset-0 z-40">
+    {/* Below the site's Share gameplay / Leaderboard bar (GameShell --shell-bar-h). */}
+    <div className="pointer-events-none fixed inset-0 z-40" style={{ top: "var(--shell-bar-h, 0px)" }}>
       <FuelGauge />
     </div>
     <div className="pointer-events-none fixed inset-0 z-40" aria-hidden="true">
