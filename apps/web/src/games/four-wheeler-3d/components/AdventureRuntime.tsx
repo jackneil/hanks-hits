@@ -145,6 +145,8 @@ import { takeOverSummon } from "../lib/summon";
 import { roadsideInteraction } from "../lib/roadside";
 import { toyHaulerInteraction } from "./ToyHaulerRuntime";
 import { backInteraction } from "../lib/backDoors";
+import { carDoorInteraction, parseCarDoorId } from "../lib/carDoors";
+import { seatTaken, useCarSeats } from "../lib/carSeats";
 import { findField, fieldProgress, hasCrop, litersLabel } from "../lib/fields";
 import { CROPS, findCrop, type CropId } from "../lib/crops";
 import { flushFields, liveField, useFarmUi } from "./Fields";
@@ -358,7 +360,7 @@ export function boardVehicle(id: string) {
   // Every ride starts in DRIVE, the same as climbing into a real one.
   s.setGear("drive");
   s.openPanel(null);
-  store.setHint(`You’re riding the ${militarySpec(v.type)?.label ?? v.type}.`);
+  store.setHint(`You’re riding the ${militarySpec(v.type)?.label ?? rideLabelFor(v)}.`);
 }
 /** The showpiece behind an id, only when it is a ride a kid can buy. */
 export function displaySpot(spotId: string | null) {
@@ -774,6 +776,12 @@ export function interact() {
     s.requestAction("back:toggle", i.id.slice("back:toggle:".length));
     return;
   }
+  // A car door, trunk or frunk (lib/carDoors.ts): open it, shut it, or sit down.
+  if (i?.kind === "cardoor") {
+    const c = parseCarDoorId(i.id);
+    if (c) s.requestAction(`cardoor:${c.what}`, `${c.fleetId}:${c.part}`);
+    return;
+  }
   // A roadside cool spot (lib/roadside.ts): find it, climb it, or look.
   if (i?.kind === "roadside") {
     const [, command, id] = i.id.split(":");
@@ -1173,6 +1181,8 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
         toyHaulerInteraction(store.progress.adventure, p, store.mode),
         // The back of a truck or trailer you are standing at (lib/backDoors.ts).
         backInteraction(store.progress.adventure, p, store.mode),
+        // A car door or trunk you are standing at (lib/carDoors.ts).
+        carDoorInteraction(store.progress.adventure, p, store.mode, (id, seat) => seatTaken(useCarSeats.getState(), id, seat)),
         ...lumberInteractions(p, store.mode, store.progress.adventure),
         trailerInteraction(
           withLiveRide(

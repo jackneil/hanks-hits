@@ -6,6 +6,7 @@ import { YachtBar } from "./YachtBar";
 import { SnackBag, SnackBagTool } from "./SnackBag";
 import { ToyHaulerBar } from "./ToyHaulerBar";
 import { BackDoorButtons } from "./BackDoorButtons";
+import { CarDoorButtons } from "./CarDoorButtons";
 import { MowerButton } from "./MowerButton";
 import { HarvestBar } from "./HarvestBar";
 import { RvSwitchButtons } from "./RvSwitchButtons";
@@ -634,6 +635,8 @@ export function AdventureHUD({
         <RvSwitchButtons />
         {/* Open the back of a truck or trailer (lib/backDoors.ts). */}
         <BackDoorButtons />
+        {/* Car doors, trunks, seats and riders (lib/carDoors.ts, lib/carSeats.ts). */}
+        <CarDoorButtons />
         {/* On a phone NOS sits with the pedals (MobileControls). */}
         {!mobile && ["vehicle", "boat", "aircraft"].includes(mode) && (
           <ActionButton onPress={() => useFourWheeler3dStore.getState().startNos()}>
