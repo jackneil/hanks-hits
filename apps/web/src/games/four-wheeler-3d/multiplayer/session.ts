@@ -409,6 +409,18 @@ export function resetSendTimers() {
   lastSent = { chat: 0, emote: 0 };
 }
 
+// Back to the tab after the connection gave up (a phone that slept, a tab
+// left in the background): try again, with the rejoin key.
+if (typeof document !== "undefined")
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !joinRequest) return;
+    const { status, error } = useMultiplayerStore.getState();
+    if (status === "error" && error === "offline") {
+      retries = 0;
+      void open();
+    }
+  });
+
 // A development-only handle for browser checks (never in a production build).
 if (process.env.NODE_ENV !== "production" && typeof window !== "undefined")
   (window as unknown as { __fw3dMp?: unknown }).__fw3dMp = {

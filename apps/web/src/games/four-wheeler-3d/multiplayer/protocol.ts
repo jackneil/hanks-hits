@@ -71,12 +71,20 @@ export const LIMITS = {
   pinChecksPerSecondBusy: 1,
   /** PIN joins waiting in that line at most (then "busy"); one per IP. */
   pinQueueMax: 128,
+  /**
+   * A second, faster line for addresses with no wrong PIN lately (a friend
+   * typing the right PIN): checked this many a second, this many waiting.
+   */
+  pinFastPerSecond: 2,
+  pinFastQueueMax: 32,
+  /** The game's maker dropped: for this long a stand-in host may lock but not remove, ms. */
+  makerGraceMs: 5 * 60_000,
   /** PIN rooms one IP may have open at once (empty ones waiting for a friend count). */
   roomsPerIpLive: 8,
   /** A socket must join a room this soon after connecting, ms. */
   joinTimeoutMs: 10_000,
-  /** A joined socket that sends no position this long is closed, ms. */
-  idleMs: 3 * 60_000,
+  /** A joined socket that sends no position this long is closed, ms (the game sends one a second). */
+  idleMs: 20_000,
   /** Every socket is closed after this long; the game reconnects on its own, ms. */
   socketLifeMs: 60 * 60_000,
   /** Sockets one live ticket may open (a reconnect fetches a new ticket). */

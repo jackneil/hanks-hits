@@ -32,7 +32,7 @@ import { WheelModel, rimColorFor, treadFor } from "../models/WheelModel";
 import { TransportModel } from "../models/TransportModel";
 import { ArmyModel, armyGunInfo } from "../army/ArmyModel";
 import { HumanFigure } from "../people/HumanFigure";
-import { isRideType, LIMITS, type Anim, type RideType } from "../../multiplayer/protocol";
+import { isRideType, LIMITS, type Anim, type ClientMessage, type RideType } from "../../multiplayer/protocol";
 import { remoteTargets, setFireHint } from "../../multiplayer/fireGuard";
 import { bumpStrength, stumblePose, STUMBLE_MS, touching, type Stumble } from "../../multiplayer/bump";
 import {
@@ -111,6 +111,7 @@ export function MultiplayerLayer() {
 function LocalPresence() {
   const { playerPos, playerQuat, playerSpeedRef } = useGameContext();
   const last = useRef({ sentAt: 0, x: 0, y: 0, z: 0, h: 0, anim: "" as Anim | "", ride: "", paint: "" });
+  const lastSent = useRef<ClientMessage | null>(null);
   const previous = useRef<THREE.Vector3 | null>(null);
   const velocity = useRef(new THREE.Vector3());
   const bumpedAt = useRef(new Map<string, number>());
@@ -142,6 +143,14 @@ function LocalPresence() {
       },
     });
     const stop = sounds.onHorn(() => send({ t: "h" }));
+    // The server closes a socket that sends no position for 20 s. The frame
+    // loop sends one at least every second, but a hidden tab gets no frames:
+    // repeat the last one every few seconds so a short trip away is fine.
+    const keepAlive = setInterval(() => {
+      const l = last.current;
+      if (!lastSent.current || performance.now() - l.sentAt < 4000) return;
+      if (send(lastSent.current)) last.current = { ...l, sentAt: performance.now() };
+    }, 5000);
     // Development only: move yourself for browser checks (two-player screenshots).
     const handle = (window as unknown as { __fw3dMp?: Record<string, unknown> }).__fw3dMp;
     if (process.env.NODE_ENV !== "production" && handle)
@@ -151,6 +160,7 @@ function LocalPresence() {
         });
     return () => {
       stop();
+      clearInterval(keepAlive);
       setFireHint(() => {});
     };
   }, [playerPos]);
@@ -173,8 +183,11 @@ function LocalPresence() {
     const changed = anim !== l.anim || me.ride !== l.ride || me.paint !== l.paint;
     const gap = now - l.sentAt;
     if ((gap >= 1000 / LIMITS.tickHz && (moved || changed)) || gap >= 1000) {
-      if (send({ t: "s", x: p.x, y: p.y, z: p.z, h, v: speed, a: anim, r: me.ride, p: me.paint }))
+      const pose: ClientMessage = { t: "s", x: p.x, y: p.y, z: p.z, h, v: speed, a: anim, r: me.ride, p: me.paint };
+      if (send(pose)) {
         last.current = { sentAt: now, x: p.x, y: p.y, z: p.z, h, anim, ride: me.ride, paint: me.paint };
+        lastSent.current = pose;
+      }
     }
 
     // Bumps you cause: you touch someone while moving toward them.

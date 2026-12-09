@@ -154,7 +154,8 @@ every outbound message and fails on any other field.
    (a word still being typed waits only if it could still become an allowed
    word). Server: anything that gets through is masked with stars.
    Telling someone to hurt themselves ("kys", "kill your self", "unalive
-   yourself", "neck yourself", "g o d i e") blocks the whole line.
+   yourself", "neck yourself", "g o d i e") or threats ("i will kill you")
+   block the whole line. Look-alike letters l/i/1 fold together ("nlgga").
    **Speed:** the s-p-a-c-e-d check only looks as far as the longest blocked
    word, so a full 120-character line costs well under 2 ms (it was ~55 ms,
    which let 48 sockets stall every page). A test holds every filter function
@@ -166,7 +167,10 @@ every outbound message and fails on any other field.
    "don't tell your parents", "what state are you in", "wya", "asl", "i'm
    from ...", cameras ("show me ur face", "turn on ur cam", "video chat"),
    getting a kid alone ("are u alone", "is your mom home", "our little
-   secret"), with txt-speak spelled out first (whr, ru, dnt, skool, ...).
+   secret", "talk on another app", "somewhere private", "come to my house",
+   "home alone", "where are your parents", "show me your feet", "what do you
+   look like", "be my gf", "ur cute"), zip codes, "what town", "i go to ...
+   elementary", with txt-speak spelled out first (whr, ru, dnt, skool, ...).
    Messaging apps (snap, insta, discord, ...) are always blocked, also
    s p a c e d or in leetspeak ("d1sc0rd"); game names and short forms kids
    also just talk about (roblox, minecraft, xbox, ig, sc, disc) only next to an
@@ -193,10 +197,15 @@ every outbound message and fails on any other field.
    mutes them for you for the rest of the session (not drawn, not solid,
    bumps ignored). Report is local only: nothing is sent or logged.
 7. **Host controls (PIN games):** the player who made the game is the host.
-   They get 🚪 Remove player on every tag and in the player list (the removed
-   player's address cannot come back to that PIN) and 🔒 Lock game (no new
-   players; people who were already in can reconnect with their rejoin key).
-   If the host leaves, the next player is host until the maker returns.
+   They get 🚪 Remove player on every tag and in the player list and 🔒 Lock
+   game (no new players). Removing a player cancels **their rejoin key** (not
+   their address, so a brother on the same Wi-Fi or a school network is not
+   punished) and locks the game, so they cannot just type the PIN again. A
+   valid rejoin key is checked before anything else, so anyone who was in
+   gets back in, locked or not. If the maker drops (the hourly refresh, a
+   sleeping phone), the next player stands in as host: for 5 minutes they may
+   lock but not remove, and nobody can ever remove the maker. The maker
+   coming back with their key is host again.
 8. **No storage, no logs:** chat, names and positions are relayed in memory
    only. Nothing is written to the database or the console (errors log only an
    error name).
@@ -222,7 +231,7 @@ every outbound message and fails on any other field.
     server sends a hidden player nobody else's position and drops their chat,
     quick chat, emotes, horn and bumps, so nobody can lurk invisibly.
 12. **Sockets cannot pile up:** a socket must join within 10 s; a joined socket
-    that sends no position for 3 minutes is closed; every socket is closed
+    that sends no position for 20 s is closed; every socket is closed
     after about an hour (the game reconnects on its own with a fresh ticket
     and its rejoin key). A live ticket opens at most 2 sockets.
 13. **"Play with everybody" note:** "Other players can see your character, your
@@ -245,9 +254,9 @@ every outbound message and fails on any other field.
 | Emote / horn / bump | 1 per 1 s / 0.8 s / 0.4 s |
 | Bump range (relayed positions) | 14 m now, 28 m one pose earlier; one player bumped at most every 1.5 s |
 | Sockets | 24 per IP (an IPv6 /64 counts as one IP), 1500 in total, 2 per live ticket |
-| Socket lifetime | join within 10 s; closed after 3 min with no position; about 1 h max (reconnects on its own) |
+| Socket lifetime | join within 10 s; closed after 20 s with no position (the game sends one a second, and every 5 s from a background tab); about 1 h max (reconnects on its own) |
 | Rooms | 1000 in total; 6 new PIN rooms per IP per 10 min; 8 open at once per IP (empty ones waiting count) |
-| Wrong PINs | 5 per socket (then closed), 8 per IP per 10 min; past 400 server-wide per 10 min, **every** PIN join waits 4 s in one line checked 1 a second server-wide (128 waiting at most, one per IP) |
+| Wrong PINs | 5 per socket (then closed), 8 per IP per 10 min; past 400 server-wide per 10 min, **every** PIN join waits 4 s in a line: addresses that missed lately in the slow line (1 check a second, 128 waiting), addresses with no recent miss in a fast line (2 a second, 32 waiting); a valid rejoin key skips both |
 | Chat strikes | 3 blocked lines in 5 min pause typed chat 10 min; 2 pauses end "everybody" for the address for 30 min |
 | Split numbers | 7 digits or number words in 3 min stop number lines |
 | Empty PIN room | kept 2 min (a dropped phone can come back), then the PIN expires |
@@ -259,8 +268,12 @@ some room with probability 1/10,000. One IP gets 8 wrong guesses per 10 min
 (about 1,150 a day: an 11% chance a day of landing in *some* stranger's room,
 where it would see nicknames and chat, never identity). The server-wide cap of
 400 wrong guesses per 10 min, after which every PIN is checked in one line at
-1 a second, bounds a botnet to about 400 + 600 = 1,000 checks per 10 minutes
-(about 144,000 a day) however many addresses it has. Measured: 2,000
+1 a second, bounds a botnet with a fixed set of addresses to about 400 + 600
+= 1,000 checks per 10 minutes. Addresses with no recent miss get a separate
+fast line (2 a second) so a flooded slow line does not lock friends out; each
+address can use the fast line only until its first miss, so keeping the fast
+line busy costs an attacker 2 brand-new addresses a second (worst case about
+400 + 1,800 checks per 10 minutes). Measured: 2,000
 addresses trying a new PIN every second for 10 minutes got 942 checks (the
 review measured 2,350 before this). Real friends still get in, a few seconds
 slower, while an attack is going on. The real defence against a stranger who

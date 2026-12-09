@@ -112,12 +112,14 @@ type Room = {
   host: string | null;
   creatorIp: string | null;
   locked: boolean;
-  /** Addresses the host removed: they cannot come back into this game. */
-  banned: Set<string>;
+  /** Rejoin keys the host removed: those players cannot come back with them. */
+  bannedKeys: Set<string>;
   /** Rejoin keys of everyone who was in this game (a dropped phone comes back, even when locked). */
   backKeys: Set<string>;
   /** The maker's rejoin key: coming back with it makes you host again. */
   hostBack: string | null;
+  /** When the maker last dropped (null while they are in): a stand-in host cannot remove for a while. */
+  makerLeftAt: number | null;
   /** What each player's pose was when it was last sent to the room. */
   sent: Map<string, PlayerState>;
 };
@@ -155,8 +157,11 @@ export class PlayHub {
   private globalPinFailures: number[] = [];
   /** The slow PIN line, used only while the server-wide wrong-PIN limit is hit. */
   private pinQueue: { m: Member; pin: string; due: number }[] = [];
+  /** The fast line: addresses with no wrong PIN lately. */
+  private pinFastQueue: { m: Member; pin: string; due: number }[] = [];
   private readonly pinQueueIps = new Set<string>();
   private pinTokens = 0;
+  private pinFastTokens = 0;
   private pinTokensAt = 0;
   private lastReap = 0;
   private roomCounter = 0;
@@ -267,7 +272,7 @@ export class PlayHub {
         if (hidden) return;
         return this.bump(m, room, msg, now);
       case "k":
-        return this.removePlayer(m, room, msg.to);
+        return this.removePlayer(m, room, msg.to, now);
       case "l":
         if (room.kind !== "friends" || room.host !== m.id) return;
         room.locked = msg.on;
@@ -338,7 +343,7 @@ export class PlayHub {
   }
 
   stats() {
-    return { sockets: this.members.size, rooms: this.rooms.size, pins: this.pins.size, pinQueue: this.pinQueue.length };
+    return { sockets: this.members.size, rooms: this.rooms.size, pins: this.pins.size, pinQueue: this.pinQueue.length, pinFastQueue: this.pinFastQueue.length };
   }
 
   /** Test and operator view of one room, by PIN. */
@@ -357,6 +362,7 @@ export class PlayHub {
     this.rooms.clear();
     this.pins.clear();
     this.pinQueue = [];
+    this.pinFastQueue = [];
     this.pinQueueIps.clear();
   }
 
@@ -432,15 +438,30 @@ export class PlayHub {
     return this.sendTo(target, { t: "b", from: m.id, ...push });
   }
 
-  /** The host takes a player out of their PIN game. They cannot come back to it. */
-  private removePlayer(m: Member, room: Room, to: string) {
+  /**
+   * The host takes a player out of their PIN game. Their rejoin key stops
+   * working (not their address: a brother on the same Wi-Fi is not punished)
+   * and the game locks, so they cannot simply type the PIN again.
+   * A stand-in host (the maker dropped a moment ago) cannot remove anyone,
+   * and nobody can ever remove the maker.
+   */
+  private removePlayer(m: Member, room: Room, to: string, now: number) {
     if (room.kind !== "friends" || room.host !== m.id || to === m.id) return;
     const target = room.members.get(to);
     if (!target) return;
-    room.banned.add(target.ip);
-    if (target.back) room.backKeys.delete(target.back);
+    if (target.back !== null && target.back === room.hostBack) return;
+    const standIn = m.back !== room.hostBack;
+    if (standIn && room.makerLeftAt !== null && now - room.makerLeftAt < this.limits.makerGraceMs) return;
+    if (target.back) {
+      room.bannedKeys.add(target.back);
+      room.backKeys.delete(target.back);
+    }
     this.leave(target);
     this.refuse(target, "removed");
+    if (!room.locked) {
+      room.locked = true;
+      this.broadcast(room, { t: "room", host: room.host, locked: true });
+    }
   }
 
   /** Close sockets that never joined, went quiet, or are simply old (the game reconnects). */
@@ -476,28 +497,41 @@ export class PlayHub {
     if (fails.length >= this.limits.pinFailuresPerIpPerWindow) return this.refuse(m, "slow");
     this.globalPinFailures = this.globalPinFailures.filter((t) => now - t < this.limits.windowMs);
     if (this.globalPinFailures.length < this.limits.pinFailuresGlobalPerWindow) return this.checkPin(m, pin, now);
+    // Coming back with a real rejoin key (a dropped phone, the hourly
+    // refresh) never waits: nobody can guess a key.
+    if (m.backWith !== null && this.pins.get(pin)?.backKeys.has(m.backWith)) return this.checkPin(m, pin, now);
     // Someone is guessing PINs from many addresses: every PIN join now waits
-    // in one line, checked a few a second, server-wide. Real friends still
-    // get in (a little slower); guessers get very few tries.
+    // a few seconds in a line. Addresses with no wrong PIN lately (a friend
+    // typing the right PIN) get a faster line of their own, so guessers who
+    // keep the slow line full do not lock friends out; a guesser's address
+    // drops to the slow line after its first miss.
     if (this.pinQueueIps.has(m.ip)) return this.refuse(m, "slow");
-    if (this.pinQueue.length >= this.limits.pinQueueMax) return this.refuse(m, "busy");
+    const entry = { m, pin, due: now + this.limits.pinSlowMs };
+    if (fails.length === 0 && this.pinFastQueue.length < this.limits.pinFastQueueMax) this.pinFastQueue.push(entry);
+    else if (fails.length > 0 && this.pinQueue.length < this.limits.pinQueueMax) this.pinQueue.push(entry);
+    else return this.refuse(m, "busy");
     m.pinWaiting = true;
     this.pinQueueIps.add(m.ip);
-    this.pinQueue.push({ m, pin, due: now + this.limits.pinSlowMs });
   }
 
   private runPinQueue(now: number) {
-    const rate = this.limits.pinChecksPerSecondBusy;
-    this.pinTokens = Math.min(rate, this.pinTokens + ((now - this.pinTokensAt) / 1000) * rate);
+    const elapsed = (now - this.pinTokensAt) / 1000;
     this.pinTokensAt = now;
-    while (this.pinQueue.length && this.pinQueue[0].due <= now && this.pinTokens >= 1) {
-      const { m, pin } = this.pinQueue.shift()!;
-      this.pinQueueIps.delete(m.ip);
-      m.pinWaiting = false;
-      if (!this.members.has(m.id) || m.room) continue;
-      this.pinTokens -= 1;
-      this.checkPin(m, pin, now);
-    }
+    const slow = this.limits.pinChecksPerSecondBusy, fast = this.limits.pinFastPerSecond;
+    this.pinTokens = Math.min(slow, this.pinTokens + elapsed * slow);
+    this.pinFastTokens = Math.min(fast, this.pinFastTokens + elapsed * fast);
+    const drain = (queue: { m: Member; pin: string; due: number }[], tokens: "pinTokens" | "pinFastTokens") => {
+      while (queue.length && queue[0].due <= now && this[tokens] >= 1) {
+        const { m, pin } = queue.shift()!;
+        this.pinQueueIps.delete(m.ip);
+        m.pinWaiting = false;
+        if (!this.members.has(m.id) || m.room) continue;
+        this[tokens] -= 1;
+        this.checkPin(m, pin, now);
+      }
+    };
+    drain(this.pinQueue, "pinTokens");
+    drain(this.pinFastQueue, "pinFastTokens");
   }
 
   private checkPin(m: Member, pin: string, now: number) {
@@ -510,8 +544,9 @@ export class PlayHub {
       if (m.pinFailures >= this.limits.pinFailuresPerSocket) m.conn.close(1008, "Too many tries");
       return;
     }
-    if (room.banned.has(m.ip)) return this.refuse(m, "removed");
+    // A real rejoin key first: it gets you back in, locked or not.
     const comingBack = m.backWith !== null && room.backKeys.has(m.backWith);
+    if (!comingBack && m.backWith !== null && room.bannedKeys.has(m.backWith)) return this.refuse(m, "removed");
     if (room.locked && !comingBack) return this.refuse(m, "locked");
     if (room.members.size >= this.limits.friendsRoomSize) return this.refuse(m, "full");
     this.enter(m, room, now);
@@ -534,7 +569,8 @@ export class PlayHub {
   private newRoom(kind: RoomKind, pin: string | null, shard: number, now: number): Room {
     const room: Room = {
       id: `r${++this.roomCounter}`, kind, pin, shard, members: new Map(), createdAt: now, emptySince: null, dirty: false,
-      host: null, creatorIp: null, locked: false, banned: new Set(), sent: new Map(), backKeys: new Set(), hostBack: null,
+      host: null, creatorIp: null, locked: false, bannedKeys: new Set(), sent: new Map(), backKeys: new Set(), hostBack: null,
+      makerLeftAt: null,
     };
     this.rooms.set(room.id, room);
     return room;
@@ -552,6 +588,7 @@ export class PlayHub {
       // The host coming back (a dropped phone, the hourly refresh) is host again;
       // a PIN game whose host left gets the next player as host.
       const hostReturns = room.hostBack !== null && m.back === room.hostBack;
+      if (hostReturns) room.makerLeftAt = null;
       if (hostReturns || !room.host || !room.members.has(room.host)) {
         const changed = room.host !== m.id && others.length > 0;
         room.host = m.id;
@@ -580,6 +617,7 @@ export class PlayHub {
     m.state = null;
     m.prevState = null;
     this.broadcast(room, { t: "rm", id: m.id });
+    if (m.back !== null && m.back === room.hostBack) room.makerLeftAt = this.now();
     if (room.host === m.id) {
       const next = room.members.values().next().value;
       room.host = next?.id ?? null;

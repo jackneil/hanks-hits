@@ -299,3 +299,32 @@ describe("filter speed (the gateway also serves every page)", () => {
     expect(msPerCall(() => checkName(line.slice(0, 16)))).toBeLessThan(5);
   });
 });
+
+describe("review round 3: more phrases, slurs and numbers", () => {
+  it.each([
+    // Grooming.
+    "lets talk on another app", "go somewhere private", "come to my house", "are you home alone",
+    "where are your parents", "show me your feet", "what do you look like", "be my gf", "be my bf",
+    "ur cute", "ur hot",
+    // Location.
+    "whats ur zip", "what town", "what city r u", "i go to lincoln elementary", "i go to maple middle",
+    // Threats.
+    "i will kill you", "kill you",
+    // Numbers.
+    "triple five one two three four", "f1ve fiv3 five one two",
+  ])("blocks %s", (text) => {
+    expect(checkChat(text)).toMatchObject({ ok: false });
+  });
+
+  it.each(["nlgga", "kneegrow", "hoe", "bish", "biotch", "mf", "segs"])("removes %s", (word) => {
+    expect(hasProfanity(word)).toBe(true);
+    expect(checkName(`Big ${word}`.slice(0, 16))).toMatchObject({ ok: false });
+  });
+
+  it.each([
+    "show me your truck", "come on lets race", "my town has a farm", "the hot dog stand", "lets go to the lake",
+    "that was a killer jump", "double jump", "a triple flip", "hello", "pilot", "glass", "classic", "skill",
+  ])("still lets %s through", (text) => {
+    expect(checkChat(text).ok, text).toBe(true);
+  });
+});

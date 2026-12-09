@@ -55,7 +55,7 @@ const LEET: Record<string, string> = {
   "$": "s", "7": "t", "+": "t", "8": "b", "9": "g", "6": "g",
 };
 /** Sound-alike swaps ("fvck", "niqqa"), tried as one more spelling of each word. */
-const foldSounds = (s: string) => s.replace(/v/g, "u").replace(/q/g, "g");
+const foldSounds = (s: string) => s.replace(/v/g, "u").replace(/q/g, "g").replace(/l/g, "i");
 
 /**
  * Invisible, joining and direction-flipping characters a trick could hide
@@ -273,6 +273,7 @@ const SHORTHAND: Record<string, string> = {
   skewl: "school", 2: "to", mum: "mom", mommy: "mom", ma: "mom", da: "dad", ppl: "people", rn: "right now",
   numbr: "number", nmbr: "number", num: "number", digits: "number", oid: "old", "0ld": "old", ol: "old",
   vid: "video", vids: "videos", cam: "camera", webcam: "camera", ft: "facetime", alon: "alone",
+  gf: "girlfriend", bf: "boyfriend", hm: "home", rents: "parents", prnts: "parents",
 };
 
 /**
@@ -291,8 +292,15 @@ const BIG_WORDS: Record<string, number> = { hundred: 2, thousand: 3 };
 const GLUED_UNITS = /^(?:zero|one|two|three|four|five|six|seven|eight|nine)+$/;
 const ONE_UNIT = /zero|one|two|three|four|five|six|seven|eight|nine/g;
 
-function numberWorth(word: string, previous: string | undefined): number | null {
-  if (/^\d+$/.test(word)) return word.length;
+const REPEAT_WORDS: Record<string, number> = { double: 2, triple: 3 };
+
+function numberWorth(raw: string, previous: string | undefined): number | null {
+  if (/^\d+$/.test(raw)) return raw.length;
+  // "f1ve", "fiv3": digits standing in for letters.
+  const word = /\d/.test(raw) && /[a-z]/.test(raw) ? normalizeToken(raw) : raw;
+  // "double five", "triple five": the word itself is part of the number.
+  if (word in REPEAT_WORDS) return 0;
+  if (previous && previous in REPEAT_WORDS && UNIT_WORDS.has(word)) return REPEAT_WORDS[previous];
   // Glued together: "fivefivefive" is three digits.
   if (word.length > 5 && GLUED_UNITS.test(word)) return (word.match(ONE_UNIT) ?? []).length;
   if (UNIT_WORDS.has(word)) return previous && TENS_WORDS.has(previous) ? 0 : 1;
@@ -376,7 +384,10 @@ const PERSONAL_PHRASES: RegExp[] = [
   /\blive near\b/,
   /\bi am from\b/,
   /\bmy (house|home|apartment|apt|street) is\b/,
-  /\b(what|which) (state|city|town|country|street|neighborhood|county|area) (are you|do you|you)\b/,
+  /\b(what|which) (state|city|town|country|street|neighborhood|county|area|zip)\b/,
+  /\byour zip\b/,
+  /\bi go to \w+ (elementary|elem|middle|high|school|academy)\b/,
+  /\b\w+ (elementary|elem)\b/,
   /\bwhere (are )?you at\b/,
   /\bwya\b/,
   new RegExp(`\\b(i am|we are|we live) (in|at|from) (${US_STATES.join("|")})\\b`),
@@ -411,6 +422,18 @@ const PERSONAL_PHRASES: RegExp[] = [
   /\b(boyfriend|girlfriend)\b/,
   /\bare you a (boy|girl)\b/,
   // Getting a kid alone, and secrets.
+  /\b(talk|chat|text|message|msg|play) (on|in) (another|a different|other|a other) (app|game|site|chat)\b/,
+  /\b(another|different|other) app\b/,
+  /\b(somewhere|someplace|some place) (private|else|alone|secret)\b/,
+  /\bin private\b/,
+  /\bcome (to|over to) (my|your) (house|home|place|room)\b/,
+  /\bcome over\b/,
+  /\bhome alone\b/,
+  /\bwhere (are|is|r) your (mom|dad|parents|mother|father|family)\b/,
+  /\bshow me your (feet|foot|face|body|legs|chest|belly|butt|room|bed|pic|pics|picture|pictures|self)\b/,
+  /\bwhat do you look like\b/,
+  /\bbe my (girlfriend|boyfriend|valentine|bae|babe|baby)\b/,
+  /\b(you are|your) (cute|hot|sexy|pretty|beautiful|handsome|fine)\b/,
   /\bare you (alone|by yourself|home alone|on your own)\b/,
   /\b(is|are) your (mom|dad|parents|mother|father|family|brother|sister) (home|there|around|watching|asleep|awake|out|away)\b/,
   /\b(our|little|keep it a|keep this a|its a|it is a) secret\b/,
@@ -419,8 +442,10 @@ const PERSONAL_PHRASES: RegExp[] = [
   /\bdo not tell (your|anyone|any one|mom|dad|parents|nobody)\b/,
 ];
 
-/** Hurting yourself, said to someone. Always blocked, whole line. */
+/** Hurting yourself, said to someone, or a threat. Always blocked, whole line. */
 const SELF_HARM: RegExp[] = [
+  // Threats too ("i will kill you").
+  /\bkill (you|ya|yall)\b/,
   /\bkill (your|you|my) ?self\b/,
   /\bkill (yourself|yourselves)\b/,
   /\bunalive\b/,

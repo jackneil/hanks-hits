@@ -155,19 +155,59 @@ describe("brute force and rate limits", () => {
     friend.send({ t: "join", how: "pin", pin, ...me });
     expect(guesser.conn.got).toEqual([]);
     expect(friend.conn.got).toEqual([]);
-    expect(hub.stats().pinQueue).toBe(2);
+    // Neither address has missed lately: both wait in the fast line.
+    expect(hub.stats()).toMatchObject({ pinQueue: 0, pinFastQueue: 2 });
     // One waiting join per address.
     const twin = join("7.1.1.1");
     twin.send({ t: "join", how: "pin", pin: wrong, ...me });
     expect(last(twin.conn, "no")!.code).toBe("slow");
-    // After the wait, checked in order, one a second.
+    // After the wait, checked in order.
     advance(LIMITS.pinSlowMs);
     hub.tick();
     expect(last(guesser.conn, "no")!.code).toBe("bad_pin");
-    expect(friend.conn.got).toEqual([]);
-    advance(1000);
-    hub.tick();
     expect(last(friend.conn, "hi")!.pin).toBe(pin);
+    // An address that just missed goes to the slow line next time.
+    const again = join("7.1.1.1");
+    again.send({ t: "join", how: "pin", pin: wrong, ...me });
+    expect(hub.stats()).toMatchObject({ pinQueue: 1, pinFastQueue: 0 });
+  });
+
+  it("a flooded PIN line does not lock out friends or players coming back", () => {
+    const { hub, join, advance } = setup({ limits: { pinFailuresGlobalPerWindow: 200 } });
+    const host = join("100.0.0.1");
+    host.send({ t: "join", how: "new", ...me });
+    const pin = last(host.conn, "hi")!.pin!;
+    const friend = join("100.0.0.2");
+    friend.send({ t: "join", how: "pin", pin, ...me });
+    const back = last(friend.conn, "hi")!.back!;
+    const wrong = (n: number) => String(n).padStart(6, "0") === pin ? "999999" : String(n).padStart(6, "0");
+    // 130 guessing addresses each miss once, then 70 more misses trip the server-wide limit.
+    let n = 0;
+    const attackers = Array.from({ length: 130 }, (_, i) => join(`20.0.${i >> 8}.${i & 255}`));
+    for (const a of attackers) a.send({ t: "join", how: "pin", pin: wrong(n++), ...me });
+    for (let ip = 0; ip < 10; ip++) for (let k = 0; k < 7; k++) join(`10.0.0.${ip}`).send({ t: "join", how: "pin", pin: wrong(n++), ...me });
+    // Now they keep the slow line full.
+    for (const a of attackers) a.send({ t: "join", how: "pin", pin: wrong(n++), ...me });
+    advance(LIMITS.pinSlowMs); hub.tick();
+    let friendsIn = 0;
+    for (let sec = 0; sec < 120; sec++) {
+      for (const a of attackers) a.send({ t: "join", how: "pin", pin: wrong(n++), ...me });
+      expect(hub.stats().pinQueue).toBeGreaterThan(100);
+      if (sec % 20 === 0) {
+        // A new friend typing the right PIN, from a fresh address.
+        const f = join(`30.0.0.${sec}`);
+        f.send({ t: "join", how: "pin", pin, ...me });
+        for (let k = 0; k < 60; k++) { advance(100); hub.tick(); }
+        if (last(f.conn, "hi")) friendsIn++;
+        sec += 6;
+      } else { advance(1000); hub.tick(); }
+    }
+    expect(friendsIn).toBe(6);
+    // A player coming back with their key skips the line entirely.
+    hub.disconnect(friend.id);
+    const returning = join("100.0.0.2");
+    returning.send({ t: "join", how: "pin", pin, back, ...me });
+    expect(last(returning.conn, "hi")!.pin).toBe(pin);
   });
 
   it("many addresses guessing at once get about one check a second past the limit", () => {
@@ -182,7 +222,8 @@ describe("brute force and rate limits", () => {
       hub.tick();
     }
     const guesses = sockets.reduce((sum, s) => sum + s.conn.got.filter((m) => m.t === "no" && m.code === "bad_pin").length, 0);
-    expect(guesses).toBeLessThanOrEqual(limits.pinFailuresGlobalPerWindow + limits.windowMs / 1000 + 2);
+    // About 1 a second in the slow line, plus 2 a second for fresh addresses' first try.
+    expect(guesses).toBeLessThanOrEqual(limits.pinFailuresGlobalPerWindow + (3 * limits.windowMs) / 1000 + 2);
   });
 
   it("counts a whole IPv6 /64 as one address", async () => {
@@ -547,15 +588,92 @@ describe("host controls (PIN games)", () => {
     expect(last(friend.conn, "hi")!.host).toBe(host.id);
   });
 
-  it("the host can remove a player, who cannot come back to that PIN", () => {
+  it("the host can remove a player: the game locks and their rejoin key stops working", () => {
     const { host, friend, join, pin, hub } = game();
+    const back = last(friend.conn, "hi")!.back!;
     host.send({ t: "k", to: friend.id });
     expect(last(friend.conn, "no")!.code).toBe("removed");
     expect(last(host.conn, "rm")!.id).toBe(friend.id);
-    expect(hub.roomByPin(pin)!.size).toBe(1);
-    const again = join("1.0.0.2");
-    again.send({ t: "join", how: "pin", pin, ...me });
-    expect(last(again.conn, "no")!.code).toBe("removed");
+    expect(hub.roomByPin(pin)).toMatchObject({ size: 1, locked: true });
+    const withKey = join("1.0.0.2");
+    withKey.send({ t: "join", how: "pin", pin, back, ...me });
+    expect(last(withKey.conn, "no")!.code).toBe("removed");
+    const withoutKey = join("5.5.5.5");
+    withoutKey.send({ t: "join", how: "pin", pin, ...me });
+    expect(last(withoutKey.conn, "no")!.code).toBe("locked");
+  });
+
+  it("review scenario A: a stranger who becomes stand-in host cannot remove, and the maker gets host back", () => {
+    const { hub, join } = setup();
+    const HOME = "100.0.0.1";
+    const maker = join(HOME);
+    maker.send({ t: "join", how: "new", ...me });
+    const hi = last(maker.conn, "hi")!;
+    const pin = hi.pin!, makerBack = hi.back!;
+    const stranger = join("66.6.6.6");
+    stranger.send({ t: "join", how: "pin", pin, ...me });
+    const sibling = join(HOME);
+    sibling.send({ t: "join", how: "pin", pin, ...me });
+    const siblingBack = last(sibling.conn, "hi")!.back!;
+    // A forged key gets nothing special.
+    const forger = join("77.7.7.7");
+    forger.send({ t: "join", how: "pin", pin, back: "AAAAAAAAAAAAAAAA", ...me });
+    expect(hub.roomByPin(pin)!.host).toBe(maker.id);
+    hub.disconnect(forger.id);
+    // The hourly refresh drops the maker: the stranger stands in.
+    hub.disconnect(maker.id);
+    expect(hub.roomByPin(pin)!.host).toBe(stranger.id);
+    stranger.send({ t: "k", to: sibling.id });
+    expect(sibling.conn.got.some((m) => m.t === "no" && m.code === "removed")).toBe(false);
+    stranger.send({ t: "l", on: true }); // locking is allowed
+    expect(hub.roomByPin(pin)!.locked).toBe(true);
+    // The maker comes back with their key: in, and host again.
+    const back = join(HOME);
+    back.send({ t: "join", how: "pin", pin, back: makerBack, ...me });
+    expect(last(back.conn, "hi")!.host).toBe(back.id);
+    expect(hub.roomByPin(pin)!.host).toBe(back.id);
+    // The sibling's own reconnect works too.
+    hub.disconnect(sibling.id);
+    const sib = join(HOME);
+    sib.send({ t: "join", how: "pin", pin, back: siblingBack, ...me });
+    expect(last(sib.conn, "hi")!.pin).toBe(pin);
+  });
+
+  it("a stand-in host can remove after the grace period, but never the maker", () => {
+    const { hub, join, advance } = setup();
+    const maker = join("1.0.0.1");
+    maker.send({ t: "join", how: "new", ...me });
+    const { pin, back: makerBack } = last(maker.conn, "hi")!;
+    const a = join("2.0.0.1"), b = join("3.0.0.1");
+    a.send({ t: "join", how: "pin", pin, ...me });
+    b.send({ t: "join", how: "pin", pin, ...me });
+    hub.disconnect(maker.id);
+    advance(LIMITS.makerGraceMs + 1);
+    a.send({ t: "k", to: b.id });
+    expect(last(b.conn, "no")!.code).toBe("removed");
+    const returned = join("1.0.0.1");
+    returned.send({ t: "join", how: "pin", pin: pin!, back: makerBack!, ...me });
+    expect(last(returned.conn, "hi")!.host).toBe(returned.id);
+    // Even if host passed to a stand-in again, the maker cannot be removed.
+    a.send({ t: "k", to: returned.id });
+    expect(returned.conn.got.some((m) => m.t === "no")).toBe(false);
+  });
+
+  it("review scenario B: removing one player does not lock out others on the same address", () => {
+    const { hub, join } = setup();
+    const host = join("1.2.3.4");
+    host.send({ t: "join", how: "new", ...me });
+    const pin = last(host.conn, "hi")!.pin!;
+    const friendA = join("50.0.0.1");
+    friendA.send({ t: "join", how: "pin", pin, ...me });
+    const backA = last(friendA.conn, "hi")!.back!;
+    const friendB = join("50.0.0.1");
+    friendB.send({ t: "join", how: "pin", pin, ...me });
+    host.send({ t: "k", to: friendB.id });
+    hub.disconnect(friendA.id);
+    const again = join("50.0.0.1");
+    again.send({ t: "join", how: "pin", pin, back: backA, ...me });
+    expect(last(again.conn, "hi")!.pin).toBe(pin);
   });
 
   it("only the host can remove or lock", () => {
@@ -617,15 +735,15 @@ describe("idle and old sockets", () => {
     hub.tick();
     expect(lurker.conn.closed?.code).toBe(1008);
     expect(quiet.conn.closed).toBeNull();
-    for (let t = 0; t < LIMITS.idleMs; t += 30_000) {
-      advance(30_000);
+    for (let t = 0; t < LIMITS.idleMs + 1000; t += 5000) {
+      advance(5000);
       busy.send(state(t / 1000, 0));
       hub.tick();
     }
     expect(quiet.conn.closed?.code).toBe(4000);
     expect(busy.conn.closed).toBeNull();
-    for (let t = 0; t < LIMITS.socketLifeMs * 1.2; t += 30_000) {
-      advance(30_000);
+    for (let t = 0; t < LIMITS.socketLifeMs * 1.2; t += 10_000) {
+      advance(10_000);
       busy.send(state(t / 1000, 1));
       hub.tick();
     }
