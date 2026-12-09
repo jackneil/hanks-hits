@@ -33,7 +33,8 @@ import { useFourWheeler3dStore } from "../lib/store";
 import { heightAt } from "../lib/terrain";
 import { sounds } from "../lib/sounds";
 import { tuningFor } from "../lib/vehicles";
-import { carriedLogs, vehicleLabel } from "../lib/lumber";
+import { carriedLogs } from "../lib/lumber";
+import { rideLabelFor } from "../lib/rideNames";
 import { canPullGrassAt, pullGrassAt } from "../lib/grassSeed";
 import { runLumberAction } from "./AdventureRuntime";
 import { MAX_SET_DOWN } from "../lib/adventureSchema";
@@ -823,8 +824,8 @@ export function CarryRuntime() {
           return null;
         return {
           kind: "heavy",
-          // The real display name: "Ford F-250 Super Duty".
-          name: vehicleLabel(v.type),
+          // The real display name: "Ford F-250 Super Duty", "Army Jeep (Humvee)".
+          name: rideLabelFor(v),
           kg: tuningFor(v.type).mass,
           body: body.handle,
           vehicleId: v.id,

@@ -70,6 +70,7 @@ import { Marina } from "./Marina";
 import { Roadside } from "./Roadside";
 import { ToyHaulerRuntime } from "./ToyHaulerRuntime";
 import { BackDoorRuntime } from "./BackDoorRuntime";
+import { CarDoorRuntime } from "./CarDoorRuntime";
 import { HarvestRuntime } from "./HarvestRuntime";
 import { HarvestFx } from "./HarvestFx";
 import { DockTram } from "./DockTram";
@@ -178,6 +179,8 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
             <ToyHaulerRuntime />
             {/* Tailgates, ramp gates and rear doors that open (lib/backDoors.ts). */}
             <BackDoorRuntime />
+            {/* Car doors, trunks, seats, riders and the inside view (lib/carDoors.ts). */}
+            <CarDoorRuntime />
             <HarvestRuntime />
             <HarvestFx />
             <SpeedStrip />

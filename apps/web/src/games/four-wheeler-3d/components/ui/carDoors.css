@@ -1,0 +1,39 @@
+/* Car doors, trunks and seats (components/ui/CarDoorButtons.tsx): thumb-sized everywhere. */
+.fw-context .fw-car-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  font-weight: 800;
+}
+.fw-context .fw-car-button[aria-pressed="true"] {
+  background: #2b4a39e6;
+}
+/* The car controls sheet, just above the context row (CarSheet). */
+.fw-context .fw-car-sheet {
+  position: absolute;
+  /* High enough that a hint toast over the buttons never covers it. */
+  bottom: calc(100% + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: max-content;
+  max-width: min(520px, 92vw);
+  padding: 8px;
+  border-radius: 14px;
+  background: #0d1412d9;
+  box-shadow: 0 6px 20px #0006;
+  pointer-events: auto;
+}
+.fw-mobile .fw-context .fw-car-sheet {
+  bottom: calc(100% + 8px);
+  left: auto;
+  right: 0;
+  transform: none;
+  max-width: min(360px, 92vw);
+}
+.fw-context .fw-car-sheet .fw-car-sheet-close {
+  background: #3a2222e6;
+}

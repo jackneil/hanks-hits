@@ -3,6 +3,7 @@ import { RvExtrasModel } from "./RvExtrasModel";
 import { hasRvExtras } from "../../lib/rvExtras";
 import { hasBack } from "../../lib/backDoors";
 import { BackDoorModel } from "./BackDoorModel";
+import { isPassenger, useCarSeats } from "../../lib/carSeats";
 import { buildClassABody, buildClassBBody } from "./rvBodies";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -1443,6 +1444,8 @@ export function LandVehicleModel({
   const lift = bodyLift({ parts: bolted }, tuning.wheelRadius);
   const seat = driverSeatFor(id);
   const ball = BALL_AT[id];
+  // Riding as a passenger (lib/carSeats.ts): the driver's seat stays empty.
+  const passenger = useCarSeats((s) => isPassenger(id, rvId, s));
   return (
     <>
       {/* Bicycles, the dirt bike and the Sur-Ron have no hitch to show. */}
@@ -1545,7 +1548,7 @@ export function LandVehicleModel({
       {seat && (
         <group position={[0, lift, 0]}>
           <SteeringWheel seat={seat} live={detail === "full"} />
-          {detail === "full" && <SeatedDriver id={id} seat={seat} />}
+          {detail === "full" && !passenger && <SeatedDriver id={id} seat={seat} />}
         </group>
       )}
     </>

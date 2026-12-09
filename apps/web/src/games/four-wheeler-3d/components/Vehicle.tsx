@@ -1,5 +1,6 @@
 "use client";
 import { autopilotDrive } from "./autopilotDrive";
+import { isPassenger } from "../lib/carSeats";
 import { isRoadster } from "../lib/teslaRoadster";
 import { Headlights } from "./Headlights";
 
@@ -610,7 +611,10 @@ export function Vehicle({
     }
     const race = useAdventureSession.getState().race;
     const controls =
-      race?.phase === "countdown" || activityMovementLocked()
+      race?.phase === "countdown" ||
+      activityMovementLocked() ||
+      // Riding as a passenger (lib/carSeats.ts): nobody is at the wheel.
+      isPassenger(id, useFourWheeler3dStore.getState().progress.adventure.activeVehicleId)
         ? NEUTRAL
         : // A Tesla on Autopilot drives itself to Bucky's (autopilotDrive.ts).
           autopilotDrive(getControls(), id, chassis, vehicle.currentVehicleSpeed(), tuning, world, rapier, dt);

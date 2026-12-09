@@ -212,6 +212,30 @@ function BareHead({ cap, paint }: { cap: boolean; paint: string }) {
   );
 }
 
+let fullHair: THREE.BufferGeometry | null = null;
+/** A full head of hair over the top with a bun at the back (Grandma, Auntie). */
+function hairTop() {
+  fullHair ??= combine([
+    ellipsoid([0.104, 0.075, 0.11], [0, 0.05, -0.01]),
+    ellipsoid([0.045, 0.045, 0.045], [0, 0.07, -0.11]),
+  ]);
+  return fullHair;
+}
+/** A head with its own hair color and an optional cap (the friends riding along in a car). */
+export function PersonHead({ hair, cap, full = false }: { hair: string; cap?: string; full?: boolean }) {
+  const h = head();
+  return (
+    <>
+      <mesh geometry={h.skin} material={matteFinish("#c49a78", 0.72)} castShadow />
+      <mesh geometry={h.whites} material={matteFinish("#efebe4", 0.4)} />
+      <mesh geometry={h.eyes} material={matteFinish("#1f1a17", 0.4)} />
+      <mesh geometry={h.hair} material={matteFinish(hair, 0.95)} castShadow />
+      {full && !cap && <mesh geometry={hairTop()} material={matteFinish(hair, 0.95)} castShadow />}
+      {cap && <mesh geometry={h.cap} material={matteFinish(cap, 0.85)} castShadow />}
+    </>
+  );
+}
+
 let ridingHelmetParts: Record<string, THREE.BufferGeometry> | null = null;
 /**
  * An equestrian riding helmet in head space: a low, round velvet shell, a
