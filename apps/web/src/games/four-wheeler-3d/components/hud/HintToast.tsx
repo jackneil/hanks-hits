@@ -14,6 +14,8 @@
 import { useEffect } from "react";
 
 import { useFourWheeler3dStore } from "../../lib/store";
+import { useAdventureSession } from "../../lib/adventureSession";
+import { useHelpState } from "../../lib/helpState";
 import { TOUCH_LAYOUT, EDGE, GAP } from "../../lib/hudLayout";
 
 /**
@@ -33,6 +35,9 @@ export const HINT_SECONDS = 2.5;
  */
 const TOUCH_BOTTOM = TOUCH_LAYOUT.jump.bottom + TOUCH_LAYOUT.jump.height + GAP;
 
+/** Just under the game's title bar, where no buttons live. */
+const TOP_STRIP = 60;
+
 /** How high it sits with a mouse, where the bottom of the screen is free. */
 const MOUSE_BOTTOM = 88;
 
@@ -43,6 +48,20 @@ export type HintToastProps = {
 
 export function HintToast({ raised = false }: HintToastProps) {
   const hint = useFourWheeler3dStore((state) => state.hint);
+  // With a window, a card or the scope up, the bottom of the screen is full of
+  // buttons, so the toast moves up into the strip under the game bar instead.
+  const covered = useAdventureSession(
+    (s) =>
+      Boolean(s.panel) ||
+      s.scope ||
+      Boolean(s.confirmBuy) ||
+      Boolean(s.viewingItem) ||
+      Boolean(s.viewingDisplay),
+  );
+  const card = useHelpState(
+    (s) => Boolean(s.aircraftReady) || Boolean(s.aircraftOffer),
+  );
+  const high = covered || card;
   const setHint = useFourWheeler3dStore((state) => state.setHint);
 
   // Each new hint starts the clock again, so two in a row are both readable.
@@ -57,9 +76,11 @@ export function HintToast({ raised = false }: HintToastProps) {
       role="status"
       aria-live="polite"
       className="fw-hint-toast pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4"
-      style={{
-        bottom: `${raised ? TOUCH_BOTTOM + EDGE + 100 : MOUSE_BOTTOM}px`,
-      }}
+      style={
+        high
+          ? { top: `${TOP_STRIP}px`, zIndex: 75 }
+          : { bottom: `${raised ? TOUCH_BOTTOM + EDGE + 100 : MOUSE_BOTTOM}px` }
+      }
     >
       {hint && (
         <p className="max-w-md rounded-full bg-slate-900/85 px-5 py-2 text-center text-sm font-medium text-white shadow-md">

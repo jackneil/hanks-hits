@@ -10,6 +10,10 @@ import {
   type Weather,
 } from "../lib/dayNight";
 import { useGameContext } from "../lib/gameContext";
+import { highQualityWorld } from "./quality";
+
+/** Desktop gets a 4k sun shadow (crisp blade and wheel shadows); touch 2k. */
+const SHADOW_MAP = highQualityWorld() ? 4096 : 2048;
 
 const SHADOW_BOX = 20,
   SUN_DISTANCE = 90;
@@ -133,7 +137,7 @@ export function GameSky({
     [palette.skyBottom, night],
   );
   const groundFill = useMemo(
-    () => new THREE.Color("#62543b").lerp(new THREE.Color("#425970"), night),
+    () => new THREE.Color("#4a4530").lerp(new THREE.Color("#425970"), night),
     [night],
   );
   useEffect(() => {
@@ -243,18 +247,21 @@ export function GameSky({
         </sprite>
       </group>
       <fog attach="fog" args={[fogColor, palette.fogNear, palette.fogFar]} />
+      {/* Daylight fill mostly comes from the HDR sky (OutdoorEnvironment), so
+          the hemisphere stays low and the sun does the shaping: that ratio is
+          what gives the ground real light and shade instead of flat haze. */}
       <hemisphereLight
-        intensity={Math.max(0.68 * night, palette.ambientIntensity * 0.8)}
+        intensity={Math.max(0.68 * night, palette.ambientIntensity * 0.42)}
         color={skyFill}
         groundColor={groundFill}
       />
       <directionalLight
         ref={sunRef}
         castShadow
-        intensity={palette.sunIntensity * 1.6}
-        color={night > 0.2 ? "#ffd9a8" : "#fff6e0"}
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
+        intensity={palette.sunIntensity * 2.3}
+        color={night > 0.2 ? "#ffd9a8" : "#fff0d6"}
+        shadow-mapSize-width={SHADOW_MAP}
+        shadow-mapSize-height={SHADOW_MAP}
       />
       <directionalLight
         ref={moonRef}

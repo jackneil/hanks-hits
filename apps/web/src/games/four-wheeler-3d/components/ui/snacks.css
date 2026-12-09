@@ -1,0 +1,167 @@
+/* 🛍️ Snack bag (components/ui/SnackBag.tsx). */
+.fw-snack-button {
+  position: fixed;
+  top: 118px;
+  right: 18px;
+  z-index: 31;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 2px solid #f6c445;
+  background: rgba(30, 24, 10, 0.88);
+  color: #fff;
+  font-weight: 800;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fw-snack-button span {
+  background: #f6c445;
+  color: #3a2a00;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 13px;
+}
+.fw-snack-panel {
+  position: fixed;
+  top: 170px;
+  right: 18px;
+  z-index: 32;
+  width: min(340px, calc(100vw - 36px));
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  border-radius: 16px;
+  background: rgba(24, 22, 18, 0.95);
+  color: #fff;
+  padding: 10px 12px 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.fw-snack-panel header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fw-snack-panel header strong {
+  font-size: 17px;
+}
+.fw-snack-panel header small {
+  opacity: 0.75;
+  margin-right: auto;
+}
+.fw-snack-panel header button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  background: #333;
+  color: #fff;
+  font-size: 18px;
+}
+.fw-snack-panel p {
+  font-size: 13px;
+  opacity: 0.85;
+  margin: 4px 0 8px;
+}
+.fw-snack-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.fw-snack-panel li {
+  display: flex;
+  gap: 6px;
+}
+.fw-snack-eat {
+  flex: 1;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border-radius: 12px;
+  background: #3b3326;
+  color: #fff;
+  padding: 4px 10px;
+}
+.fw-snack-eat:active,
+.fw-snack-dog:active {
+  transform: scale(0.97);
+}
+.fw-snack-emoji {
+  font-size: 26px;
+}
+.fw-snack-name {
+  display: flex;
+  flex-direction: column;
+  font-weight: 700;
+  margin-right: auto;
+}
+.fw-snack-name small {
+  font-weight: 500;
+  opacity: 0.75;
+}
+.fw-snack-n {
+  font-weight: 800;
+  color: #f6c445;
+}
+.fw-snack-dog {
+  min-width: 52px;
+  min-height: 52px;
+  border-radius: 12px;
+  background: #2c3a2c;
+  font-size: 22px;
+}
+.fw-snack-yum {
+  position: fixed;
+  left: 50%;
+  top: 42%;
+  z-index: 33;
+  font-size: 64px;
+  pointer-events: none;
+  animation: fw-snack-yum 1.1s ease-out forwards;
+}
+@keyframes fw-snack-yum {
+  0% { transform: translate(-50%, 0) scale(0.6); opacity: 0; }
+  20% { transform: translate(-50%, -10px) scale(1.15); opacity: 1; }
+  100% { transform: translate(-50%, -60px) scale(1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fw-snack-yum { animation: none; opacity: 0; }
+  .fw-snack-eat:active, .fw-snack-dog:active { transform: none; }
+}
+
+/* The phone version, in the top tool row (it takes the row's button look). */
+.fw-toolbelt .fw-snack-tool b {
+  background: #f6c445;
+  color: #3a2a00;
+  border-radius: 999px;
+  padding: 0 7px;
+  font-size: 12px;
+}
+
+/* Touch screens: a short bottom sheet between the steering arrows and the
+   pedals, so Hop off, NOS and the hand brake stay reachable while it's open. */
+.fw-snack-panel.is-sheet {
+  top: auto;
+  right: auto;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(420px, calc(100vw - 420px));
+  min-width: 260px;
+  max-height: 46vh;
+  padding: 6px 10px 8px;
+}
+.fw-snack-panel.is-sheet > p {
+  display: none;
+}
+.fw-snack-panel.is-sheet .fw-snack-name small {
+  display: none;
+}
+.fw-snack-panel.is-sheet .fw-snack-eat,
+.fw-snack-panel.is-sheet .fw-snack-dog {
+  min-height: 46px;
+}

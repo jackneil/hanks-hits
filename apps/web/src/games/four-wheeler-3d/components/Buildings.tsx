@@ -1,13 +1,17 @@
 "use client";
-import { useMemo, useState } from "react";
-import * as THREE from "three";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { SportsCarAsset } from "./WorldAssets";
+import * as THREE from "three";
+import { CarWash } from "./CarWash";
+import { AirportSolids } from "./Airport";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
 import { LANDMARKS, COW_PEN } from "../lib/landmarks";
 import { STORE_LABELS, type StoreId } from "../lib/catalog";
 import { nightFactor } from "../lib/dayNight";
-import { bar, combine, rounded, type Point } from "./models/modelGeometry";
+import { hubArchitecture, hubSolids, signPlacement, SIGN_OFFSET } from "./architecture/hub";
+import { SolidBoxes } from "./architecture/SolidBoxes";
+import { hubInterior, hubInteriorSolids } from "./architecture/interiors";
+import { materialFor, setWindowGlow } from "./architecture/materials";
 
 type Building = {
   id: string;
@@ -32,9 +36,23 @@ const STORE_STYLE: Record<StoreId, [number, number, string, string]> = {
   saddleShop: [10, 8, "#a68f79", "#654438"],
   bucketShop: [10, 8, "#bcb7a7", "#3b5355"],
   bikeStore: [10, 7, "#c9c7bc", "#37555d"],
+  // A wide machine shed: big machines need a wide lot out front.
+  farmDealer: [16, 10, "#b9a57e", "#2f5a2c"],
+  // Bucky's is its own huge travel center (components/Buckys.tsx), not a hub shop.
+  buckys: [34, 20, "#c9b48a", "#c8102e"],
+  buckysArmy: [22, 14, "#6b7445", "#4b5320"],
+  // Mudfest Row draws its own (components/Buckys.tsx, components/MudfestRow.tsx).
+  muddys: [22, 14, "#d8c7a6", "#e8892b"],
+  mudDealer: [16, 10, "#c9b48a", "#5a3a20"],
+  rvTown: [9, 7, "#f1ead8", "#2f6d8c"],
 };
 export const HUB_BUILDINGS: Building[] = [
-  ...Object.entries(STORE_LABELS).map(([key, label]) => {
+  ...Object.entries(STORE_LABELS)
+    .filter(
+      ([key]) =>
+        !["buckys", "buckysArmy", "muddys", "mudDealer", "rvTown"].includes(key),
+    )
+    .map(([key, label]) => {
     const id = key as StoreId,
       [width, depth, color, accent] = STORE_STYLE[id];
     return {
@@ -61,7 +79,7 @@ export const HUB_BUILDINGS: Building[] = [
   },
   {
     id: "customGarage",
-    label: "CUSTOM WORKS",
+    label: "CUSTOMIZATION",
     ...LANDMARKS.customGarage,
     width: 13,
     depth: 10,
@@ -129,123 +147,14 @@ function signTexture(label: string, accent: string) {
   signCache.set(key, t);
   return t;
 }
-const geometryCache = new Map<string, Record<string, THREE.BufferGeometry>>();
-function architecture(b: Building) {
-  const { width: w, depth: d, height: h } = b,
-    door = b.garage ? 5 : 2.5,
-    side = (w - door) / 2;
-  const p: Record<string, THREE.BufferGeometry[]> = {
-    wall: [],
-    trim: [],
-    roof: [],
-    glass: [],
-    metal: [],
-    wood: [],
-  };
-  const box = (m: string, size: Point, pos: Point) =>
-    p[m].push(new THREE.BoxGeometry(...size).translate(...pos));
-  // Back and side walls are actual hollow shells, with front glass on solid knee walls.
-  box("wall", [w, h, 0.25], [0, h / 2, -d / 2]);
-  for (const s of [-1, 1]) box("wall", [0.25, h, d], [(s * w) / 2, h / 2, 0]);
-  for (const s of [-1, 1]) {
-    const center = s * (door / 2 + side / 2);
-    box("wall", [side, 1, d * 0.035], [center, 0.5, d / 2]);
-    box("wall", [side, h - 3, 0.25], [center, (h + 3) / 2, d / 2]);
-    box("glass", [side - 0.22, 1.88, 0.05], [center, 2, d / 2 + 0.01]);
-    for (const x of [(s * door) / 2, s * (w / 2 - 0.08), center])
-      box("metal", [0.07, 3, 0.09], [x, 1.5, d / 2 + 0.055]);
-    box("metal", [side, 0.07, 0.09], [center, 1, d / 2 + 0.055]);
-    box("metal", [side, 0.07, 0.09], [center, 3, d / 2 + 0.055]);
-    // Window lintels, downpipes and front bollards establish real-world scale.
-    box(
-      "trim",
-      [0.16, h + 0.15, 0.18],
-      [s * (w / 2 + 0.04), h / 2, d / 2 + 0.06],
-    );
-    p.metal.push(
-      bar(
-        [s * (w / 2 - 0.22), 0.1, -d / 2 - 0.17],
-        [s * (w / 2 - 0.22), h, -d / 2 - 0.17],
-        0.048,
-      ),
-    );
-    if (!b.home)
-      p.metal.push(
-        bar(
-          [s * (door / 2 + 0.5), 0, d / 2 + 1],
-          [s * (door / 2 + 0.5), 0.9, d / 2 + 1],
-          0.065,
-        ),
-      );
-    box("wood", [1.1, 0.45, 0.85], [s * (w / 2 - 1.15), 0.22, d / 2 + 1]);
-  }
-  box("wall", [door, h - 3, 0.25], [0, (h + 3) / 2, d / 2]);
-  box("trim", [w + 0.45, 0.15, d + 0.4], [0, h, 0]);
-  if (b.home || b.id === "farmBarn") {
-    const rise = 1.65,
-      angle = Math.atan2(rise, w / 2 + 0.4),
-      length = Math.hypot(w / 2 + 0.4, rise);
-    for (const s of [-1, 1])
-      p.roof.push(
-        rounded(
-          [length, 0.17, d + 0.9],
-          [s * (w / 4 + 0.2), h + rise / 2, 0],
-          0.01,
-          [0, 0, -s * angle],
-        ),
-      );
-    // Triangular gable closes the attic; roof cannot be mistaken for an open tent.
-    for (const z of [-d / 2, d / 2]) {
-      const shape = new THREE.Shape();
-      shape.moveTo(-w / 2, 0);
-      shape.lineTo(w / 2, 0);
-      shape.lineTo(0, rise);
-      shape.closePath();
-      p.wall.push(
-        new THREE.ExtrudeGeometry(shape, {
-          depth: 0.15,
-          bevelEnabled: false,
-        }).translate(0, h, z - 0.075),
-      );
-    }
-    box("wall", [0.85, 1.8, 0.85], [w * 0.27, h + 1, -d * 0.2]);
-  } else {
-    box("roof", [w + 0.3, 0.15, d + 0.3], [0, h + 0.15, 0]);
-    box("metal", [1.3, 0.8, 1.7], [w * 0.25, h + 0.6, -d * 0.2]);
-    for (let i = 0; i < 8; i++)
-      box(
-        "trim",
-        [1.32, 0.035, 1.72],
-        [w * 0.25, h + 0.25 + i * 0.09, -d * 0.2],
-      );
-  }
-  // Concrete apron has a flush entry. No closed door collider blocks walking inside.
-  box("trim", [w + 0.6, 0.07, d + 2.5], [0, 0.035, 0.7]);
-  box("metal", [w + 0.35, 0.08, 1.15], [0, 3.12, d / 2 + 0.5]);
-  if (b.garage)
-    for (let i = 0; i < 4; i++)
-      box("metal", [door, 0.055, 0.1], [0, 3.05 + i * 0.19, d / 2]);
-  // Real facade courses with restrained relief, merged into one draw call.
-  for (let y = 0.3; y < h; y += 0.32)
-    for (const s of [-1, 1])
-      box("trim", [0.014, 0.01, d - 0.1], [s * (w / 2 + 0.132), y, 0]);
-  return Object.fromEntries(
-    Object.entries(p)
-      .filter(([, a]) => a.length)
-      .map(([key, a]) => [key, combine(a)]),
-  );
-}
 function Shell({ building: b, night }: { building: Building; night: number }) {
-  const parts = useMemo(() => {
-    if (!geometryCache.has(b.id)) geometryCache.set(b.id, architecture(b));
-    return geometryCache.get(b.id)!;
-  }, [b]);
   const sign = useMemo(
     () => signTexture(b.label, b.accent),
     [b.label, b.accent],
   );
   const door = b.garage ? 5 : 2.5,
-    side = (b.width - door) / 2;
+    side = (b.width - door) / 2,
+    place = signPlacement(b);
   return (
     <RigidBody
       type="fixed"
@@ -278,34 +187,9 @@ function Shell({ building: b, night }: { building: Building; night: number }) {
         args={[(b.width + 0.35) / 2, 0.04, 0.575]}
         position={[0, 3.12, b.depth / 2 + 0.5]}
       />
-      {Object.entries(parts).map(([key, g]) => (
-        <mesh
-          key={key}
-          geometry={g}
-          castShadow
-          receiveShadow={key !== "glass"}
-          dispose={null}
-        >
-          <meshStandardMaterial
-            color={
-              {
-                wall: b.color,
-                trim: "#ada99d",
-                roof: "#444b47",
-                glass: "#526b6c",
-                metal: b.accent,
-                wood: "#625c49",
-              }[key]
-            }
-            roughness={key === "glass" ? 0.18 : key === "metal" ? 0.48 : 0.92}
-            metalness={key === "glass" ? 0.55 : key === "metal" ? 0.35 : 0}
-            emissive={key === "glass" ? "#c59f62" : "#000000"}
-            emissiveIntensity={night * 0.35}
-          />
-        </mesh>
-      ))}
-      <mesh position={[0, b.height - 0.58, b.depth / 2 + 0.145]}>
-        <planeGeometry args={[b.width - 0.7, 0.92]} />
+      {/* Walls, roofs and windows are merged town-wide in HubArchitecture. */}
+      <mesh position={[0, place.y, b.depth / 2 + SIGN_OFFSET]}>
+        <planeGeometry args={[place.width, place.height]} />
         <meshStandardMaterial
           map={sign}
           roughness={0.75}
@@ -314,119 +198,92 @@ function Shell({ building: b, night }: { building: Building; night: number }) {
           emissiveIntensity={night * 0.5}
         />
       </mesh>
-      <BuildingInterior kind={b.id} width={b.width} depth={b.depth} />
-      {b.id === "dealership" && <ShowroomCar x={b.x} z={b.z} />}
+      <BuildingInterior kind={b.id} width={b.width} depth={b.depth} height={b.height} />
     </RigidBody>
   );
 }
-/** Heavy licensed hero asset loads only when the dealership is approached on foot. */
-function ShowroomCar({ x, z }: { x: number; z: number }) {
-  const [near, setNear] = useState(false);
-  useFrame(({ camera }) => {
-    const distance = Math.hypot(camera.position.x - x, camera.position.z - z);
-    const next = distance < (near ? 35 : 22);
-    if (next !== near) setNear(next);
-  });
-  return near ? (
-    <SportsCarAsset position={[3.8, 0.08, -0.5]} scale={0.85} />
-  ) : null;
+/**
+ * Every hub building's real-world shell (textured siding, brick, steel,
+ * shingle roofs, trim, glass) merged into one draw call per material.
+ */
+function HubArchitecture({ night }: { night: number }) {
+  const parts = useMemo(() => hubArchitecture(HUB_BUILDINGS), []);
+  const solids = useMemo(() => hubSolids(HUB_BUILDINGS), []);
+  useEffect(() => () => parts.forEach((p) => p.geometry.dispose()), [parts]);
+  useEffect(() => setWindowGlow(night), [night]);
+  return (
+    <group name="hub-architecture">
+      <SolidBoxes solids={solids} name="hub-solids" />
+      {parts.map(({ key, geometry }) => (
+        <mesh
+          key={key}
+          geometry={geometry}
+          material={materialFor(key, true)}
+          castShadow={!key.startsWith("glass") && !key.startsWith("lamp")}
+          receiveShadow={!key.startsWith("glass")}
+        />
+      ))}
+    </group>
+  );
 }
 /** Permanently visible geometry; root owns interior interaction and state. */
 export function BuildingInterior({
   kind,
   width = 10,
   depth = 8,
+  height = 4.4,
 }: {
   kind: string;
   width?: number;
   depth?: number;
+  height?: number;
 }) {
-  const geometry = useMemo(() => {
-    const a: THREE.BufferGeometry[] = [];
-    if (kind === "house") {
-      a.push(
-        rounded([3, 0.45, 1.25], [-width * 0.26, 0.55, -depth * 0.22], 0.08),
-        rounded(
-          [3, 0.75, 0.25],
-          [-width * 0.26, 0.88, -depth * 0.22 - 0.5],
-          0.04,
-        ),
-        rounded([1.4, 0.5, 0.8], [0, 0.25, 0], 0.04),
-      );
-    } else if (
-      kind === "garage" ||
-      kind === "customGarage" ||
-      kind === "farmBarn"
-    ) {
-      a.push(
-        rounded([width * 0.65, 0.2, 0.75], [0, 1, -depth / 2 + 0.6], 0.02),
-      );
-      for (const s of [-1, 1])
-        a.push(
-          rounded(
-            [0.8, 1.5, 0.6],
-            [s * (width / 2 - 0.75), 0.75, -depth / 2 + 1],
-            0.02,
-          ),
-        );
-    } else {
-      a.push(
-        rounded(
-          [width * 0.45, 1, 0.7],
-          [-width * 0.15, 0.5, -depth * 0.22],
-          0.02,
-        ),
-      );
-      for (const s of [-1, 1])
-        for (let j = 0; j < 3; j++)
-          a.push(
-            rounded(
-              [0.6, 0.08, depth * 0.55],
-              [s * (width / 2 - 0.55), 0.6 + j * 0.6, -0.3],
-              0.01,
-            ),
-          );
-    }
-    return combine(a);
-  }, [kind, width, depth]);
+  const parts = useMemo(
+    () => hubInterior(kind, width, depth, height),
+    [kind, width, depth, height],
+  );
+  // Furniture is solid; these attach to the building's fixed body.
+  const solids = useMemo(
+    () => hubInteriorSolids(kind, width, depth, height),
+    [kind, width, depth, height],
+  );
+  // Rooms are only drawn when the camera is near the building (you can see
+  // in through the door and windows); the furniture colliders always stay.
+  const room = useRef<THREE.Group>(null);
+  const at = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera }) => {
+    const g = room.current;
+    if (!g) return;
+    g.getWorldPosition(at);
+    g.visible = camera.position.distanceTo(at) < 28 + Math.max(width, depth) / 2;
+  });
   return (
-    <mesh geometry={geometry} castShadow>
-      <meshStandardMaterial
-        color={kind === "house" ? "#656c5d" : "#7d705b"}
-        roughness={0.85}
-      />
-    </mesh>
+    <>
+      {solids.map((c, i) => (
+        <CuboidCollider key={i} args={c.half} position={c.center} rotation={[0, c.yaw, 0]} />
+      ))}
+    <group name={`${kind}-interior`} ref={room}>
+      {parts.map(({ key, geometry }) => (
+        <mesh
+          key={key}
+          geometry={geometry}
+          material={materialFor(key)}
+          castShadow={!key.startsWith("lamp") && !key.startsWith("glass")}
+          receiveShadow
+          dispose={null}
+        />
+      ))}
+    </group>
+    </>
   );
 }
 function YardStructures() {
-  const wash = LANDMARKS.carWash,
-    dog = LANDMARKS.dogHouse;
-  const washSign = useMemo(() => signTexture("CAR WASH", "#355b64"), []);
+  const dog = LANDMARKS.dogHouse;
   return (
     <>
-      <RigidBody type="fixed" colliders={false} position={[wash.x, 2, wash.z]}>
-        {[-1, 1].map((s) => (
-          <group key={s}>
-            <CuboidCollider args={[0.3, 2.5, 5]} position={[s * 3.8, 2.5, 0]} />
-            <mesh position={[s * 3.8, 2.5, 0]} castShadow>
-              <boxGeometry args={[0.6, 5, 10]} />
-              <meshStandardMaterial color="#a8b4b2" roughness={0.8} />
-            </mesh>
-            <mesh position={[s * 3.25, 2.1, 0]}>
-              <cylinderGeometry args={[0.45, 0.45, 3.1, 20]} />
-              <meshStandardMaterial color="#477a84" roughness={1} />
-            </mesh>
-          </group>
-        ))}
-        <mesh position={[0, 5, 0]} castShadow>
-          <boxGeometry args={[8.4, 0.3, 10.6]} />
-          <meshStandardMaterial color="#36525a" />
-        </mesh>
-        <mesh position={[0, 4.5, 5.32]}>
-          <planeGeometry args={[7, 0.9]} />
-          <meshStandardMaterial map={washSign} />
-        </mesh>
-      </RigidBody>
+      {/* The car wash lives in its own file with its brushes and jets. */}
+      <CarWash />
+      <AirportSolids />
       <RigidBody type="fixed" colliders={false} position={[dog.x, 2, dog.z]}>
         <CuboidCollider args={[1, 0.7, 0.1]} position={[0, 0.7, -1]} />
         {[-1, 1].map((s) => (
@@ -458,6 +315,7 @@ export function Buildings({ timeOfDay }: { timeOfDay: number }) {
   const night = nightFactor(timeOfDay);
   return (
     <group>
+      <HubArchitecture night={night} />
       {HUB_BUILDINGS.map((b) => (
         <Shell key={b.id} building={b} night={night} />
       ))}

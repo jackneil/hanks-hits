@@ -1,3 +1,6 @@
+import { MUDFEST_MUD } from "./mudfest";
+import { RV_TRAILER_SPECS, isTent } from "./rvTownData";
+import { implementSpec } from "./implements";
 import type {
   AdventureProgress,
   AdventurePosition,
@@ -5,7 +8,20 @@ import type {
 } from "./adventureTypes";
 import { isLandVehicle, isWaterVehicle, isTrailer } from "./catalog";
 import { LANDMARKS, WONDERLAND } from "./landmarks";
+import { mudSpeedFactor } from "./parts";
+import { mudRating, mudSpeedKept } from "./mudRig";
+import { inSwamp, swampSpeed } from "./swamp";
 import { tuningFor } from "./vehicles";
+import {
+  clampGooseneckSwing,
+  couplerAhead,
+  gooseneckPoint,
+  hasGooseneck,
+  HEAVY_TOW_HINT,
+  NEEDS_PICKUP_HINT,
+  isGooseneckTrailer,
+  isHeavyTow,
+} from "./gooseneck";
 
 export type ActivitiesProgress = {
   mowerOn: boolean;
@@ -34,7 +50,7 @@ export type ActivityLocation = {
   z: number;
   kind: string;
 };
-const YARD_NAMES = [
+export const YARD_NAMES = [
   "trampoline",
   "hoop",
   "goal",
@@ -85,15 +101,25 @@ export const NOZZLE = {
 const distance = (a: { x: number; z: number }, b: { x: number; z: number }) =>
   Math.hypot(a.x - b.x, a.z - b.z);
 export function trailerLength(t: FleetVehicle) {
+  // RV Town's campers and tents carry their own real sizes.
+  const rv = RV_TRAILER_SPECS[t.type];
+  if (rv) return rv.length;
+  // The FS25-store tools carry their own body length (lib/farmModels.ts).
+  const toolLength = implementSpec(t.type)?.length;
+  if (toolLength) return toolLength;
   return t.type === "megatrailer"
     ? 21.1
-    : t.type === "trailer" && t.capacity > 1
-      ? 7.33
-      : t.type === "camper"
-        ? 3.56
-        : t.type === "boattrailer"
-          ? 2.78
-          : 2.45;
+    : t.type === "lumbertrailer"
+      ? 5.6 // a real flatbed, long enough for the 24-log stack
+      : t.type === "trailer" && t.capacity > 1
+        ? 7.33
+        : t.type === "camper"
+          ? 3.56
+          : t.type === "boattrailer"
+            ? 2.78
+            : t.type === "graintrailer"
+              ? 5.3 // matches the drawn tipping box, so its back half is solid
+              : 2.45;
 }
 export function hitchPosition(v: FleetVehicle) {
   const l = tuningFor(v.type).chassis.length / 2 + 0.45;
@@ -122,6 +148,97 @@ export type ActivityResult = {
   message: string;
   exitVehicle?: boolean;
 };
+/** How far a hitch (bumper ball or gooseneck ball) may reach to its coupler: 44 feet. */
+export const HITCH_REACH = 13.34;
+/** The ball this trailer couples to: the gooseneck for a fifth-wheel, else the bumper. */
+export function hitchPointFor(car: FleetVehicle, trailer: FleetVehicle) {
+  return isGooseneckTrailer(trailer.type) ? gooseneckPoint(car) : hitchPosition(car);
+}
+/** The trailer's coupler (a fifth-wheel's pin box, a bumper-pull's tongue) in the world. */
+export function couplerPoint(trailer: FleetVehicle) {
+  const ahead = couplerAhead(trailer.type, trailerLength(trailer));
+  return {
+    x: trailer.position.x + Math.sin(trailer.heading) * ahead,
+    z: trailer.position.z + Math.cos(trailer.heading) * ahead,
+  };
+}
+/** Ball to coupler, measured from the right ball for this trailer. */
+export function hitchReach(car: FleetVehicle, trailer: FleetVehicle) {
+  return distance(hitchPointFor(car, trailer), couplerPoint(trailer));
+}
+/** A towed trailer's place behind the ball, facing `heading`. */
+export function trailerBehind(
+  car: FleetVehicle,
+  trailer: FleetVehicle,
+  heading: number,
+): FleetVehicle {
+  const ball = hitchPointFor(car, trailer),
+    gap = couplerAhead(trailer.type, trailerLength(trailer));
+  return {
+    ...trailer,
+    heading,
+    position: {
+      ...trailer.position,
+      x: ball.x - Math.sin(heading) * gap,
+      z: ball.z - Math.cos(heading) * gap,
+    },
+  };
+}
+/**
+ * The ride you are driving where it really is right now. The saved fleet
+ * spot only updates every few seconds while moving (and never once you stop),
+ * so hitching from it missed a trailer you had just backed up to.
+ */
+export function withLiveRide(
+  a: AdventureProgress,
+  live: { x: number; y: number; z: number; heading: number } | null,
+): AdventureProgress {
+  const id = a.activeVehicleId;
+  const car = id ? a.fleet[id] : null;
+  if (!car || !live || !id) return a;
+  return {
+    ...a,
+    fleet: {
+      ...a.fleet,
+      [id]: { ...car, position: { x: live.x, y: live.y, z: live.z }, heading: live.heading },
+    },
+  };
+}
+/**
+ * What T (or E on "Hitch to trailer") would grab: the nearest free trailer by
+ * its coupler, or a snow plow when the plow is nearer. Shared by the prompt
+ * and the toggle so the button never promises something else.
+ */
+export function hitchCandidate(
+  a: { fleet: Record<string, FleetVehicle>; activities: { plowVehicleId: string | null } },
+  car: FleetVehicle,
+): { kind: "plow" | "trailer" | "needsPickup"; vehicle: FleetVehicle; reach: number } | null {
+  const rides = Object.values(a.fleet);
+  const plow = rides
+    .filter((v) => v.type === "plow" && distance(v.position, car.position) < HITCH_REACH)
+    .sort((l, r) => distance(l.position, car.position) - distance(r.position, car.position))[0];
+  const free = rides
+    .filter(
+      (v) =>
+        isTrailer(v.type) &&
+        v.type !== "plow" &&
+        // Tents are pitched at a campsite, never towed (lib/rvTownData.ts).
+        !isTent(v.type) &&
+        v.id !== car.id &&
+        !rides.some((c) => c.hitch === v.id) &&
+        hitchReach(car, v) < HITCH_REACH,
+    )
+    .sort((l, r) => hitchReach(car, l) - hitchReach(car, r));
+  // A fifth-wheel or toy hauler couples only to a pickup's gooseneck.
+  const fits = (v: FleetVehicle) => !isGooseneckTrailer(v.type) || hasGooseneck(car.type);
+  const trailer = free.find(fits);
+  const plowFree = plow && a.activities.plowVehicleId !== car.id;
+  if (plowFree && (!trailer || distance(plow.position, car.position) <= hitchReach(car, trailer)))
+    return { kind: "plow", vehicle: plow, reach: distance(plow.position, car.position) };
+  if (trailer) return { kind: "trailer", vehicle: trailer, reach: hitchReach(car, trailer) };
+  const camper = free[0];
+  return camper ? { kind: "needsPickup", vehicle: camper, reach: hitchReach(car, camper) } : null;
+}
 export function toggleHitch(
   a: AdventureProgress,
   activeId: string | null,
@@ -140,51 +257,35 @@ export function toggleHitch(
       },
       message: "Trailer detached.",
     };
-  const plow = Object.values(a.fleet).find(
-    (v) => v.type === "plow" && distance(v.position, car.position) < 13.34,
-  );
-  if (plow && a.activities.plowVehicleId !== car.id)
+  const pick = hitchCandidate(a, car);
+  if (pick?.kind === "plow")
     return {
       adventure: {
         ...a,
         activities: { ...a.activities, plowVehicleId: car.id, plowDown: false },
-        fleet: { ...a.fleet, [plow.id]: { ...plow, parked: false } },
+        fleet: { ...a.fleet, [pick.vehicle.id]: { ...pick.vehicle, parked: false } },
       },
       message: "Snow plow attached. Lower it to clear snow.",
     };
-  const trailer = Object.values(a.fleet)
-    .filter(
-      (v) =>
-        isTrailer(v.type) &&
-        v.type !== "plow" &&
-        !Object.values(a.fleet).some((c) => c.hitch === v.id) &&
-        trailerReach(v, car.position) < 13.34,
-    )
-    .sort(
-      (l, r) => trailerReach(l, car.position) - trailerReach(r, car.position),
-    )[0];
+  if (pick?.kind === "needsPickup") return { adventure: a, message: NEEDS_PICKUP_HINT };
+  const trailer = pick?.vehicle;
   if (!trailer)
     return {
       adventure: a,
-      message: "Park within 44 feet of a trailer to hitch.",
+      message: "Back up within 44 feet of a trailer to hitch.",
     };
-  const ball = hitchPosition(car),
-    gap = trailerLength(trailer) / 2 + 0.35;
-  const position = {
-    ...trailer.position,
-    x: ball.x - Math.sin(car.heading) * gap,
-    z: ball.z - Math.cos(car.heading) * gap,
-  };
   return {
     adventure: {
       ...a,
       fleet: {
         ...a.fleet,
         [car.id]: { ...car, hitch: trailer.id },
-        [trailer.id]: { ...trailer, position, heading: car.heading },
+        [trailer.id]: trailerBehind(car, trailer, car.heading),
       },
     },
-    message: "Trailer hitched. Press T to detach.",
+    message: isHeavyTow(car.type, trailer.type)
+      ? `Trailer hitched. ${HEAVY_TOW_HINT}`
+      : "Trailer hitched. Press T to detach.",
   };
 }
 export function loadOrUnload(
@@ -261,26 +362,19 @@ export function advanceTrailer(
   trailer: FleetVehicle,
   dt: number,
 ): FleetVehicle {
-  const ball = hitchPosition(car),
+  const ball = hitchPointFor(car, trailer),
     heading = Math.atan2(
       ball.x - trailer.position.x,
       ball.z - trailer.position.z,
-    ),
-    l = trailerLength(trailer) / 2 + 0.35;
+    );
   const wrap = Math.atan2(
     Math.sin(heading - trailer.heading),
     Math.cos(heading - trailer.heading),
   );
-  const angle = trailer.heading + wrap * (1 - Math.exp(-8 * dt));
-  return {
-    ...trailer,
-    heading: angle,
-    position: {
-      ...trailer.position,
-      x: ball.x - Math.sin(angle) * l,
-      z: ball.z - Math.cos(angle) * l,
-    },
-  };
+  let angle = trailer.heading + wrap * (1 - Math.exp(-8 * dt));
+  // A fifth-wheel swings round the ball in the bed only as far as the cab allows.
+  if (isGooseneckTrailer(trailer.type)) angle = clampGooseneckSwing(angle, car.heading);
+  return trailerBehind(car, trailer, angle);
 }
 /** Original grassClock resets the entire lawn every 96 game hours. Compact 8x6 tiles use exact 48-bit integer masks. */
 export function regrowGrass(cells: Record<string, number>, gameHours: number) {
@@ -346,12 +440,74 @@ export function mowSwath(
   }
   return next;
 }
-export type MudPatch = { x: number; z: number; radius: number };
-export const MUD_PATCHES: MudPatch[] = Array.from({ length: 26 }, (_, i) => {
-  const a = i * 2.39996323,
-    r = 440 + (i % 7) * 55;
-  return { x: Math.sin(a) * r, z: Math.cos(a) * r, radius: 8 + (i % 4) * 2 };
-});
+export type MudPatch = {
+  x: number;
+  z: number;
+  radius: number;
+  /**
+   * A "really, really muddy" pit: thick, deep slop that swallows a ride to
+   * its axles if it slows down inside, so it needs a winch to get out
+   * (lib/stuck.ts). Drawn deeper and wetter (components/DeepMud.tsx).
+   */
+  deep?: boolean;
+  /**
+   * A muddy trail patch (Mudfest's rutted loop): shallow, sloppy mud you can
+   * keep moving through, not a bog.
+   */
+  trail?: boolean;
+};
+/**
+ * Mud pits, hand placed so every one is somewhere you can actually splash
+ * through. The spread started from an even ring around the lake, then each
+ * pit was checked and nudged until it is: at least 70 m outside the hub
+ * compound (so it clears the animal force field and the car wash), off the
+ * road dirt, out of the lake, and never overlapping another pit. The last
+ * three sit 100 to 141 m from the hub on the ways you naturally drive out,
+ * so a mud bath is a short ride from home. `__tests__/mudPatches.test.ts`
+ * guards all of it, so re-run it after moving any of these numbers.
+ */
+export const MUD_PATCHES: MudPatch[] = [
+  { x: 0, z: 470, radius: 8 },
+  { x: 334, z: -365, radius: 10 },
+  { x: -486, z: 258, radius: 12 },
+  { x: 480, z: 368, radius: 14 },
+  { x: -115, z: -650, radius: 8 },
+  { x: -384, z: 603, radius: 10 },
+  { x: 744, z: -200, radius: 12 },
+  { x: -414, z: -242, radius: 14 },
+  { x: 170, z: 465, radius: 8 },
+  { x: 260, z: -485, radius: 10 },
+  { x: -548, z: 256, radius: 12 },
+  { x: 630, z: 198, radius: 14 },
+  // Moved out of the way of Hank's Stunt Park (lib/stuntPark.ts).
+  { x: -318, z: -662, radius: 8 },
+  { x: -165, z: 752, radius: 10 },
+  { x: 393, z: -276, radius: 12 },
+  { x: -780, z: -270, radius: 14 },
+  { x: 354, z: 421, radius: 8 },
+  { x: 25, z: -604, radius: 10 },
+  { x: -510, z: 419, radius: 12 },
+  { x: 714, z: -33, radius: 14 },
+  // Moved out of Hank's Stunt Park (lib/stuntPark.ts).
+  { x: -642, z: -520, radius: 8 },
+  { x: 63, z: 466, radius: 10 },
+  { x: 283, z: -406, radius: 12 },
+  { x: -537, z: 121, radius: 14 },
+  { x: 525, z: 301, radius: 8 },
+  { x: -201, z: -629, radius: 10 },
+  // Close to home: west past the yard, north of the compound, and southeast
+  // on the run toward the ring road.
+  { x: -620, z: -75, radius: 12 },
+  { x: -580, z: 110, radius: 11 },
+  { x: -300, z: -240, radius: 10 },
+  // Three deep, get-stuck pits: south of the farm, beside the country road
+  // to the northwest, and out in the southwest woods.
+  { x: -464, z: -218, radius: 9, deep: true },
+  { x: -694, z: 312, radius: 9, deep: true },
+  { x: -800, z: -400, radius: 10, deep: true },
+  // Mudfest: its bogs, its own deep pit and the rutted trail loop.
+  ...MUDFEST_MUD,
+];
 export function inMud(x: number, z: number) {
   return MUD_PATCHES.some((p) => Math.hypot(x - p.x, z - p.z) < p.radius);
 }
@@ -368,7 +524,15 @@ export function surfaceFactorAt(
       ? Math.max(0, 1 - s.plowLoad / 5)
       : 1;
   const winter = distance({ x, z }, WONDERLAND) < WONDERLAND.r ? 1.7 : 1;
-  return (inMud(x, z) ? 0.55 : 1) * plow * winter;
+  // Chunky mud tires cut the mud slowdown in half (see lib/parts.ts).
+  const ride = progress.activeVehicleId
+    ? progress.fleet[progress.activeVehicleId]
+    : null;
+  // Tires set the floor; a great mudder (lib/mudRig.ts) keeps even more speed.
+  const mud = mudSpeedKept(mudRating(ride), mudSpeedFactor(ride));
+  // The Mudfest Swamp is the slowest slop of all (lib/swamp.ts).
+  const ground = inSwamp(x, z) ? swampSpeed(ride) : inMud(x, z) ? mud : 1;
+  return ground * plow * winter;
 }
 export function scrapeSnow(
   s: ActivitiesProgress,
@@ -406,4 +570,82 @@ export function mergeActivitiesSnapshot(
       new Set([...latest.brokenProps, ...pending.brokenProps]),
     ),
   };
+}
+
+/**
+ * Once-a-day yard rewards (garden, pumpkins, egg coop) are keyed by prop id and
+ * remembered for the current game day, so a kid cannot stand there farming $5.
+ */
+export function canClaimToday(
+  claims: Record<string, number>,
+  id: string,
+  day: number,
+) {
+  return claims[id] !== day;
+}
+export function claimToday(
+  claims: Record<string, number>,
+  id: string,
+  day: number,
+) {
+  return { ...claims, [id]: day };
+}
+
+export type ToyShot = { scored: boolean; message: string; reward: number };
+/**
+ * Shooting hoops and kicking goals land about three times in five. Forgiving on
+ * purpose: a miss always says "try again", never "you failed".
+ */
+export function shotResult(kind: "hoop" | "goal", roll: number): ToyShot {
+  const scored = roll < 0.6;
+  if (kind === "hoop")
+    return scored
+      ? { scored, message: "Swish! Two points. +$10", reward: 10 }
+      : { scored, message: "So close! Shoot it again.", reward: 0 };
+  return scored
+    ? { scored, message: "GOAL! What a kick. +$10", reward: 10 }
+    : { scored, message: "Just wide! Kick it again.", reward: 0 };
+}
+
+/** Silly plaques on the yard statue. One is picked at random each read. */
+export const STATUE_PLAQUES = [
+  "The plaque says: Hank County, home of the biggest mud puddle on earth.",
+  "The plaque says: Built by kids, for kids. No bedtime here.",
+  "The plaque says: World record - 1,000 laps around this yard.",
+  "The plaque says: In honor of every truck that made it up the hill.",
+  "The plaque says: Free lemonade for anyone who can beat the seesaw.",
+];
+export function plaqueLine(roll: number) {
+  const i = Math.floor(roll * STATUE_PLAQUES.length);
+  return STATUE_PLAQUES[Math.min(STATUE_PLAQUES.length - 1, Math.max(0, i))];
+}
+
+/** Seesaw tilt part way through a four second ride. Shared by the prop and the rider. */
+export function seesawTilt(remaining: number) {
+  return Math.sin((4 - remaining) * 3.2) * 0.3;
+}
+
+/**
+ * One tap can arrive twice (the E key and the prompt bubble, or a phone's
+ * double tap): hitch, then instantly "Trailer detached". An unhitch this soon
+ * after hitching is that echo, so it is ignored.
+ */
+export const HITCH_GRACE_MS = 1000;
+export function isHitchEcho(hitched: boolean, msSinceHitch: number): boolean {
+  return hitched && msSinceHitch >= 0 && msSinceHitch < HITCH_GRACE_MS;
+}
+
+/**
+ * A ride that takes off flying or turns into a boat leaves its trailer behind
+ * (it can't follow into the sky or the sea). Returns the ride unhitched and
+ * the hint to show, or null when nothing changes.
+ */
+export function unhitchForMode(
+  v: FleetVehicle,
+  to: string,
+): { vehicle: FleetVehicle; hint: string } | null {
+  if (!v.hitch || to === "vehicle") return null;
+  const hint =
+    to === "aircraft" ? "Trailer unhitched so you can fly! ✈️" : "Trailer unhitched so you can swim! \u{1F6A4}";
+  return { vehicle: { ...v, hitch: null }, hint };
 }

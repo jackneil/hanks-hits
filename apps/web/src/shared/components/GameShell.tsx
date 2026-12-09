@@ -21,6 +21,11 @@ interface GameShellProps {
   onRestart?: () => void;
   restartConfirmation?: RestartConfirmationPolicy;
   restartConfirmationMessage?: string;
+  /** Optional word beside the header restart arrow (e.g. "Restart"). */
+  restartLabel?: string;
+  /** Optional heading and confirm-button word for the restart warning. */
+  restartConfirmationTitle?: string;
+  restartConfirmLabel?: string;
   onPause?: () => void;
   onResume?: () => void;
   showHomeButton?: boolean;
@@ -40,6 +45,9 @@ export function GameShell({
   onRestart,
   restartConfirmation = "always",
   restartConfirmationMessage,
+  restartLabel,
+  restartConfirmationTitle,
+  restartConfirmLabel,
   onPause,
   onResume,
   showHomeButton = true,
@@ -104,6 +112,8 @@ export function GameShell({
           {onRestart && (
             <RestartGameButton
               ref={restartTriggerRef}
+              label={restartLabel}
+              className={restartLabel ? "text-white px-2" : ""}
               onClick={() => {
                 if (restartConfirmation === "never") {
                   onRestart();
@@ -168,6 +178,8 @@ export function GameShell({
         isOpen={isRestartConfirmationOpen}
         gameName={gameName}
         message={restartConfirmationMessage}
+        title={restartConfirmationTitle}
+        confirmLabel={restartConfirmLabel}
         triggerRef={restartTriggerRef}
         onCancel={() => setIsRestartConfirmationOpen(false)}
         onConfirm={() => {

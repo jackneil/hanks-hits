@@ -1,18 +1,31 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { gameHour, seededBladeScale, seededInChunk } from "../lib/grassSeed";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { CuboidCollider, RigidBody } from "@react-three/rapier";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { CapsuleCollider, CuboidCollider, RigidBody } from "@react-three/rapier";
 import { useAdventureSession } from "../lib/adventureSession";
 import { parseAirImpact } from "../lib/transport";
 import { useFourWheeler3dStore } from "../lib/store";
 import { useActivitiesSession } from "../lib/activitiesSession";
 import { isGrassCut, sceneryId } from "../lib/activities";
+import { isPlayerRideHit, isTreeCrash } from "../lib/treeCrash";
+import { speedBeforeImpact } from "../lib/treeCrashSession";
+import { crashIntoTree } from "./TreeCrash";
 import { LOD_FRAME_INTERVAL, WORLD } from "../lib/constants";
 import {
   chunkOrigin,
   chunkCoordsFor,
+  heightAt,
   propsForChunk,
   type PlacedProp,
 } from "../lib/terrain";
@@ -25,21 +38,90 @@ const TREES = ([0, 1, 2] as const).map((species) => ({
   near: forestGeometry(species),
   far: forestGeometry(species, true),
 }));
-const ROCK = new THREE.IcosahedronGeometry(1, 1);
-const ROCK_MATERIAL = new THREE.MeshStandardMaterial({
-  color: "#62685d",
-  roughness: 1,
-});
+/**
+ * Far and simple rocks: a lumpy boulder (an icosahedron pushed in and out
+ * by noise, flattened so it sits like a real stone) wearing the same local
+ * mossy rock photo textures as the detailed Poly Haven rocks up close.
+ */
+function boulderGeometry(): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, 3);
+  const p = g.getAttribute("position");
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n =
+      Math.sin(v.x * 3.1 + v.y * 1.7) * 0.12 +
+      Math.sin(v.z * 4.3 - v.x * 2.2) * 0.08 +
+      Math.sin(v.y * 7.9 + v.z * 5.1) * 0.04;
+    v.multiplyScalar(1 + n);
+    v.y = v.y > 0 ? v.y * 0.72 : v.y * 0.5;
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const ROCK = boulderGeometry();
+const ROCK_MATERIAL = (() => {
+  const material = new THREE.MeshStandardMaterial({
+    color: "#c4c4bc",
+    roughness: 1,
+  });
+  if (typeof window === "undefined") return material;
+  const loader = new THREE.TextureLoader();
+  const base =
+    "/games/four-wheeler-3d/assets/rock_moss_set_01/textures/rock_moss_set_01";
+  const map = loader.load(`${base}_diff_1k.jpg`);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const normal = loader.load(`${base}_nor_gl_1k.jpg`);
+  for (const t of [map, normal]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(2, 1);
+  }
+  material.map = map;
+  material.normalMap = normal;
+  return material;
+})();
+/**
+ * Forest floor deadwood: a fallen branch or small log lying near some trees.
+ * Solid like a real log: a lying capsule you bump and climb over, never
+ * pass through (see DEADWOOD_RADIUS). Lies along +x, 1 m long before the
+ * per-instance scale.
+ */
+const DEADWOOD = (() => {
+  const g = new THREE.CylinderGeometry(0.06, 0.09, 1, 7, 1);
+  g.rotateZ(Math.PI / 2);
+  // A side twig, so it reads as a branch rather than a pole.
+  const twig = new THREE.CylinderGeometry(0.015, 0.03, 0.4, 5, 1);
+  twig.rotateZ(Math.PI / 2 - 0.7);
+  twig.translate(0.15, 0.12, 0.04);
+  const merged = mergeGeometries([g.toNonIndexed(), twig.toNonIndexed()])!;
+  g.dispose();
+  twig.dispose();
+  merged.translate(0, 0.07, 0);
+  return merged;
+})();
+/** Collider radius per unit of deadwood scale: the log's mean thickness. */
+const DEADWOOD_RADIUS = 0.075;
+
 const DETAIL_DISTANCE = 72;
 const TREE_DETAIL_DISTANCE = 110;
 const DETAIL_ROCKS = 8;
 let lastSceneryImpact: object | null = null;
+
+/** A repeatable 0..1 number from a placed prop, for natural variation. */
+function vary(item: PlacedProp, salt: number): number {
+  const s = Math.sin(item.x * 12.9898 + item.z * 78.233 + salt * 37.719) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+const leafTint = new THREE.Color();
 
 function fillInstances(
   mesh: THREE.InstancedMesh | null,
   items: PlacedProp[],
   originX: number,
   originZ: number,
+  natural = false,
 ) {
   if (!mesh) return;
   const transform = new THREE.Object3D();
@@ -47,26 +129,45 @@ function fillInstances(
     transform.position.set(item.x - originX, item.y, item.z - originZ);
     transform.rotation.set(0, item.rotation, 0);
     transform.scale.setScalar(item.scale);
+    if (natural) {
+      // No two trees alike: a slight lean, taller or squatter, wider or
+      // narrower, and a crown colour from deep green to sun-yellowed.
+      transform.rotation.x = (vary(item, 1) - 0.5) * 0.07;
+      transform.rotation.z = (vary(item, 2) - 0.5) * 0.07;
+      const tall = 0.85 + vary(item, 3) * 0.35;
+      const wide = 0.88 + vary(item, 4) * 0.25;
+      transform.scale.set(item.scale * wide, item.scale * tall, item.scale * wide);
+      const hue = vary(item, 5);
+      leafTint.setRGB(0.85 + hue * 0.2, 0.9 + hue * 0.12, 0.8 + (1 - hue) * 0.15);
+      mesh.setColorAt(i, leafTint);
+    }
     transform.updateMatrix();
     mesh.setMatrixAt(i, transform.matrix);
   });
+  if (natural && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.count = items.length;
   mesh.instanceMatrix.needsUpdate = true;
   mesh.computeBoundingSphere();
 }
 
-function PlacedMesh({
+// Memo boundaries: the whole scene re-renders whenever the game shell does,
+// and rebuilding these elements is pure churn: everything they animate is
+// driven by refs and instance matrices, not by props.
+const PlacedMesh = memo(function PlacedMesh({
   geometry,
   material,
   items,
   origin,
   shadow = false,
+  natural = false,
 }: {
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
   items: PlacedProp[];
   origin: { x: number; z: number };
   shadow?: boolean;
+  /** Trees: lean, shape and colour variation per instance. */
+  natural?: boolean;
 }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
@@ -76,8 +177,8 @@ function PlacedMesh({
     };
   }, [geometry, material, items.length]);
   useLayoutEffect(
-    () => fillInstances(ref.current, items, origin.x, origin.z),
-    [items, origin, geometry],
+    () => fillInstances(ref.current, items, origin.x, origin.z, natural),
+    [items, origin, geometry, natural],
   );
   return (
     <instancedMesh
@@ -88,11 +189,17 @@ function PlacedMesh({
       dispose={null}
     />
   );
-}
+});
 
 /** Placement and collision data remain unchanged; only nearby visual detail is streamed. */
-export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
-  const { playerPos, playerSpeedRef } = useGameContext();
+export const ChunkProps = memo(function ChunkProps({
+  cx,
+  cz,
+}: {
+  cx: number;
+  cz: number;
+}) {
+  const { playerPos, playerQuat, playerSpeedRef } = useGameContext();
   const origin = useMemo(() => chunkOrigin(cx, cz), [cx, cz]);
   const original = useMemo(() => propsForChunk(cx, cz), [cx, cz]);
   useEffect(
@@ -150,6 +257,13 @@ export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
   );
   const liveGrass = useActivitiesSession((s) => s.liveActivities?.cutGrass);
   const cut = liveGrass ?? savedGrass;
+  // Grass seed sown here hides the old tufts until the new lawn has filled in.
+  const sown = useFourWheeler3dStore((s) =>
+    seededInChunk(s.progress.adventure.seededGrass, cx, cz),
+  );
+  const seedHour = useFourWheeler3dStore((s) =>
+    sown ? Math.floor(gameHour(s.progress.day, s.clock)) : 0,
+  );
   const props = useMemo(
     () => ({
       trees: original.trees.filter(
@@ -160,10 +274,12 @@ export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
       ),
       grass: original.grass.filter(
         (p) =>
-          !broken.includes(sceneryId("grass", p)) && !isGrassCut(cut, p.x, p.z),
+          !broken.includes(sceneryId("grass", p)) &&
+          !isGrassCut(cut, p.x, p.z) &&
+          seededBladeScale(sown, p.x, p.z, seedHour) >= 0.6,
       ),
     }),
-    [original, broken, cut],
+    [original, broken, cut, sown, seedHour],
   );
   const species = useMemo(
     () =>
@@ -189,6 +305,26 @@ export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
       tallGrass: props.grass.slice(240, 290).map((item) => place(item, 1.2)),
     };
   }, [props, origin]);
+  // Every few trees drop a branch or log nearby (deterministic per tree).
+  const deadwood = useMemo(
+    () =>
+      props.trees
+        .filter((_, i) => i % 4 === 0)
+        .map((t) => {
+          const a = t.rotation * 3.1;
+          const x = t.x + Math.cos(a) * (2.2 + t.scale);
+          const z = t.z + Math.sin(a) * (2.2 + t.scale);
+          return {
+            x,
+            z,
+            y: heightAt(x, z) - 0.03,
+            species: t.species,
+            scale: 1.6 + (t.rotation % 1) * 2.6,
+            rotation: t.rotation * 7.3,
+          };
+        }),
+    [props],
+  );
   const simpleRocks = useMemo(
     () => (detail ? props.rocks.slice(DETAIL_ROCKS) : props.rocks),
     [props, detail],
@@ -211,6 +347,40 @@ export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
   const breakScenery = (kind: string, p: PlacedProp) => {
     const store = useFourWheeler3dStore.getState();
     const speed = playerSpeedRef.current;
+    if (kind === "tree") {
+      // Trees follow Hank's crash rule (lib/treeCrash.ts): faster than 15 mph
+      // on a land ride and the tree falls and you fly off. Slower, it stands.
+      const ride =
+        store.progress.adventure.fleet[
+          store.progress.adventure.activeVehicleId ?? ""
+        ];
+      const before = speedBeforeImpact(speed);
+      const at = playerPos.current,
+        q = playerQuat.current;
+      if (
+        Math.hypot(at.x - p.x, at.z - p.z) <= 8 &&
+        isTreeCrash({
+          kind,
+          mode: store.mode,
+          vehicleType: ride?.type,
+          speed: before,
+        })
+      )
+        crashIntoTree(
+          p,
+          {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            heading: Math.atan2(
+              2 * (q.w * q.y + q.x * q.z),
+              1 - 2 * (q.x * q.x + q.y * q.y),
+            ),
+          },
+          before,
+        );
+      return;
+    }
     if (
       store.mode !== "vehicle" ||
       Math.abs(speed) < 8 ||
@@ -232,9 +402,7 @@ export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
     useActivitiesSession.setState((s) => ({
       debris: [...s.debris.slice(-15), { id, ...p, kind }],
     }));
-    store.setHint(
-      kind === "tree" ? "You broke through a tree!" : "Rock broken!",
-    );
+    store.setHint("Rock broken!");
   };
   return (
     <group>
@@ -248,6 +416,7 @@ export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
               items={species[i]}
               origin={origin}
               shadow={detail}
+              natural
             />
             <PlacedMesh
               geometry={geometry.leaves}
@@ -255,10 +424,18 @@ export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
               items={species[i]}
               origin={origin}
               shadow={detail}
+              natural
             />
           </group>
         );
       })}
+      <PlacedMesh
+        geometry={DEADWOOD}
+        material={materials[0].bark}
+        items={deadwood}
+        origin={origin}
+        shadow={detail}
+      />
       <PlacedMesh
         geometry={ROCK}
         material={ROCK_MATERIAL}
@@ -274,7 +451,25 @@ export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
                 key={sceneryId("tree", p)}
                 args={[0.19 * p.scale, 2 * p.scale, 0.19 * p.scale]}
                 position={[p.x - origin.x, p.y + 2 * p.scale, p.z - origin.z]}
-                onCollisionEnter={() => breakScenery("tree", p)}
+                onCollisionEnter={({ other }) => {
+                  if (isPlayerRideHit(other.rigidBodyObject?.name))
+                    breakScenery("tree", p);
+                }}
+              />
+            ))}
+            {deadwood.map((p, i) => (
+              <CapsuleCollider
+                key={`log-${i}`}
+                args={[
+                  Math.max(0.05, 0.5 * p.scale - DEADWOOD_RADIUS * p.scale),
+                  DEADWOOD_RADIUS * p.scale,
+                ]}
+                position={[
+                  p.x - origin.x,
+                  p.y + 0.07 * p.scale,
+                  p.z - origin.z,
+                ]}
+                rotation={[0, p.rotation, Math.PI / 2]}
               />
             ))}
             {props.rocks.map((p) => (
@@ -286,7 +481,10 @@ export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
                   p.y + 0.25 * p.scale,
                   p.z - origin.z,
                 ]}
-                onCollisionEnter={() => breakScenery("rock", p)}
+                onCollisionEnter={({ other }) => {
+                  if (isPlayerRideHit(other.rigidBodyObject?.name))
+                    breakScenery("rock", p);
+                }}
               />
             ))}
           </RigidBody>
@@ -309,6 +507,6 @@ export function ChunkProps({ cx, cz }: { cx: number; cz: number }) {
       )}
     </group>
   );
-}
+});
 
 export default ChunkProps;

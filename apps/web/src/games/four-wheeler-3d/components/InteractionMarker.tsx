@@ -1,4 +1,7 @@
 "use client";
+import { hasRvRoom, rvRoomKind } from "../lib/rvTownData";
+import { getInLabel } from "../lib/sceneryRides";
+import { militarySpec } from "../lib/armyCatalog";
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
@@ -14,7 +17,12 @@ import {
   canBoardPropertyVehicle,
 } from "../lib/property";
 import { canBoardFleetVehicle } from "../lib/economy";
+import { DISPLAY_RANGE, HORSE_RANGE, PLAY_TOYS } from "../lib/interactions";
+import { displayLabel, vehicleDisplays } from "../lib/storeDisplays";
+import { PLAY_LOCATIONS } from "../lib/activities";
 import { LAND_PLOTS } from "../lib/landmarks";
+import { rideLabelFor } from "../lib/rideNames";
+import { useAimStore } from "../lib/aimTarget";
 import type {
   AdventureProgress,
   AdventurePosition,
@@ -22,6 +30,7 @@ import type {
 import type { RailSession } from "../lib/rail";
 import { RAIL_BOARD_RANGE } from "../lib/rail";
 import { heightAt } from "../lib/terrain";
+import { boardReach } from "../lib/transport";
 
 type Marker = {
   id: string;
@@ -73,7 +82,7 @@ export function resolveInteractionMarker(
   };
   if (mode === "foot") {
     for (const v of Object.values(a.fleet)) {
-      const camper = v.type === "camper" || v.type === "rv";
+      const camper = hasRvRoom(v.type);
       if (
         (camper
           ? Object.values(a.fleet).some((parent) => parent.cargo.includes(v.id))
@@ -81,10 +90,10 @@ export function resolveInteractionMarker(
         !canBoardPropertyVehicle(a, v.id)
       )
         continue;
-      if (v.type === "camper" || v.type === "rv")
+      if (camper)
         add(
           v.id,
-          `Enter ${v.type === "rv" ? "RV" : "camper"}`,
+          `Enter ${rvRoomKind(v.type) === "rv" ? "RV" : "camper"}`,
           "⌂",
           v.position,
           8.4,
@@ -92,8 +101,35 @@ export function resolveInteractionMarker(
           v.id,
         );
       else
-        add(v.id, `Ride ${v.type}`, "↗", v.position, 8.4, "world:board", v.id);
+        add(v.id, getInLabel(militarySpec(v.type)?.label ?? rideLabelFor(v)), "↗", v.position, boardReach(v.type), "world:board", v.id);
     }
+    // Toys and horses need a bubble too, or a kid never learns they can hop on.
+    for (const spot of PLAY_LOCATIONS) {
+      const toy = PLAY_TOYS[spot.kind];
+      if (toy)
+        add(spot.id, toy.label, toy.icon, spot, toy.range, toy.action, spot.id);
+    }
+    for (const horse of a.horses)
+      add(
+        horse.id,
+        horse.saddle ? "Ride the horse" : "Saddle up",
+        "♞",
+        horse.position,
+        HORSE_RANGE,
+        horse.saddle ? "farm:ride" : "farm:saddle",
+        horse.id,
+      );
+    // Store showpieces get a bubble too, so a tap works where there is no E key.
+    for (const display of vehicleDisplays())
+      add(
+        `display:${display.spot.id}`,
+        `Look at ${displayLabel(display.spot.item)}`,
+        "\u{1F50E}",
+        { x: display.x, y: display.y, z: display.z },
+        DISPLAY_RANGE,
+        "world:view-display",
+        display.spot.id,
+      );
     if (a.trainOwned && rail)
       add(
         "live-train",
@@ -173,6 +209,7 @@ export function resolveInteractionMarker(
     }
   for (const d of DESTINATIONS) {
     if (d.kind === "land") continue; // Property markers above follow actual upgraded slots and signs.
+    if (d.kind === "place") continue; // GPS-only pins have no button.
     const action =
       d.kind === "stand"
         ? "hunt:climb"
@@ -198,6 +235,9 @@ export function InteractionMarker() {
   const session = useAdventureSession(),
     a = useFourWheeler3dStore((s) => s.progress.adventure),
     mode = useFourWheeler3dStore((s) => s.mode);
+  // Redraw when the crosshair moves onto or off a ride (see aimedAt below).
+  useAimStore((s) => s.targetKey);
+  useAimStore((s) => s.active);
   const ring = useRef<THREE.Mesh>(null),
     reduced = useRef(false);
   useEffect(() => {
@@ -220,7 +260,13 @@ export function InteractionMarker() {
     session.playerSnapshot,
     session.rail,
   );
-  if (!marker || session.panel) return null;
+  // Nothing floats over a raised scope (QA: labels sat on the crosshair).
+  if (!marker || session.panel || session.scope) return null;
+  // The crosshair is on this very ride and its carry button is up: the
+  // bubble would sit right behind that button, and the E row still says Ride.
+  const aim = useAimStore.getState();
+  const aimedAt =
+    aim.active && aim.target.kind === "heavy" && aim.target.vehicleId === marker.id;
   const color = marker.ready ? "#e8c879" : "#b6d798";
   const activate = () => {
     const store = useFourWheeler3dStore.getState(),
@@ -258,17 +304,21 @@ export function InteractionMarker() {
           depthWrite={false}
         />
       </mesh>
-      <Html center position={[0, 2.8, 0]} zIndexRange={[35, 30]}>
-        <button
-          className="fw-world-bubble"
-          onClick={activate}
-          aria-label={`${marker.label}${marker.ready ? "" : ". Move closer"}`}
-        >
-          <span>{marker.icon}</span>
-          {marker.label}
-          {marker.ready ? <kbd>Use</kbd> : <small>Move closer</small>}
-        </button>
-      </Html>
+      {/* When the big use button at the bottom already offers this, the
+          floating bubble would only hide behind the tool row: keep the ring. */}
+      {!(marker.ready && session.interaction) && !aimedAt && (
+        <Html center position={[0, 2.8, 0]} zIndexRange={[35, 30]}>
+          <button
+            className="fw-world-bubble"
+            onClick={activate}
+            aria-label={`${marker.label}${marker.ready ? "" : ". Move closer"}`}
+          >
+            <span>{marker.icon}</span>
+            {marker.label}
+            {marker.ready ? <kbd>Use</kbd> : <small>Move closer</small>}
+          </button>
+        </Html>
+      )}
     </group>
   );
 }

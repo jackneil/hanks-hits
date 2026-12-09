@@ -1,7 +1,10 @@
 "use client";
+import { offerAutopilotTo } from "./AutopilotOfferCard";
+import { aircraftUnlocked } from "../../lib/economy";
 import { useId, useMemo, useRef, useState } from "react";
 import { DESTINATIONS, distanceTo, routeTo } from "../../lib/destinations";
 import { useAdventureSession, type Waypoint } from "../../lib/adventureSession";
+import { useThrottledPlayerSnapshot } from "../../lib/gameContext";
 import { useFourWheeler3dStore } from "../../lib/store";
 import {
   ANIMAL_MAP_COLORS,
@@ -11,6 +14,7 @@ import {
 } from "../../lib/mapData";
 import { LAND_PLOTS, RUNWAY, raceLoopPoints } from "../../lib/landmarks";
 import { RAIL_TRACKS } from "../../lib/rail";
+import { roadPolylines } from "../../lib/terrain";
 import { racePoint } from "../../lib/race";
 import {
   propertySize,
@@ -19,6 +23,18 @@ import {
 } from "../../lib/property";
 import { isAirVehicle } from "../../lib/catalog";
 import "./phone-media.css";
+import {
+  MUDFEST_CENTER,
+  MUDFEST_HALF,
+  MUDFEST_HILL,
+  mudfestTrailPath,
+} from "../../lib/mudfest";
+
+/** The Mudfest trail loop as SVG points, worked out once. */
+const MUDFEST_TRAIL_POINTS = (() => {
+  const pts = mudfestTrailPath();
+  return [...pts, pts[0]].map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`).join(" ");
+})();
 
 type Layer = "places" | "rides" | "hunting" | "bones" | "wildlife" | "rival";
 type Pin = Waypoint & { layer: Layer; icon: string; color: string };
@@ -30,6 +46,31 @@ const LAYERS: { id: Layer; label: string; color: string }[] = [
   { id: "wildlife", label: "Wildlife", color: "#ca9c69" },
   { id: "rival", label: "Race rival", color: "#648eff" },
 ];
+/** The big places are labelled on the map at every zoom. */
+const BIG_PLACES = new Set([
+  "mudfest",
+  "mudfestCamp",
+  "mountain",
+  "armyBase",
+  "buckys",
+  "airfield",
+  "race",
+  "lake",
+  "yard",
+  "stuntPark",
+]);
+/** Roads for the map, built once from the road network. */
+const ROAD_LINES = roadPolylines().map((r) => ({
+  kind: r.kind,
+  half: r.half,
+  points: r.points.map((v) => v.toFixed(1)).join(" "),
+}));
+const ROAD_COLORS: Record<string, string> = {
+  asphalt: "#5d5f60",
+  concrete: "#b9b6ad",
+  dirt: "#a68a62",
+  mud: "#5a3b22",
+};
 const RACE_LINE = raceLoopPoints(128)
   .map((p) => `${p.x},${p.z}`)
   .join(" ");
@@ -44,8 +85,10 @@ const clamp = (v: number) => Math.max(-2000, Math.min(2000, v));
 
 export function WorldMap({ mini = false }: { mini?: boolean }) {
   const clip = useId().replaceAll(":", "");
-  const player = useAdventureSession((s) => s.playerSnapshot),
-    waypoint = useAdventureSession((s) => s.waypoint),
+  // Six redraws a second is plenty for a map; the ride writes the snapshot ten
+  // times a second and each redraw is a full pass over every pin.
+  const player = useThrottledPlayerSnapshot(6);
+  const waypoint = useAdventureSession((s) => s.waypoint),
     rail = useAdventureSession((s) => s.rail),
     race = useAdventureSession((s) => s.race);
   const adventure = useFourWheeler3dStore((s) => s.progress.adventure),
@@ -96,15 +139,7 @@ export function WorldMap({ mini = false }: { mini?: boolean }) {
         color: d.kind === "shop" ? "#e6c17b" : "#d9ddd5",
       }),
     );
-    places.push({
-      id: "airfield",
-      label: "Airfield",
-      x: RUNWAY.x,
-      z: RUNWAY.z,
-      layer: "places",
-      icon: "✈",
-      color: "#bfcbd0",
-    });
+    // The airport runway is a GPS place in lib/destinations.ts now.
     for (const plot of Object.values(adventure.plots))
       for (const b of plot.buildings) {
         const p = propertySlot(adventure, plot.id, b.slot);
@@ -123,7 +158,7 @@ export function WorldMap({ mini = false }: { mini?: boolean }) {
     for (const v of Object.values(adventure.fleet)) {
       if (
         carried.has(v.id) ||
-        (isAirVehicle(v.type) && !adventure.aircraftOwned)
+        (isAirVehicle(v.type) && !aircraftUnlocked(adventure, v.id))
       )
         continue;
       counts[v.type] = (counts[v.type] ?? 0) + 1;
@@ -198,6 +233,8 @@ export function WorldMap({ mini = false }: { mini?: boolean }) {
     .sort((a, b) => distanceTo(player, a) - distanceTo(player, b));
   const setDestination = (p: Waypoint) => {
     useAdventureSession.getState().setWaypoint(p);
+    // In a Tesla: "Would you like Autopilot to take you there?"
+    offerAutopilotTo({ label: p.label, x: p.x, z: p.z });
     useFourWheeler3dStore
       .getState()
       .setHint(`GPS set to ${p.label}. Follow the gold route.`);
@@ -385,6 +422,18 @@ export function WorldMap({ mini = false }: { mini?: boolean }) {
             height="4000"
             fill={`url(#grid-${clip})`}
           />
+          {/* Every road (lib/roadNetwork.ts): paved grey, concrete pale, dirt tan, mud brown. */}
+          {ROAD_LINES.map((road, i) => (
+            <polyline
+              key={`road-${i}`}
+              points={road.points}
+              fill="none"
+              stroke={ROAD_COLORS[road.kind]}
+              strokeWidth={Math.max(4, road.half * 2)}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          ))}
           <polyline
             points={RACE_LINE}
             fill="none"
@@ -428,6 +477,30 @@ export function WorldMap({ mini = false }: { mini?: boolean }) {
             width={RUNWAY.length}
             height={RUNWAY.width}
             fill="#dedecb"
+          />
+          {/* Mudfest: the muddy park, its hill and its trail loop. */}
+          <rect
+            x={MUDFEST_CENTER.x - MUDFEST_HALF}
+            y={MUDFEST_CENTER.z - MUDFEST_HALF}
+            width={MUDFEST_HALF * 2}
+            height={MUDFEST_HALF * 2}
+            rx="30"
+            fill="#6b4a2b"
+            opacity=".55"
+          />
+          <circle
+            cx={MUDFEST_HILL.x}
+            cy={MUDFEST_HILL.z}
+            r={MUDFEST_HILL.radius}
+            fill="#4e3520"
+            opacity=".7"
+          />
+          <polyline
+            points={MUDFEST_TRAIL_POINTS}
+            fill="none"
+            stroke="#3c2716"
+            strokeWidth="6"
+            strokeDasharray="10 6"
           />
           {LAND_PLOTS.filter((p) => adventure.plots[p.id]?.owned).map((p) => {
             const size = propertySize(adventure, p.id);
@@ -509,7 +582,7 @@ export function WorldMap({ mini = false }: { mini?: boolean }) {
                   />
                 )}
                 <title>{p.label}</title>
-                {!mini && zoom >= 4 && (
+                {!mini && (zoom >= 4 || BIG_PLACES.has(p.id)) && (
                   <text
                     y={-span / 65}
                     fill="#f7f4e9"

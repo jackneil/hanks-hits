@@ -12,16 +12,54 @@ import {
   advanceFish,
   advanceReel,
   BAITS,
+  bestOwnedBait,
   catchLakeFish,
+  countRods,
   createFishingSession,
   createLakeFish,
   FISH,
-  fishSaleValue,
   nearbyFish,
   netFish,
+  ownsBait,
   rollCastTargets,
+  sellFishBag,
+  spendBait,
+  type BaitBag,
   type LakeFish,
 } from "../lib/fishing";
+
+type FishingStore = ReturnType<typeof useFourWheeler3dStore.getState>;
+/** Everything the bait helpers need, straight from the save. */
+function baitBag(store: FishingStore): BaitBag {
+  const a = store.progress.adventure;
+  return {
+    inventory: a.inventory,
+    activeBait: a.hunting.activeBait,
+    rainbowBaitUses: a.hunting.rainbowBaitUses,
+  };
+}
+function selectBait(id: string | null): void {
+  useFourWheeler3dStore.getState().updateProgress((p) => ({
+    ...p,
+    adventure: {
+      ...p.adventure,
+      hunting: { ...p.adventure.hunting, activeBait: id },
+    },
+  }));
+}
+/** Cast with the bait on the hook, or grab the best bait in the bag instead. */
+function readyBait(store: FishingStore): string | null {
+  const bag = baitBag(store);
+  if (bag.activeBait && ownsBait(bag.activeBait, bag)) return bag.activeBait;
+  const best = bestOwnedBait(bag);
+  selectBait(best);
+  store.setHint(
+    best
+      ? `Put ${BAITS[best].label} on your hook.`
+      : "No bait on your hook! Buy bait at the Anything Store, then pick it in your fishing kit.",
+  );
+  return best;
+}
 
 export function Fishing() {
   const { playerPos } = useGameContext();
@@ -51,9 +89,12 @@ export function Fishing() {
   }, [fishGeometry]);
 
   useEffect(() => {
-    const reward = (caught: LakeFish[], usesBait: boolean) => {
+    const reward = (caught: LakeFish[], baitUsed: string | null) => {
       if (!caught.length) return;
-      useFourWheeler3dStore.getState().updateProgress((p) => {
+      // Held in an object because the hint is shown after the save updates.
+      const lastOne = { label: "" };
+      const store = useFourWheeler3dStore.getState();
+      store.updateProgress((p) => {
         const counts = { ...p.fishCaught };
         let prize = 0;
         let biggest = p.biggestFish;
@@ -67,12 +108,23 @@ export function Fishing() {
             biggest = f.type;
         }
         const hunting = { ...p.adventure.hunting };
-        if (usesBait && hunting.activeBait === "rainbow") {
-          hunting.rainbowBaitUses = Math.max(
-            0,
-            hunting.rainbowBaitUses - caught.length,
+        let inventory = p.adventure.inventory;
+        if (baitUsed) {
+          const spent = spendBait(
+            {
+              inventory,
+              activeBait: baitUsed,
+              rainbowBaitUses: hunting.rainbowBaitUses,
+            },
+            caught.length,
           );
-          if (!hunting.rainbowBaitUses) hunting.activeBait = null;
+          inventory = spent.inventory;
+          hunting.rainbowBaitUses = spent.rainbowBaitUses;
+          // Only clear the hook if that bait is still the one selected.
+          if (spent.ranOut) {
+            lastOne.label = BAITS[baitUsed]?.label ?? baitUsed;
+            if (hunting.activeBait === baitUsed) hunting.activeBait = null;
+          }
         }
         return {
           ...p,
@@ -80,9 +132,13 @@ export function Fishing() {
           biggestFish: biggest,
           money: p.money + prize,
           totalEarned: p.totalEarned + prize,
-          adventure: { ...p.adventure, hunting },
+          adventure: { ...p.adventure, inventory, hunting },
         };
       });
+      if (lastOne.label)
+        store.setHint(
+          `That was your last ${lastOne.label}. Buy more at the Anything Store.`,
+        );
     };
     // The callback lives on the ref because the frame loop completes the reel.
     finishCatch.current = reward;
@@ -115,7 +171,7 @@ export function Fishing() {
           playerPos.current.z,
         );
         netCooldown.current = 2;
-        reward(caught, false);
+        reward(caught, null);
         store.setHint(
           caught.length
             ? `Nets hauled in ${caught.length} fish. Sell them from your fishing bag.`
@@ -150,21 +206,24 @@ export function Fishing() {
           store.setHint("Fish from a boat or its deck.");
           return;
         }
-        const rods = store.progress.adventure.inventory.rod ?? 0;
+        const rods = countRods(store.progress.adventure.inventory);
         if (!rods) {
           store.setHint("Buy a fishing rod at the store first.");
           return;
         }
         if (["casting", "bite", "reeling"].includes(live.phase)) return;
-        const hunting = store.progress.adventure.hunting;
-        castBait.current = hunting.activeBait;
+        // Pick the bait for the kid so an unselected or empty bait never
+        // silently wastes a cast.
+        const bait = readyBait(store);
+        castBait.current = bait;
         hooked.current = rollCastTargets(
           population,
           playerPos.current.x,
           playerPos.current.z,
           rods,
-          hunting.activeBait,
-          hunting.rainbowBaitUses,
+          bait,
+          useFourWheeler3dStore.getState().progress.adventure.hunting
+            .rainbowBaitUses,
         );
         session.current = {
           ...createFishingSession(),
@@ -184,52 +243,50 @@ export function Fishing() {
         };
         hooked.current = [];
       } else if (action.name === "fishing:sell") {
-        const value = fishSaleValue(store.progress.fishCaught);
-        if (!value) {
-          store.setHint("Your fish bag is empty.");
-          return;
-        }
+        // Held so the hint can name the sale the save actually made.
+        const sale = { value: 0, fish: 0 };
         store.updateProgress((p) => {
-          const money = fishSaleValue(p.fishCaught);
+          const sold = sellFishBag(p.fishCaught);
+          sale.value = sold.value;
+          sale.fish = sold.fish;
+          if (!sold.value) return p;
           return {
             ...p,
-            money: p.money + money,
-            totalEarned: p.totalEarned + money,
-            fishCaught: Object.fromEntries(FISH_TYPES.map((type) => [type, 0])),
+            money: p.money + sold.value,
+            totalEarned: p.totalEarned + sold.value,
+            fishCaught: sold.counts,
           };
         });
-        store.setHint(`Fish sold for $${value.toLocaleString("en-US")}.`);
+        store.setHint(
+          sale.value
+            ? `Sold ${sale.fish} fish for $${sale.value.toLocaleString("en-US")}!`
+            : "Your fish bag is empty.",
+        );
       } else if (action.name === "fishing:bait") {
-        if (
-          action.payload &&
-          action.payload !== store.progress.adventure.hunting.activeBait
-        ) {
+        const wanted = action.payload ?? null;
+        if (wanted && !BAITS[wanted]) {
+          store.setHint("Choose a bait sold in the store.");
+          return;
+        }
+        if (wanted && !ownsBait(wanted, baitBag(store))) {
           store.setHint(
-            BAITS[action.payload]
-              ? "Buy that bait at the store to use it."
-              : "Choose a bait sold in the store.",
+            `You have no ${BAITS[wanted].label} yet. Buy some at the Anything Store.`,
           );
           return;
         }
-        if (!action.payload)
-          store.updateProgress((p) => ({
-            ...p,
-            adventure: {
-              ...p.adventure,
-              hunting: {
-                ...p.adventure.hunting,
-                activeBait: null,
-                rainbowBaitUses: 0,
-              },
-            },
-          }));
+        selectBait(wanted);
+        store.setHint(
+          wanted
+            ? `Selected ${BAITS[wanted].label}.`
+            : "Bare hook. Pick a bait any time for better odds.",
+        );
       }
       useAdventureSession.setState({ fishing: { ...session.current } });
     });
   }, [population, playerPos]);
-  const finishCatch = useRef<(fish: LakeFish[], usesBait: boolean) => void>(
-    () => {},
-  );
+  const finishCatch = useRef<
+    (fish: LakeFish[], baitUsed: string | null) => void
+  >(() => {});
 
   useFrame((_, delta) => {
     const store = useFourWheeler3dStore.getState();
@@ -258,7 +315,9 @@ export function Fishing() {
       );
       caught.forEach(catchLakeFish);
       if (caught.some((f) => f.type === "rainbow")) live.rainbowCelebration = 6;
-      finishCatch.current(caught, castBait.current === "rainbow");
+      finishCatch.current(caught, castBait.current);
+      // Fish go straight into the bag, so there is nothing for the dog to fetch.
+      // The kid sells them with the Sell button instead.
       live.message = caught.some((f) => f.type === "rainbow")
         ? "Rainbow fish! $1,000,000 earned."
         : caught.length

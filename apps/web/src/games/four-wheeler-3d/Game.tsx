@@ -1,12 +1,15 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
+import { create } from "zustand";
 import { Canvas } from "@react-three/fiber";
+import { ACESFilmicToneMapping, CustomToneMapping } from "three";
 
 import { useAuthSync } from "@/shared/hooks/useAuthSync";
 import { OrientationWarning, PauseMenu, WebGLGate } from "@/shared/components";
 
 import { World } from "./components/World";
+import { installColorGrade } from "./components/colorGrade";
 import { ChunkCounter } from "./components/hud/ChunkCounter";
 import { Speedo } from "./components/hud/Speedo";
 import { HintToast } from "./components/hud/HintToast";
@@ -18,9 +21,11 @@ import { useFourWheeler3dStore, type FourWheeler3dProgress } from "./lib/store";
 import { useAdventureSession } from "./lib/adventureSession";
 import { AdventureHUD } from "./components/ui/AdventureHUD";
 import { HuntingScope } from "./components/ui/HuntingPanel";
+import { Crosshair } from "./components/ui/Crosshair";
 import { InventoryPanel } from "./components/ui/InventoryPanel";
 import { StartScreen } from "./components/StartScreen";
 import { SceneCapture } from "./components/SceneCapture";
+import { ContextGuard } from "./components/ContextGuard";
 import { SpaceTouchControls } from "./components/SpaceTouchControls";
 import { FishingPanel, RainbowCelebration } from "./components/ui/FishingPanel";
 import { RacePanel, RaceStatus } from "./components/ui/RacePanel";
@@ -31,18 +36,34 @@ import {
   ActivitiesControls,
 } from "./components/ui/ActivitiesPanel";
 
+/** Filmic curve plus a warm, sunny grade (see components/colorGrade.ts). */
+const WORLD_TONE_MAPPING = installColorGrade()
+  ? CustomToneMapping
+  : ACESFilmicToneMapping;
+
 /** The speedometer is redrawn no more often than this, in milliseconds. */
 const SPEEDO_INTERVAL = 80;
+
+/** The dial's number, kept out of the root component's state on purpose. */
+const useSpeedoStore = create<{ speed: number }>(() => ({ speed: 0 }));
+
+/** The dial subscribes to the speed on its own, so nothing above it re-renders. */
+function LiveSpeedo(props: Omit<ComponentProps<typeof Speedo>, "speed">) {
+  const speed = useSpeedoStore((s) => s.speed);
+  return <Speedo speed={speed} {...props} />;
+}
 
 export function FourWheeler3dGame() {
   const gameContext = useCreateGameContext();
 
-  const store = useFourWheeler3dStore();
+  // Read the store lazily here. Subscribing to the whole store (`useFourWheeler3dStore()`
+  // with no selector) re-rendered this root, and with it the entire 3D scene, on every
+  // clock tick: that was the stutter riders felt at speed.
   useAuthSync<FourWheeler3dProgress>({
     appId: "four-wheeler-3d",
     localStorageKey: "four-wheeler-3d-game-state",
-    getState: () => store.getProgress(),
-    setState: (data) => store.setProgress(data),
+    getState: () => useFourWheeler3dStore.getState().getProgress(),
+    setState: (data) => useFourWheeler3dStore.getState().setProgress(data),
     debounceMs: 3000,
   });
 
@@ -65,14 +86,19 @@ export function FourWheeler3dGame() {
   // Keys and buttons are dead on the start card and while the game is paused.
   const controls = useGameControls(hasStarted && !isPaused && !panel);
 
-  // The speedometer reads a number, not every frame of the ride.
-  const [speed, setSpeed] = useState(0);
+  // The speedometer reads a number, not every frame of the ride. The value lives in
+  // its own tiny store so only the dial re-renders, never this root and the scene.
+  // A fresh canvas whenever the browser takes the 3D context away for good
+  // (components/ContextGuard.tsx); otherwise the world would go blank white.
+  const [canvasKey, setCanvasKey] = useState(0);
+  const renewCanvas = useCallback(() => setCanvasKey((k) => k + 1), []);
+
   const lastSpeedoAt = useRef(0);
   const onSpeed = useCallback((metersPerSecond: number) => {
     const now = performance.now();
     if (now - lastSpeedoAt.current < SPEEDO_INTERVAL) return;
     lastSpeedoAt.current = now;
-    setSpeed(metersPerSecond);
+    useSpeedoStore.setState({ speed: metersPerSecond });
   }, []);
 
   // Escape pauses and unpauses, the same as the other 3D game.
@@ -114,9 +140,17 @@ export function FourWheeler3dGame() {
       <WebGLGate gameName="Four-Wheeler Adventure 3D">
         <GameContextProvider value={gameContext}>
           <Canvas
+            key={canvasKey}
             shadows
             dpr={[1, 1.5]}
-            gl={{ antialias: true, powerPreference: "high-performance" }}
+            gl={{
+              antialias: true,
+              powerPreference: "high-performance",
+              // Filmic tone curve plus colour grade: real sunlight contrast
+              // without blowing out the sky. Exposure suits the sun in Sky.tsx.
+              toneMapping: WORLD_TONE_MAPPING,
+              toneMappingExposure: 0.92,
+            }}
             camera={{ fov: 60, near: 0.3, far: 1500, position: [-400, 6, 24] }}
             style={{ touchAction: "none" }}
           >
@@ -124,14 +158,14 @@ export function FourWheeler3dGame() {
               <World key={generation} controls={controls} onSpeed={onSpeed} />
               <SceneCapture />
             </Suspense>
+            <ContextGuard onDead={renewCanvas} />
           </Canvas>
 
           {hasStarted && (
             <>
               <ChunkCounter />
               {["vehicle", "boat", "aircraft"].includes(mode) && (
-                <Speedo
-                  speed={speed}
+                <LiveSpeedo
                   vehicleId={currentVehicle}
                   raised={controls.isMobile}
                   racing={racing}
@@ -161,6 +195,7 @@ export function FourWheeler3dGame() {
               <SpaceHUD />
               {mode !== "space" && mode !== "planet" && <ActivitiesControls />}
               <HuntingScope />
+              <Crosshair mobile={controls.isMobile} />
               {controls.isMobile && ["space", "planet"].includes(mode) && (
                 <SpaceTouchControls controls={controls} />
               )}

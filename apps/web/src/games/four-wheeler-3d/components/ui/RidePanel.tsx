@@ -1,12 +1,16 @@
 "use client";
+import { isMotorhome } from "../../lib/rvTownData";
+import { rideNames } from "../../lib/rideNames";
 import { useFourWheeler3dStore } from "../../lib/store";
 import { useAdventureSession } from "../../lib/adventureSession";
 import { isWaterVehicle, isAirVehicle, OFFERS } from "../../lib/catalog";
 import { canSwitchRide } from "../../lib/rideTransitions";
 import { canWalkDeck } from "../../lib/transport";
 import { tuningFor } from "../../lib/vehicles";
+import { toggleVault, useVault, vaultLabel } from "../../lib/cybertruck";
 
 export function RidePanel() {
+  const vaultOpen = useVault((s) => s.open);
   const p = useFourWheeler3dStore((s) => s.progress),
     mode = useFourWheeler3dStore((s) => s.mode),
     session = useAdventureSession();
@@ -36,9 +40,17 @@ export function RidePanel() {
   };
   const water = isWaterVehicle(v.type),
     air = isAirVehicle(v.type);
+  const names = rideNames(p.adventure.fleet);
   const alternatives = Object.values(p.adventure.fleet).filter((other) =>
     canSwitchRide(p.adventure, other.id, mode, session.playerSnapshot.speed),
   );
+  // While rolling the switch list is hidden; say why, so a kid doesn't think
+  // their other rides vanished (QA). Same check, as if you had stopped.
+  const switchAfterStop =
+    alternatives.length === 0 &&
+    Object.values(p.adventure.fleet).some((other) =>
+      canSwitchRide(p.adventure, other.id, mode, 0),
+    );
   return (
     <div className="fw-guide">
       <h3>
@@ -68,12 +80,17 @@ export function RidePanel() {
           Headlights: {session.lightsOn ? "on" : "off"}
         </button>
       )}
+      {v.type === "cybertruck" && mode === "vehicle" && (
+        <button aria-pressed={vaultOpen} onClick={toggleVault}>
+          {vaultLabel(vaultOpen)}
+        </button>
+      )}
       {v.type === "atv" && mode === "vehicle" && (
         <button onClick={() => action("vehicle:parachute")}>
           Open ATV parachute
         </button>
       )}
-      {v.type === "rv" && mode === "vehicle" && (
+      {isMotorhome(v.type) && mode === "vehicle" && (
         <button onClick={() => action("home:rv")}>Go inside your RV</button>
       )}
       {water && (
@@ -147,6 +164,9 @@ export function RidePanel() {
           )}
         </div>
       )}
+      {switchAfterStop && (
+        <p className="fw-muted">🛑 Stop to switch rides.</p>
+      )}
       {alternatives.length > 0 && (
         <>
           <h3>
@@ -167,8 +187,7 @@ export function RidePanel() {
                   className="fw-paint-chip"
                   style={{ background: other.paint }}
                 />
-                {other.type.toUpperCase()}
-                <small>{other.id}</small>
+                {names[other.id]}
               </button>
             ))}
           </div>

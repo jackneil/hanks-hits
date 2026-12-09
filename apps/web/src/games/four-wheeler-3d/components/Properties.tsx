@@ -26,6 +26,41 @@ import {
   type PropertyChange,
 } from "../lib/property";
 import { enterInterior } from "./HomeLife";
+import { plotBuildingParts, plotPorchParts } from "./architecture/plot";
+import { projectUV } from "./architecture/kit";
+import { materialFor, SURFACES } from "./architecture/materials";
+
+/** The drive-up ramp in poured concrete, textured at real-world scale. */
+function PlotRamp({
+  width,
+  length,
+  position,
+  angle,
+}: {
+  width: number;
+  length: number;
+  position: [number, number, number];
+  angle: number;
+}) {
+  const geometry = useMemo(
+    () =>
+      projectUV(
+        new THREE.BoxGeometry(width, 0.24, length),
+        SURFACES.concrete.tile,
+      ),
+    [width, length],
+  );
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <mesh
+      geometry={geometry}
+      material={materialFor("concrete|#c2beb4")}
+      position={position}
+      rotation={[angle, 0, 0]}
+      receiveShadow
+    />
+  );
+}
 
 function Sign({
   label,
@@ -133,23 +168,16 @@ function BuildingExterior({
     d = buildingDimensions(building.type),
     elevation = propertyElevation(adventure, id, building.slot);
   const garage = building.type === "garage",
-    trophy = building.type === "trophy",
     front = d.depth / 2;
-  const roof = useMemo(
-    () =>
-      garage ? null : new THREE.ConeGeometry(1, 2, 4).rotateY(Math.PI / 4),
-    [garage],
+  // Real siding, roofing, windows and trim; merged once per building type.
+  const shell = useMemo(
+    () => plotBuildingParts(building.type, d),
+    [building.type, d],
   );
-  useEffect(() => () => roof?.dispose(), [roof]);
-  const colors = garage
-    ? ["#8b9289", "#48534f"]
-    : trophy
-      ? ["#96734e", "#524c39"]
-      : building.type === "house-huge"
-        ? ["#d3c6ad", "#535a57"]
-        : building.type === "house-medium"
-          ? ["#afb9ac", "#626952"]
-          : ["#c2a37f", "#74533f"];
+  const porch = useMemo(
+    () => (garage ? [] : plotPorchParts(building.type, d)),
+    [garage, building.type, d],
+  );
   const sideWidth = (d.width - d.doorWidth) / 2,
     doorHeight = garage ? 4.6 : 2.6;
   const walls = [
@@ -201,35 +229,42 @@ function BuildingExterior({
           args={[d.width / 2, 0.2, d.depth / 2]}
           position={[0, -0.2, 0]}
         />
-        <mesh position={[0, -0.2, 0]} receiveShadow>
-          <boxGeometry args={[d.width, 0.4, d.depth]} />
-          <meshStandardMaterial color="#8d8e80" roughness={0.95} />
-        </mesh>
         {walls.map((wall, i) => (
           <group key={i}>
             <CuboidCollider
               args={[wall.w / 2, wall.h / 2, wall.depth / 2]}
               position={[wall.x, wall.y, wall.z]}
             />
-            <mesh position={[wall.x, wall.y, wall.z]} castShadow receiveShadow>
-              <boxGeometry args={[wall.w, wall.h, wall.depth]} />
-              <meshStandardMaterial color={colors[0]} roughness={0.9} />
-            </mesh>
           </group>
         ))}
         <CuboidCollider
           args={[d.width / 2 + 0.4, 0.15, d.depth / 2 + 0.5]}
           position={[0, d.height + 0.15, 0]}
         />
-        <mesh position={[0, d.height + 0.15, 0]} castShadow>
-          <boxGeometry args={[d.width + 0.8, 0.3, d.depth + 1]} />
-          <meshStandardMaterial color={colors[1]} roughness={0.82} />
-        </mesh>
         {!garage && (
-          <mesh position={[0, doorHeight / 2, front]}>
-            <boxGeometry args={[d.doorWidth - 0.1, doorHeight, 0.12]} />
-            <meshStandardMaterial color="#435447" roughness={0.7} />
-          </mesh>
+          <group position={[0, doorHeight / 2, front + 0.02]}>
+            <mesh castShadow>
+              <boxGeometry args={[d.doorWidth - 0.1, doorHeight, 0.12]} />
+              <meshStandardMaterial color="#3e5a4a" roughness={0.5} />
+            </mesh>
+            {[-0.62, 0, 0.62].flatMap((y) =>
+              [-1, 1].map((x) => (
+                <mesh
+                  key={`${x}:${y}`}
+                  position={[(x * (d.doorWidth - 0.1)) / 4.6, y * doorHeight * 0.9, 0.07]}
+                >
+                  <boxGeometry
+                    args={[(d.doorWidth - 0.1) * 0.34, doorHeight * (y === 0 ? 0.3 : 0.22), 0.03]}
+                  />
+                  <meshStandardMaterial color="#44604f" roughness={0.5} />
+                </mesh>
+              )),
+            )}
+            <mesh position={[d.doorWidth * 0.36, -0.05, 0.1]}>
+              <sphereGeometry args={[0.04, 10, 8]} />
+              <meshStandardMaterial color="#c9a86a" metalness={0.8} roughness={0.3} />
+            </mesh>
+          </group>
         )}
         {!garage && (
           <CuboidCollider
@@ -237,6 +272,15 @@ function BuildingExterior({
             position={[0, doorHeight / 2, front]}
           />
         )}
+        {/* Porch posts (plotPorchParts): solid like everything else. */}
+        {!garage &&
+          [-1, 1].map((s) => (
+            <CuboidCollider
+              key={`porch${s}`}
+              args={[0.14, 1.5, 0.14]}
+              position={[s * ((d.doorWidth + 2.6) / 2 - 0.15), 1.5, d.depth / 2 + 0.155 + 2.3]}
+            />
+          ))}
         {garage && !building.doorOpen && (
           <CuboidCollider
             args={[d.doorWidth / 2, doorHeight / 2, 0.12]}
@@ -252,31 +296,23 @@ function BuildingExterior({
           position={[0, -drop / 2 - 0.12, front + rampLength / 2]}
           rotation={[rampAngle, 0, 0]}
         />
-        <mesh
+        <PlotRamp
+          width={d.doorWidth + 1.5}
+          length={Math.hypot(drop, rampLength)}
           position={[0, -drop / 2 - 0.12, front + rampLength / 2]}
-          rotation={[rampAngle, 0, 0]}
-          receiveShadow
-        >
-          <boxGeometry
-            args={[d.doorWidth + 1.5, 0.24, Math.hypot(drop, rampLength)]}
-          />
-          <meshStandardMaterial color="#a5a293" roughness={1} />
-        </mesh>
+          angle={rampAngle}
+        />
       </RigidBody>
-      {roof && (
+      {[...shell, ...porch].map(({ key, geometry }, i) => (
         <mesh
-          geometry={roof}
-          position={[0, d.height + (trophy ? 1.2 : 1.8), 0]}
-          scale={[
-            (d.width + 1.2) / Math.SQRT2,
-            trophy ? 1.2 : 1.8,
-            (d.depth + 1.2) / Math.SQRT2,
-          ]}
-          castShadow
-        >
-          <meshStandardMaterial color={colors[1]} roughness={0.92} />
-        </mesh>
-      )}
+          key={`${key}:${i}`}
+          geometry={geometry}
+          material={materialFor(key, true)}
+          castShadow={!key.startsWith("glass")}
+          receiveShadow
+          dispose={null}
+        />
+      ))}
       {garage ? (
         <>
           <group
@@ -290,9 +326,9 @@ function BuildingExterior({
             <mesh>
               <boxGeometry args={[d.doorWidth, doorHeight, 0.16]} />
               <meshStandardMaterial
-                color="#657d7d"
-                metalness={0.45}
-                roughness={0.5}
+                color="#e4e3dc"
+                metalness={0.25}
+                roughness={0.45}
               />
             </mesh>
             {Array.from({ length: 12 }, (_, i) => (
@@ -301,7 +337,7 @@ function BuildingExterior({
                 position={[0, -doorHeight / 2 + (i * doorHeight) / 12, 0.1]}
               >
                 <boxGeometry args={[d.doorWidth - 0.15, 0.025, 0.025]} />
-                <meshStandardMaterial color="#3d5356" />
+                <meshStandardMaterial color="#b8b7b0" roughness={0.5} />
               </mesh>
             ))}
           </group>
@@ -328,43 +364,7 @@ function BuildingExterior({
         </>
       ) : (
         <>
-          {[-1, 1].flatMap((side) =>
-            Array.from(
-              { length: building.type === "house-huge" ? 3 : 2 },
-              (_, i) => (
-                <group
-                  key={`${side}:${i}`}
-                  position={[(side * d.width) / 2, 2.3, -front + 3 + i * 4.5]}
-                >
-                  <mesh>
-                    <boxGeometry args={[0.3, 1.8, 2.1]} />
-                    <meshStandardMaterial color="#e4dec6" />
-                  </mesh>
-                  <mesh position={[side * 0.16, 0, 0]}>
-                    <boxGeometry args={[0.025, 1.5, 1.8]} />
-                    <meshStandardMaterial
-                      color="#789ba6"
-                      metalness={0.5}
-                      roughness={0.13}
-                    />
-                  </mesh>
-                </group>
-              ),
-            ),
-          )}
-          <mesh position={[0, 3.2, front + 1.1]} castShadow>
-            <boxGeometry args={[d.doorWidth + 2.2, 0.2, 2.4]} />
-            <meshStandardMaterial color={colors[1]} />
-          </mesh>
-          {[-1, 1].map((side) => (
-            <mesh
-              key={side}
-              position={[side * (d.doorWidth / 2 + 0.6), 1.6, front + 2]}
-            >
-              <cylinderGeometry args={[0.07, 0.07, 3.2, 8]} />
-              <meshStandardMaterial color="#b8ac90" />
-            </mesh>
-          ))}
+          {/* Windows, trim and the porch are in the merged shell. */}
         </>
       )}
       <Html

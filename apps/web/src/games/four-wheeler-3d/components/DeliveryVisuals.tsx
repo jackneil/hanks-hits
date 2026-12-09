@@ -1,4 +1,5 @@
 "use client";
+import { HumanFigure } from "./people/HumanFigure";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -98,7 +99,7 @@ export function DeliveryVisuals() {
       } else deliverySince.current += dt;
       const item = findOffer(a.delivery.offerId);
       if (item && isWaterVehicle(item.key)) {
-        const water = waterDeliveryPosition(p);
+        const water = waterDeliveryPosition(p, a, item.key);
         target.current.set(water.x, water.y, water.z);
       } else if (
         item &&
@@ -225,7 +226,10 @@ export function DeliveryVisuals() {
         <Parcel />
       </group>
       <group ref={buddy}>
-        <HelperFigure bindLimb={bindLimb} />
+        <HumanFigure
+          bindLimb={bindLimb}
+          outfit={{ shirt: "#3f6c8f", pants: "#3b4656", cap: "#2c4a63" }}
+        />
         <group ref={carried} position={[0, 1, 0.35]} visible={false}>
           <Parcel small />
         </group>
@@ -247,70 +251,6 @@ function Parcel({ small = false }: { small?: boolean }) {
     </group>
   );
 }
-function HelperFigure({
-  bindLimb,
-}: {
-  bindLimb: (index: number, group: THREE.Group | null) => void;
-}) {
-  const cloth = useMemo(
-      () =>
-        new THREE.MeshStandardMaterial({ color: "#476373", roughness: 0.95 }),
-      [],
-    ),
-    trousers = useMemo(
-      () => new THREE.MeshStandardMaterial({ color: "#50554c", roughness: 1 }),
-      [],
-    );
-  return (
-    <group name="helper-buddy">
-      <mesh position={[0, 1.13, 0]} castShadow material={cloth}>
-        <cylinderGeometry args={[0.205, 0.16, 0.55, 14]} />
-      </mesh>
-      <mesh position={[0, 1.58, 0.015]} scale={[0.14, 0.18, 0.14]} castShadow>
-        <sphereGeometry args={[1, 20, 16]} />
-        <meshStandardMaterial color="#ba9878" roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 1.73, 0.035]} scale={[0.155, 0.08, 0.18]} castShadow>
-        <sphereGeometry args={[1, 16, 10]} />
-        <meshStandardMaterial color="#304a52" roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 1.7, 0.17]}>
-        <boxGeometry args={[0.27, 0.015, 0.14]} />
-        <meshStandardMaterial color="#304a52" />
-      </mesh>
-      {[-1, 1].map((s, i) => (
-        <group key={s}>
-          <group ref={(g) => bindLimb(i, g)} position={[s * 0.215, 1.31, 0]}>
-            <mesh position={[0, -0.2, 0]} castShadow material={cloth}>
-              <capsuleGeometry args={[0.057, 0.28, 4, 10]} />
-            </mesh>
-            <mesh position={[0, -0.41, 0]}>
-              <sphereGeometry args={[0.055, 10, 8]} />
-              <meshStandardMaterial color="#ba9878" roughness={0.9} />
-            </mesh>
-          </group>
-          <group
-            ref={(g) => bindLimb(i + 2, g)}
-            position={[s * 0.105, 0.88, 0]}
-          >
-            <mesh position={[0, -0.34, 0]} castShadow material={trousers}>
-              <capsuleGeometry args={[0.083, 0.51, 4, 10]} />
-            </mesh>
-            <mesh position={[0, -0.78, 0.055]} castShadow>
-              <boxGeometry args={[0.15, 0.12, 0.28]} />
-              <meshStandardMaterial color="#373d35" roughness={0.9} />
-            </mesh>
-          </group>
-          <mesh position={[s * 0.05, 1.61, 0.145]}>
-            <sphereGeometry args={[0.012, 8, 6]} />
-            <meshStandardMaterial color="#27352f" />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  );
-}
-/** Optional HUD content; countdown values come directly from the paid order state. */
 export function DeliveryStatus() {
   const delivery = useFourWheeler3dStore((s) => s.progress.adventure.delivery),
     helper = useFourWheeler3dStore((s) => s.progress.adventure.helperTask);

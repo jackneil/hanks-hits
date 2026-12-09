@@ -8,6 +8,10 @@ interface RestartConfirmationDialogProps {
   isOpen: boolean;
   gameName: string;
   message?: string;
+  /** Heading of the warning; defaults to "Restart game?". */
+  title?: string;
+  /** Word on the button that really restarts; defaults to "Restart". */
+  confirmLabel?: string;
   triggerRef?: React.RefObject<HTMLElement | null>;
   onConfirm: () => void;
   onCancel: () => void;
@@ -17,6 +21,8 @@ export function RestartConfirmationDialog({
   isOpen,
   gameName,
   message,
+  title = "Restart game?",
+  confirmLabel = "Restart",
   triggerRef,
   onConfirm,
   onCancel,
@@ -82,10 +88,10 @@ export function RestartConfirmationDialog({
   }, [isOpen, onCancel, triggerRef]);
 
   const readAloudText = [
-    "Restart game?",
+    title,
     message ?? `Start ${gameName} again from the beginning?`,
     "Cancel",
-    "Restart",
+    confirmLabel,
   ].join(". ");
 
   if (!isOpen) return null;
@@ -100,7 +106,7 @@ export function RestartConfirmationDialog({
         className="w-full max-w-sm rounded-2xl bg-base-100 p-6 text-base-content shadow-2xl"
       >
         <h2 id={titleId} className="text-2xl font-bold">
-          Restart game?
+          {title}
         </h2>
         <p className="mt-3 text-base-content/75">
           {message ?? `Start ${gameName} again from the beginning?`}
@@ -116,9 +122,13 @@ export function RestartConfirmationDialog({
             type="button"
             onClick={onConfirm}
             className="btn btn-primary min-h-[44px]"
-            aria-label="Confirm restart"
+            aria-label={
+              confirmLabel === "Restart"
+                ? "Confirm restart"
+                : `${confirmLabel}, confirm restart`
+            }
           >
-            Restart
+            {confirmLabel}
           </button>
         </div>
       </div>

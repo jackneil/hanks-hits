@@ -11,6 +11,8 @@ import {
   customizeVehicle,
   orderDelivery,
   requestHelper,
+  unlockStarterAircraft,
+  STARTER_AIRCRAFT_PRICES,
   sellMilk,
   sellVehicle,
   upgradeLand,
@@ -18,7 +20,9 @@ import {
   type EconomyProgress,
   type TransactionResult,
 } from "../lib/economy";
-import { LAKE, LANDMARKS } from "../lib/landmarks";
+import { LAKE, LANDMARKS, RUNWAY } from "../lib/landmarks";
+import { MAX_FLEET_VEHICLES } from "../lib/adventureSchema";
+import { AIRCRAFT_PADS, HELIPAD_RADIUS } from "../lib/airport";
 
 const here = { x: -430, y: 2, z: -30 };
 const fresh = (money = 20000): EconomyProgress => ({
@@ -61,7 +65,8 @@ describe("atomic commerce", () => {
       expect(next.adventure).not.toEqual(p.adventure);
       expect(p).toEqual(before);
     }
-  });
+    // The FS25 farm store has 140+ offers: room for a busy machine.
+  }, 30000);
   it("rejects unknown offers and invalid placement without spending", () => {
     expect(buyOffer(fresh(), "dealership:made-up", here).ok).toBe(false);
     expect(buyOffer(fresh(), "dealership:atv", { ...here, x: NaN }).ok).toBe(
@@ -77,11 +82,163 @@ describe("atomic commerce", () => {
     expect(canBoardFleetVehicle(p.adventure, "starter-atv")).toBe(true);
   });
   it("unlocks starter aircraft with the package and rejects buying the unlock twice", () => {
-    let p = fresh(500000);
+    let p = fresh(1_000_000);
     expect(canBoardFleetVehicle(p.adventure, "starter-plane")).toBe(false);
     p = apply(p, buyOffer(p, "anyStore:aircraft", here));
     expect(canBoardFleetVehicle(p.adventure, "starter-plane")).toBe(true);
     expect(buyOffer(p, "anyStore:aircraft", here).ok).toBe(false);
+  });
+  it("prices the Aircraft Package at $1,000,000", () => {
+    const pack = OFFERS.find((o) => o.id === "anyStore:aircraft")!;
+    expect(pack.price).toBe(1_000_000);
+    expect(buyOffer(fresh(999_999), "anyStore:aircraft", here).ok).toBe(false);
+  });
+  it("gives a new player every plane, jet and helicopter, parked apart at the airport", () => {
+    let p = fresh(1_000_000);
+    const before = Object.keys(p.adventure.fleet).length;
+    p = apply(p, buyOffer(p, "anyStore:aircraft", here));
+    expect(p.money).toBe(0);
+    const air = Object.values(p.adventure.fleet).filter((v) =>
+      ["plane", "biplane", "jet", "heli", "chopper"].includes(v.type),
+    );
+    expect(air.map((v) => v.type).sort()).toEqual(
+      ["biplane", "chopper", "heli", "jet", "plane"],
+    );
+    expect(Object.keys(p.adventure.fleet).length).toBe(before + 3);
+    expect(Object.values(p.adventure.fleet).some((v) => v.type === "rocket")).toBe(false);
+    for (const v of air) expect(canBoardFleetVehicle(p.adventure, v.id)).toBe(true);
+    // Nobody parks on top of anybody, and they are at the airport, not the store.
+    for (const a of air)
+      for (const b of air)
+        if (a !== b)
+          expect(
+            Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z),
+          ).toBeGreaterThanOrEqual(8);
+    const jet = air.find((v) => v.type === "jet")!;
+    expect(Math.hypot(jet.position.x - RUNWAY.x, jet.position.z - RUNWAY.z)).toBeLessThan(40);
+    const chopper = air.find((v) => v.type === "chopper")!;
+    expect(
+      Math.hypot(
+        chopper.position.x - LANDMARKS.helipad.x,
+        chopper.position.z - LANDMARKS.helipad.z,
+      ),
+    ).toBeLessThan(20);
+  });
+  it("sells the rest of the hangar after buying a single biplane", () => {
+    let p = fresh(2_000_000);
+    p = apply(p, buyOffer(p, "flyStore:biplane", here));
+    // A single aircraft unlocks only itself, not the starter plane or heli.
+    expect(p.adventure.aircraftOwned).toBe(false);
+    const biplane = Object.values(p.adventure.fleet).find((v) => v.type === "biplane")!;
+    expect(canBoardFleetVehicle(p.adventure, biplane.id)).toBe(true);
+    expect(canBoardFleetVehicle(p.adventure, "starter-plane")).toBe(false);
+    expect(canBoardFleetVehicle(p.adventure, "starter-heli")).toBe(false);
+    p = apply(p, buyOffer(p, "anyStore:aircraft", here));
+    const types = Object.values(p.adventure.fleet).map((v) => v.type);
+    for (const t of ["plane", "biplane", "jet", "heli", "chopper"])
+      expect(types).toContain(t);
+    expect(types.filter((t) => t === "biplane")).toHaveLength(1);
+  });
+  it("says You already own this only once every aircraft is yours", () => {
+    let p = fresh(3_000_000);
+    p = apply(p, buyOffer(p, "anyStore:aircraft", here));
+    const again = buyOffer(p, "anyStore:aircraft", here);
+    expect(again.ok).toBe(false);
+    expect(again.message).toBe("You already own this.");
+    // Sell the jet: the package sells just the missing jet again.
+    const jet = Object.values(p.adventure.fleet).find((v) => v.type === "jet")!;
+    p = apply(p, sellVehicle(p, jet.id));
+    const before = Object.keys(p.adventure.fleet).length;
+    p = apply(p, buyOffer(p, "anyStore:aircraft", here));
+    expect(Object.keys(p.adventure.fleet).length).toBe(before + 1);
+  });
+  it("says how many rides to sell when the fleet is too full", () => {
+    const p = fresh(1_000_000);
+    const filler = p.adventure.fleet["starter-trailer"];
+    let n = Object.keys(p.adventure.fleet).length;
+    while (n < MAX_FLEET_VEHICLES - 1) {
+      p.adventure.fleet[`fill-${n}`] = { ...filler, id: `fill-${n}`, cargo: [] };
+      n++;
+    }
+    const result = buyOffer(p, "anyStore:aircraft", here);
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/room for 3 aircraft/);
+    expect(result.message).toMatch(/Sell 2 rides first/);
+  });
+  it("delivers the package to the airport, whatever the drop spot", () => {
+    let p = fresh(1_000_000);
+    p = apply(p, orderDelivery(p, "anyStore:aircraft"));
+    expect(p.money).toBe(0);
+    p = apply(p, advanceDelivery(p, 60, { x: 300, y: 0, z: 300 }));
+    expect(p.adventure.delivery).toBeNull();
+    const jet = Object.values(p.adventure.fleet).find((v) => v.type === "jet")!;
+    expect(Math.hypot(jet.position.x - RUNWAY.x, jet.position.z - RUNWAY.z)).toBeLessThan(40);
+    expect(canBoardFleetVehicle(p.adventure, "starter-plane")).toBe(true);
+  });
+  it("lets the phone helper fetch the package, and never twice", () => {
+    let p = fresh(1_000_000);
+    p = apply(p, requestHelper(p, "get me the aircraft package"));
+    p = apply(p, advanceHelper(p, 10, here));
+    expect(
+      Object.values(p.adventure.fleet).some((v) => v.type === "chopper"),
+    ).toBe(true);
+    p = { ...p, money: 1_000_000 };
+    expect(requestHelper(p, "aircraft").ok).toBe(false);
+    // A jet ski request still means a jet ski.
+    expect(requestHelper({ ...p, money: 10000 }, "jet ski").message).toMatch(
+      /helper is on the way/,
+    );
+  });
+  it("sells only the starter plane for exactly $100,000, once", () => {
+    let p = fresh(150_000);
+    expect(STARTER_AIRCRAFT_PRICES["starter-plane"]).toBe(100_000);
+    p = apply(p, unlockStarterAircraft(p, "starter-plane"));
+    expect(p.money).toBe(50_000);
+    expect(canBoardFleetVehicle(p.adventure, "starter-plane")).toBe(true);
+    expect(canBoardFleetVehicle(p.adventure, "starter-heli")).toBe(false);
+    expect(p.adventure.aircraftOwned).toBe(false);
+    // Parked on its pad, it now points down the runway.
+    expect(p.adventure.fleet["starter-plane"].heading).toBeCloseTo(Math.PI / 2);
+    const again = unlockStarterAircraft({ ...p, money: 500_000 }, "starter-plane");
+    expect(again.ok).toBe(false);
+    expect(again.message).toBe("You already own this.");
+    expect(unlockStarterAircraft(fresh(99_999), "starter-plane").ok).toBe(false);
+    expect(unlockStarterAircraft(fresh(500_000), "starter-atv").ok).toBe(false);
+  });
+  it("still sells the package for the rest after the plane alone", () => {
+    let p = fresh(1_100_000);
+    p = apply(p, unlockStarterAircraft(p, "starter-plane"));
+    const before = Object.keys(p.adventure.fleet).length;
+    p = apply(p, buyOffer(p, "anyStore:aircraft", here));
+    expect(p.money).toBe(0);
+    expect(Object.keys(p.adventure.fleet).length).toBe(before + 3);
+    expect(canBoardFleetVehicle(p.adventure, "starter-heli")).toBe(true);
+  });
+  it("keeps old saves that already own aircraft fully unlocked", () => {
+    const p = fresh();
+    p.adventure.aircraftOwned = true;
+    expect(canBoardFleetVehicle(p.adventure, "starter-plane")).toBe(true);
+    expect(canBoardFleetVehicle(p.adventure, "starter-heli")).toBe(true);
+    expect(unlockStarterAircraft({ ...p, money: 500_000 }, "starter-heli").ok).toBe(false);
+  });
+  it("parks every package aircraft on its own pad, facing the right way", () => {
+    let p = fresh(1_000_000);
+    p = apply(p, buyOffer(p, "anyStore:aircraft", here));
+    const air = Object.values(p.adventure.fleet).filter((v) => v.type in AIRCRAFT_PADS);
+    expect(air).toHaveLength(5);
+    for (const v of air) {
+      const pad = AIRCRAFT_PADS[v.type];
+      expect(Math.hypot(v.position.x - pad.x, v.position.z - pad.z)).toBeLessThan(1);
+      expect(v.heading).toBeCloseTo(pad.heading);
+    }
+    // No two pads (or the aircraft on them) overlap.
+    const pads = Object.values(AIRCRAFT_PADS);
+    for (const a of pads)
+      for (const b of pads)
+        if (a !== b)
+          expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(
+            HELIPAD_RADIUS * 2,
+          );
   });
   it("grants usable gear state consistently", () => {
     let p = fresh();

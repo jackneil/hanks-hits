@@ -1,4 +1,6 @@
 "use client";
+import { MILKING_HINT, canStopMilking, milkStep } from "../lib/milking";
+import { isMotorhome, rvRoomKind } from "../lib/rvTownData";
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
@@ -7,18 +9,46 @@ import { useFourWheeler3dStore } from "../lib/store";
 import { useGameContext } from "../lib/gameContext";
 import { LANDMARKS } from "../lib/landmarks";
 import { DESTINATIONS, distanceTo } from "../lib/destinations";
-import { eatMeal, hungerReset, saddleHorse } from "../lib/life";
-import { rollWeather } from "../lib/dayNight";
-import { resetActivitiesSession } from "../lib/activitiesSession";
+import {
+  DOG_EAT_MS,
+  EAT_MS,
+  eatMeal,
+  pickHorseToRide,
+  pickHorseToSaddle,
+  adoptDog,
+  ADOPT_DOG_PRICE,
+  dogStarves,
+  saddleHorse,
+  starvedBy,
+} from "../lib/life";
 import { heightAt } from "../lib/terrain";
 import * as THREE from "three";
 import { VehicleModel } from "./models";
-import { WheelModel } from "./models/WheelModel";
-import { tuningFor } from "../lib/vehicles";
+import { WheelModel, treadFor, rimColorFor } from "./models/WheelModel";
+import {
+  liftedTuning,
+  parkedPose,
+  tuningFor,
+  wheelRadiusAt,
+} from "../lib/vehicles";
+import { liftProfile } from "../lib/parts";
+import { homeInterior } from "./architecture/interiors";
+import { YachtInterior } from "./YachtInterior";
+import { RV_STATIONS, rvInteriorSlideParts, rvSlideColliders, rvStationShift, SLIDE_SIDE, INTERIOR_SLIDE_SPANS } from "./models/rvInterior";
+import { ease, rigOf, rigProgress, rvExtrasSpec, type InteriorSlide } from "../lib/rvExtras";
+import type { RapierRigidBody } from "@react-three/rapier";
+import { PartMeshes } from "./models/vehicleParts";
+import { materialFor, SURFACES } from "./architecture/materials";
+import { projectUV } from "./architecture/kit";
+import { wornPaint } from "../lib/condition";
 
 import { parkActive, saveRiderPosition } from "./AdventureRuntime";
-import { nearbyCamper, positionXYZ } from "../lib/rideTransitions";
-import { nearestCow, nearestHorse, flushFarmPoses } from "../lib/farmRuntime";
+import {
+  nearbyCamper,
+  positionXYZ,
+  usesFootController,
+} from "../lib/rideTransitions";
+import { nearestCow, liveHorses, flushFarmPoses } from "../lib/farmRuntime";
 
 export const INTERIOR_Y = 2000;
 export const INTERIOR_EXIT = {
@@ -35,13 +65,29 @@ const stations = [
   { id: "home:rest", label: "Choose wake-up time", x: 4, z: -3 },
   { id: "home:closet", label: "Change your clothes", x: 4, z: 3 },
 ];
+/** True when a walker indoors has dropped below the room's floor. */
+export function fellOutOfRoom(y: number): boolean {
+  return y < INTERIOR_Y - 3;
+}
 export function interiorInteraction(
   kind: string,
   position: { x: number; z: number },
+  /** RV stations that moved out with a slide: station id to x offset (rvInterior.ts rvStationShift). */
+  shift: Record<string, number> = {},
 ) {
-  const point = (
-    kind === "garage" || kind === "trophy" ? [] : stations.slice(1)
-  ).find((v) => Math.hypot(position.x - v.x, position.z - v.z) < 2);
+  // The RV coach is narrow, so its stations sit closer and need a closer walk.
+  const rv = kind === "rv" || kind === "camper";
+  // The nearest station wins (the RV's stations sit close together), and the
+  // RV reach is a little wider so a kid who presses E a step early still eats
+  // instead of being sent outside. Elsewhere in a room, E still means outside.
+  const reach = rv ? 1.25 : 2;
+  const nearest = (
+    kind === "garage" || kind === "trophy" ? [] : rv ? RV_STATIONS : stations
+  )
+    .map((v) => ({ v, d: Math.hypot(position.x - v.x - (shift[v.id] ?? 0), position.z - v.z) }))
+    .filter(({ d }) => d < reach)
+    .sort((a, b) => a.d - b.d)[0]?.v;
+  const point = nearest && nearest.id !== INTERIOR_EXIT.id ? nearest : undefined;
   return point
     ? {
         id: point.id,
@@ -125,7 +171,9 @@ export function leaveInterior() {
   if (interior.kind === "yacht") {
     const yacht = store.progress.adventure.fleet[interior.id];
     if (yacht) {
-      s.requestAction("boat:helm");
+      // Going outside from the cabin puts you on the yacht's deck
+      // (components/YachtRuntime.tsx); "Drive the yacht" takes the helm.
+      s.requestAction("yacht:deck", interior.id);
       return;
     }
   }
@@ -177,7 +225,8 @@ export function HomeLife() {
           const camper =
             action.name === "home:rv" &&
             store.mode === "vehicle" &&
-            active?.type === "rv"
+            active &&
+            isMotorhome(active.type)
               ? active
               : nearbyCamper(p.adventure, s.playerSnapshot, store.mode);
           if (
@@ -188,32 +237,37 @@ export function HomeLife() {
             store.setHint("Stop your RV, or walk up to a camper to go inside.");
             return;
           }
-          enterInterior(camper.id, camper.type, 1);
+          // Motorhomes use the RV room, towed campers the camper room.
+          enterInterior(camper.id, rvRoomKind(camper.type), 1);
           return;
         }
         if (action.name === "home:exit") {
           leaveInterior();
           return;
         }
-        if (action.name === "home:eat" && (home || s.interior)) {
+        if (action.name === "home:eat") {
           const next = eatMeal(p);
           if (next) {
             store.updateProgress(() => next);
-            store.setHint("A good meal. You’re full again!");
+            // On foot you get the little eating animation. In a seat you just
+            // eat, because freezing a moving ride would feel broken.
+            if (usesFootController(store.mode))
+              useAdventureSession.setState({
+                eating: { kind: "you", until: Date.now() + EAT_MS },
+              });
+            store.setHint("Yum! Full again.");
           } else store.setHint("You need $100 for a meal.");
           return;
         }
         if (action.name === "home:sleep" && (home || s.interior)) {
           const hour = Number(action.payload);
           if (Number.isInteger(hour) && hour >= 0 && hour <= 23) {
-            store.setTimeOfDay(hour);
-            store.flushClock();
-            store.updateProgress((p) => ({
-              ...p,
-              weather: rollWeather(Math.random),
-            }));
+            // Through midnight it is a real new day (rentals come due, fields
+            // grow); a later hour today is just a nap.
+            const morning = store.sleepUntil(hour);
             s.openPanel(null);
-            store.setHint(`Good morning! It’s ${hour}:00.`);
+            const day = useFourWheeler3dStore.getState().progress.day;
+            store.setHint(morning ? `Good morning! It’s day ${day}, ${hour}:00.` : `What a nap! It’s ${hour}:00.`);
           }
           return;
         }
@@ -221,9 +275,25 @@ export function HomeLife() {
           if (s.interior) s.openPanel("home");
           return;
         }
+        if (action.name === "dog:adopt") {
+          const next = adoptDog(p);
+          if (next) {
+            store.updateProgress(() => next);
+            useAdventureSession.setState({ starved: null });
+            store.setHint("🐶 Meet your new puppy! Feed it every day.");
+          } else if (p.adventure.dog.alive) store.setHint("You already have a dog!");
+          else store.setHint(`A new puppy costs $${ADOPT_DOG_PRICE}.`);
+          return;
+        }
         if (action.name === "dog:feed" || action.name === "dog:whistle") {
           if (action.name === "dog:whistle") {
             if (!s.dogTarget) store.setHint("Your dog is coming!");
+            return;
+          }
+          if (!p.adventure.dog.alive) {
+            store.setHint(
+              `You don't have a dog right now. Tap "🐶 Get a new puppy" for $${ADOPT_DOG_PRICE}.`,
+            );
             return;
           }
           if (s.dogTarget || bowl.current) {
@@ -246,6 +316,9 @@ export function HomeLife() {
         }
         if (action.name === "farm:milk") {
           if (s.milking) {
+            // A double tap right after starting must not stop it (Hank saw
+            // "Stopped milking" the moment he tapped Milk the cow).
+            if (!canStopMilking(s.milking.progress)) return;
             useAdventureSession.setState({ milking: null });
             store.setHint("Stopped milking.");
             return;
@@ -267,6 +340,7 @@ export function HomeLife() {
           useAdventureSession.setState({
             milking: { progress: 0, origin: { ...s.playerSnapshot } },
           });
+          store.setHint(MILKING_HINT);
           s.openPanel(null);
         }
         if (action.name === "farm:saddle" || action.name === "farm:ride") {
@@ -299,12 +373,22 @@ export function HomeLife() {
             store.setHint("Hop off and walk up to a horse first.");
             return;
           }
-          const horse = nearestHorse(s.playerSnapshot, p.adventure.horses, 8.4);
-          if (!horse) {
-            store.setHint("Walk closer to a horse.");
-            return;
-          }
+          // The herd wanders, so honor the horse the prompt named and otherwise
+          // pick by what this action actually needs (unsaddled vs saddled).
+          const herd = liveHorses(p.adventure.horses);
+          const named = action.payload
+            ? (herd.find((h) => h.id === action.payload) ?? null)
+            : null;
           if (action.name === "farm:saddle") {
+            const horse = named ?? pickHorseToSaddle(herd, s.playerSnapshot);
+            if (!horse) {
+              store.setHint(
+                pickHorseToRide(herd, s.playerSnapshot)
+                  ? "This horse already has a saddle."
+                  : "Walk closer to a horse.",
+              );
+              return;
+            }
             const a = saddleHorse(p.adventure, horse.id);
             if (a) {
               store.updateProgress((p) => ({ ...p, adventure: a }));
@@ -315,18 +399,27 @@ export function HomeLife() {
                   ? "This horse already has a saddle."
                   : "Buy a saddle at the saddle shop.",
               );
-          } else if (horse.saddle) {
-            useAdventureSession.setState({ mountId: horse.id });
-            s.relocate(
-              {
-                ...horse.position,
-                y: heightAt(horse.position.x, horse.position.z),
-              },
-              horse.heading,
+            return;
+          }
+          const horse = named ?? pickHorseToRide(herd, s.playerSnapshot);
+          if (!horse?.saddle) {
+            store.setHint(
+              horse || pickHorseToSaddle(herd, s.playerSnapshot)
+                ? "Put a saddle on this horse first."
+                : "Walk closer to a horse.",
             );
-            store.setMode("mount");
-            s.openPanel(null);
-          } else store.setHint("Put a saddle on this horse first.");
+            return;
+          }
+          useAdventureSession.setState({ mountId: horse.id });
+          s.relocate(
+            {
+              ...horse.position,
+              y: heightAt(horse.position.x, horse.position.z),
+            },
+            horse.heading,
+          );
+          store.setMode("mount");
+          s.openPanel(null);
         }
       }),
     [],
@@ -335,11 +428,29 @@ export function HomeLife() {
     const store = useFourWheeler3dStore.getState(),
       s = useAdventureSession.getState();
     if (!store.hasStarted || store.isPaused) return;
+    if (s.eating && s.eating.until <= Date.now())
+      useAdventureSession.setState({
+        eating: null,
+        // Only a dog dinner parks the dog. A fetch target must survive.
+        ...(s.eating.kind === "dog" ? { dogTarget: null } : {}),
+      });
+    // Once a meter is empty the world stops counting: the start-over card owns
+    // the screen until the kid taps it.
+    if (s.starved) return;
+    // Fell out of a room (its floor was rebuilt under you)? Back inside,
+    // instead of falling forever through an empty white sky.
+    if (s.interior && store.mode === "interior" && fellOutOfRoom(playerPos.current.y)) {
+      s.relocate({ x: 0, y: INTERIOR_Y + 0.1, z: s.interior.kind === "garage" ? 0 : 0.5 }, Math.PI);
+      return;
+    }
     if (s.interior) {
-      const next = interiorInteraction(s.interior.kind, playerPos.current);
+      const next = interiorInteraction(s.interior.kind, playerPos.current, interiorSlideShift(s.interior.id));
       if (s.interaction?.id !== next.id || s.interaction?.kind !== "interior")
         s.setInteraction(next);
     }
+    // A bowl run that was cut short (the dog starved on the way, a wolf, a
+    // new puppy) ends here, or Feed would say "busy" forever.
+    if (bowl.current && !s.dogTarget && !s.eating) bowl.current = false;
     if (
       bowl.current &&
       s.dogPosition &&
@@ -348,10 +459,17 @@ export function HomeLife() {
       bowl.current = false;
       store.updateProgress((p) => ({
         ...p,
-        adventure: { ...p.adventure, dog: { alive: true, hungerHours: 0 } },
+        adventure: {
+          ...p.adventure,
+          dog: { alive: p.adventure.dog.alive, hungerHours: 0 },
+        },
       }));
-      useAdventureSession.setState({ dogTarget: null });
-      store.setHint("Your dog ate its dinner. Happy pup!");
+      // The target stays put so the dog keeps its nose in the bowl while it
+      // chomps. Both are cleared together when the animation runs out.
+      useAdventureSession.setState({
+        eating: { kind: "dog", until: Date.now() + DOG_EAT_MS },
+      });
+      store.setHint("Munch munch! Good dog.");
     }
     elapsed.current += Math.min(delta, 0.1);
     if (elapsed.current < 1) return;
@@ -364,18 +482,26 @@ export function HomeLife() {
         24,
         p.adventure.dog.hungerHours + hungerElapsed.current / 60,
       );
-    if (hunger >= 24 || dogHunger >= 24) {
+    const starved = starvedBy(hunger, dogHunger, p.adventure.dog.alive);
+    if (starved === "dog") {
+      // Hank's rule: only the dog dies. You, your rides and your money stay.
       hungerElapsed.current = 0;
-      resetActivitiesSession();
-      store.updateProgress(hungerReset);
-      store.setMode("foot");
-      s.reset();
-      s.relocate({ x: -400, y: 3, z: 12 });
-      store.setHint(
-        hunger >= 24
-          ? "You ran out of energy. Your family brought you home for a fresh start."
-          : "Your dog needed food. Time for a fresh start at home.",
-      );
+      store.updateProgress((p) => dogStarves({ ...p, hunger }));
+      useAdventureSession.setState({ starved, dogTarget: null });
+      return;
+    }
+    if (starved) {
+      hungerElapsed.current = 0;
+      // Write the empty meters first, then hand the screen to the HUD card.
+      store.updateProgress((p) => ({
+        ...p,
+        hunger,
+        adventure: {
+          ...p.adventure,
+          dog: { ...p.adventure.dog, hungerHours: dogHunger },
+        },
+      }));
+      useAdventureSession.setState({ starved, eating: null, dogTarget: null });
       return;
     }
     // Save hunger in minute batches, not every frame.
@@ -399,7 +525,7 @@ export function HomeLife() {
         useAdventureSession.setState({ milking: null });
         store.setHint("You moved away from the cow.");
       } else {
-        const progress = Math.min(1, s.milking.progress + dt / 10);
+        const progress = milkStep(s.milking.progress, dt);
         useAdventureSession.setState({
           milking: progress >= 1 ? null : { ...s.milking, progress },
         });
@@ -443,7 +569,28 @@ function Interior({
   const garage = kind === "garage",
     trophy = kind === "trophy";
   if (garage) return <GarageInterior stored={stored} fleet={adventure.fleet} />;
+  if (kind === "rv" || kind === "camper") return <RvInterior variant={kind} id={id} />;
+  // The Mega Yacht's luxury cabin (components/YachtInterior.tsx).
+  if (kind === "yacht") return <YachtInterior floorY={INTERIOR_Y} />;
+  return (
+    <HouseInterior
+      rooms={rooms}
+      trophy={trophy}
+      trophyCounts={adventure.trophyCounts}
+    />
+  );
+}
+function HouseInterior({
+  rooms,
+  trophy,
+  trophyCounts,
+}: {
+  rooms: number;
+  trophy: boolean;
+  trophyCounts: Record<string, number>;
+}) {
   const width = 12 * rooms;
+  const roomParts = useMemo(() => homeInterior(rooms, trophy), [rooms, trophy]);
   return (
     <group position={[0, INTERIOR_Y, 0]}>
       <ambientLight intensity={1.2} />
@@ -466,56 +613,23 @@ function Interior({
         ].map(([x, y, z, w, h, d], i) => (
           <group key={i}>
             <CuboidCollider args={[w / 2, h / 2, d / 2]} position={[x, y, z]} />
-            <mesh position={[x, y, z]} receiveShadow>
-              <boxGeometry args={[w, h, d]} />
-              <meshStandardMaterial color="#d4c6a6" roughness={0.95} />
-            </mesh>
           </group>
         ))}
-        <mesh
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[width / 2 - 6, 0.01, 0]}
-          receiveShadow
-        >
-          <planeGeometry args={[width, 14]} />
-          <meshStandardMaterial color="#8f7351" roughness={0.85} />
-        </mesh>
       </RigidBody>
-      {!garage && !trophy && (
-        <>
-          <mesh position={[-3, 0.55, -4]} castShadow>
-            <boxGeometry args={[3, 1.1, 1.3]} />
-            <meshStandardMaterial color="#4c6654" roughness={0.7} />
-          </mesh>
-          <mesh position={[-3, 1.15, -4]}>
-            <boxGeometry args={[3.2, 0.1, 1.4]} />
-            <meshStandardMaterial color="#d9d3bb" roughness={0.4} />
-          </mesh>
-          {Array.from({ length: rooms }, (_, i) => (
-            <group key={i} position={[i * 12, 0, 0]}>
-              <mesh position={[3, 0.35, -3]} castShadow>
-                <boxGeometry args={[2.5, 0.7, 3.4]} />
-                <meshStandardMaterial color="#566674" roughness={0.9} />
-              </mesh>
-              <mesh position={[3, 0.78, -4]}>
-                <boxGeometry args={[2, 0.2, 0.8]} />
-                <meshStandardMaterial color="#eee5d2" />
-              </mesh>
-              <mesh position={[4, 1.2, 4]} castShadow>
-                <boxGeometry args={[2, 2.4, 1]} />
-                <meshStandardMaterial color="#66523d" roughness={0.85} />
-              </mesh>
-              <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                <planeGeometry args={[4, 5]} />
-                <meshStandardMaterial color="#ac6c48" roughness={1} />
-              </mesh>
-            </group>
-          ))}
-        </>
-      )}
+      {/* Plank floor, finished walls, trim, windows, kitchen and bedrooms. */}
+      {roomParts.map(({ key, geometry }) => (
+        <mesh
+          key={key}
+          geometry={geometry}
+          material={materialFor(key)}
+          castShadow={!key.startsWith("woodFloor")}
+          receiveShadow
+          dispose={null}
+        />
+      ))}
       {trophy && (
         <>
-          {Object.entries(adventure.trophyCounts)
+          {Object.entries(trophyCounts)
             .filter(([, n]) => n > 0)
             .map(([type, n], i) => (
               <group
@@ -558,11 +672,82 @@ function Interior({
             ))}
         </>
       )}
-      <mesh position={[-4, 1, 6.85]}>
-        <boxGeometry args={[1.5, 2, 0.1]} />
-        <meshStandardMaterial color="#354d41" />
-      </mesh>
     </group>
+  );
+}
+
+/** The slides this camper's room has (lib/rvExtras.ts), for its fleet id. */
+function interiorSlidesOf(id: string): InteriorSlide[] {
+  const type = useFourWheeler3dStore.getState().progress.adventure.fleet[id]?.type;
+  return type ? (rvExtrasSpec(type)?.interior ?? []) : [];
+}
+/** How far the room's slides are out right now (0..1, eased). */
+function interiorSlideAmount(id: string) {
+  return ease(rigProgress(rigOf(id)).slides);
+}
+/** Stations that ride out with the slides, for the E button. */
+function interiorSlideShift(id: string) {
+  const slides = interiorSlidesOf(id);
+  return slides.length ? rvStationShift(slides, interiorSlideAmount(id)) : {};
+}
+
+/**
+ * Inside the RV: the narrow coach from models/rvInterior.ts, solid furniture
+ * and all. With slides (lib/rvExtras.ts) the dinette, couch and wardrobe
+ * walls are their own moving bodies, so the room really gets wider and you
+ * can walk into the space they leave.
+ */
+function RvInterior({ variant, id }: { variant: "rv" | "camper"; id: string }) {
+  const type = useFourWheeler3dStore((s) => s.progress.adventure.fleet[id]?.type);
+  const slides = useMemo(() => (type ? (rvExtrasSpec(type)?.interior ?? []) : []), [type]);
+  const parts = rvInteriorSlideParts(variant, slides);
+  const colliders = useMemo(() => rvSlideColliders(slides), [slides]);
+  return (
+    <group position={[0, INTERIOR_Y, 0]}>
+      <ambientLight intensity={0.9} />
+      {[2, -1.5].map((z) => (
+        <pointLight key={z} position={[0, 2.0, z]} intensity={6} color="#ffe4b8" distance={7} decay={2} />
+      ))}
+      <RigidBody type="fixed" colliders={false}>
+        {colliders.fixed.map(([x, y, z, hx, hy, hz], i) => (
+          <CuboidCollider key={i} args={[hx, hy, hz]} position={[x, y, z]} />
+        ))}
+      </RigidBody>
+      <PartMeshes parts={parts.room} paint="#f1efe8" shadows="body" />
+      {slides.map((slide) => (
+        <SlideSection key={slide} id={id} slide={slide} parts={parts.slides[slide]} boxes={colliders.moving[slide] ?? []} />
+      ))}
+    </group>
+  );
+}
+
+/** One slide section of the room: its wall and furniture, moving out together. */
+function SlideSection({
+  id,
+  slide,
+  parts,
+  boxes,
+}: {
+  id: string;
+  slide: InteriorSlide;
+  parts?: Record<string, THREE.BufferGeometry>;
+  boxes: [number, number, number, number, number, number][];
+}) {
+  const body = useRef<RapierRigidBody>(null);
+  const last = useRef(-1);
+  useFrame(() => {
+    const amount = interiorSlideAmount(id);
+    if (!body.current || amount === last.current) return;
+    last.current = amount;
+    body.current.setNextKinematicTranslation({ x: SLIDE_SIDE * INTERIOR_SLIDE_SPANS[slide].depth * amount, y: INTERIOR_Y, z: 0 });
+  });
+  return (
+    <RigidBody ref={body} type="kinematicPosition" colliders={false}>
+      {boxes.map(([x, y, z, hx, hy, hz], i) => (
+        <CuboidCollider key={i} args={[hx, hy, hz]} position={[x, y, z]} />
+      ))}
+      {parts && <PartMeshes parts={parts} paint="#f1efe8" shadows="body" />}
+    </RigidBody>
   );
 }
 
@@ -608,24 +793,16 @@ function GarageInterior({
   stored: string[];
   fleet: import("../lib/adventureTypes").AdventureProgress["fleet"];
 }) {
-  const floorTexture = useMemo(() => {
-    const size = 128,
-      data = new Uint8Array(size * size * 4);
-    for (let i = 0; i < size * size; i++) {
-      const grain = 134 + Math.sin(i * 12.9898) * 9 + Math.sin(i * 0.73) * 4;
-      data[i * 4] = grain;
-      data[i * 4 + 1] = grain + 2;
-      data[i * 4 + 2] = grain;
-      data[i * 4 + 3] = 255;
-    }
-    const t = new THREE.DataTexture(data, size, size);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(11, 13);
-    t.needsUpdate = true;
-    return t;
-  }, []);
-  useEffect(() => () => floorTexture.dispose(), [floorTexture]);
+  // Sealed concrete slab, textured at real-world scale.
+  const floor = useMemo(
+    () =>
+      projectUV(
+        new THREE.PlaneGeometry(22, 26).rotateX(-Math.PI / 2),
+        SURFACES.concrete.tile,
+      ),
+    [],
+  );
+  useEffect(() => () => floor.dispose(), [floor]);
   const box = (
     key: string,
     at: [number, number, number],
@@ -677,13 +854,11 @@ function GarageInterior({
           </group>
         ))}
         <mesh
+          geometry={floor}
+          material={materialFor("concrete|#d4d1ca")}
           position={[0, 0.008, 0]}
-          rotation={[-Math.PI / 2, 0, 0]}
           receiveShadow
-        >
-          <planeGeometry args={[22, 26]} />
-          <meshStandardMaterial map={floorTexture} roughness={0.88} />
-        </mesh>
+        />
         {box("ceiling", [0, 5.5, 0], [22, 0.16, 26], "#7d8787")}
       </RigidBody>
       {[-9, -3, 3, 9].map((z) => (
@@ -705,7 +880,9 @@ function GarageInterior({
         const x = ((i % 3) - 1) * 6,
           z = Math.floor(i / 3) === 0 ? -6 : 5,
           v = fleet[stored[i]],
-          tuning = v ? tuningFor(v.type) : null;
+          // Parked rides stand on the same lifted springs and tires as the
+          // live one, so a lifted truck looks lifted in the garage too.
+          tuning = v ? liftedTuning(tuningFor(v.type), liftProfile(v)) : null;
         return (
           <group key={i} name={`parking-bay-${i + 1}`} position={[x, 0, z]}>
             {[-1, 1].map((side) =>
@@ -725,27 +902,32 @@ function GarageInterior({
             />
             {v && tuning && (
               <group
-                position={[
-                  0,
-                  tuning.wheelRadius + tuning.suspension.restLength,
-                  0,
-                ]}
+                position={[0, parkedPose(tuning).chassisY, 0]}
                 rotation={[0, Math.PI, 0]}
               >
                 <VehicleModel
                   id={v.type}
                   tuning={tuning}
-                  paint={v.paint}
+                  paint={wornPaint(v.paint, v.wear)}
                   detail="parked"
                   lightsEnabled={false}
                   mud={v.mud}
+                  parts={v.parts}
                 />
                 {tuning.wheelPositions.map((p, j) => (
                   <group
                     key={j}
-                    position={[p[0], p[1] - tuning.suspension.restLength, p[2]]}
+                    position={[
+                      p[0],
+                      p[1] - parkedPose(tuning).suspension,
+                      p[2],
+                    ]}
                   >
-                    <WheelModel radius={tuning.wheelRadius} />
+                    <WheelModel
+                      radius={wheelRadiusAt(tuning, j)}
+                      tread={treadFor(v.type, v.parts)} rim={rimColorFor(v.type)}
+                      mud={v.mud}
+                    />
                   </group>
                 ))}
               </group>

@@ -11,9 +11,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { keyBelongsToTarget } from "@/shared/lib/keyboardTarget";
-import { useCoarsePointer } from "@/shared/hooks/useCoarsePointer";
+import { useTouchScreen } from "./useTouchScreen";
 
 import {
+  brakeAmount,
+  clearBrake,
   clearLatch,
   combine,
   createLatch,
@@ -27,6 +29,7 @@ import {
   takeOneShot,
   type ControlValues,
   type OneShot,
+  uiBrakePedal,
   type TouchState,
 } from "../lib/controls";
 
@@ -43,11 +46,17 @@ const GAME_KEYS = new Set([
   "Space",
   "ShiftLeft",
   "KeyX",
+  // Option / Alt is the brake. Swallowing it also keeps the browser from
+  // popping its own menu open mid-ride.
+  "AltLeft",
+  "AltRight",
   "KeyH",
   "KeyR",
   "KeyC",
   "KeyE",
   "KeyN",
+  // L stows the chainsaw on the ride's rack.
+  "KeyL",
 ]);
 
 /** The touch buttons the on-screen controls drive. */
@@ -236,8 +245,9 @@ export function useGameControls(enabled: boolean) {
   const touch = useTouch();
   const tilt = useDeviceOrientation();
 
-  // The shared hook the rest of the site uses to tell a finger from a mouse.
-  const isMobile = useCoarsePointer();
+  // Any touchscreen keeps the on-screen buttons, even an iPad whose keyboard
+  // case has a trackpad (see useTouchScreen).
+  const isMobile = useTouchScreen();
   const [useTilt, setUseTilt] = useState(false);
 
   /**
@@ -248,14 +258,21 @@ export function useGameControls(enabled: boolean) {
    * can never swallow a jump on its way past.
    */
   const getControlValues = useCallback((): ControlValues => {
-    if (!enabled) return NEUTRAL;
+    if (!enabled) {
+      clearBrake(uiBrakePedal);
+      return NEUTRAL;
+    }
     touch.setSteerAxis(
       useTilt && tilt.isPermissionGranted ? tilt.steerRef.current : 0,
     );
-    return combine(
+    const values = combine(
       reduceKeyboard(latch.current.held, latch.current.pending),
       reduceTouch(touch.stateRef.current),
     );
+    // The BRAKE button lives in the HUD, outside this hook's tree, so its
+    // press is read from the shared pedal instead of a prop.
+    const uiBrake = brakeAmount(uiBrakePedal, Date.now());
+    return uiBrake > values.brake ? { ...values, brake: uiBrake } : values;
   }, [enabled, latch, touch, tilt, useTilt]);
 
   /** Read one waiting press and take it away. False when nothing is waiting. */

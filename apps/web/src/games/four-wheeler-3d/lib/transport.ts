@@ -1,8 +1,12 @@
+import { dockGap } from "./marina";
 import type { ControlValues } from "./controls";
 import { SHORE_RADIUS } from "./terrain";
 import type { AdventureProgress, FleetVehicle } from "./adventureTypes";
 import { adventureSchema, MAX_FLEET_VEHICLES } from "./adventureSchema";
-import { findOffer, isWaterVehicle } from "./catalog";
+import { aircraftUnlockKey } from "./economy";
+import { findOffer, isWaterVehicle, missingPackageAircraft } from "./catalog";
+import { parkedPose, tuningFor } from "./vehicles";
+import { FLIGHT_CEILING, verticalTarget } from "./flightHold";
 
 export const BOAT_TYPES = [
   "boat",
@@ -120,13 +124,17 @@ export const TRANSPORT_TUNING: Record<string, TransportTuning> = {
     width: 9,
     deckHeight: 0.85,
   },
+  // Gulfstream G700 at two-thirds size: the real one is 33.5 m long with a
+  // 31.4 m span and does not fit the apron between the runway, the biplane
+  // and the farm dealer (lib/airport.ts). Its body sits 2.53 m up on its
+  // gear, so 1.7 m here. Flight feel unchanged.
   jet: {
     maxSpeed: 110,
     acceleration: 18,
     turnRate: 0.4,
-    length: 12,
-    width: 8,
-    deckHeight: 1,
+    length: 22.5,
+    width: 21.1,
+    deckHeight: 1.7,
   },
   heli: {
     maxSpeed: 24,
@@ -146,7 +154,40 @@ export const TRANSPORT_TUNING: Record<string, TransportTuning> = {
     deckHeight: 0.9,
     helicopter: true,
   },
+  // The Tesla Roadster on its SpaceX thrusters (lib/teslaRoadster.ts). It
+  // hovers like a helicopter (thrusters, not wings) and flies at about
+  // 155 mph. Its "deck" is the height of the car's middle when it sits on
+  // its wheels, so it lands exactly where it would park.
+  tesla: {
+    maxSpeed: 70,
+    acceleration: 14,
+    turnRate: 1.1,
+    length: 4.7,
+    width: 2.1,
+    deckHeight: parkedPose(tuningFor("tesla")).chassisY,
+    helicopter: true,
+  },
+  // King of the Sea and the sea Roadsters as a boat (lib/seaCar.ts): a very
+  // fast boat, about 100 mph. Under water it is a calmer submarine.
+  seacar: {
+    maxSpeed: 45,
+    acceleration: 10,
+    turnRate: 1.05,
+    length: 4.8,
+    width: 2.1,
+    deckHeight: 0.55,
+  },
+  seasub: {
+    maxSpeed: 18,
+    acceleration: 6,
+    turnRate: 0.95,
+    length: 4.8,
+    width: 2.1,
+    deckHeight: 0.55,
+  },
 };
+/** The sea cars' boat and submarine tunings (they are cars, not boats, the rest of the time). */
+export const SEA_TUNINGS = ["seacar", "seasub"] as const;
 export type TransportState = {
   x: number;
   y: number;
@@ -157,6 +198,10 @@ export type TransportState = {
   bank: number;
   verticalSpeed: number;
   climb: number;
+  /** The height Level is holding (lib/flightHold.ts); null while climbing or descending. */
+  holdY: number | null;
+  /** Set when a climb reached the ceiling and levelled off (the caller says so and clears it). */
+  topped: boolean;
   rollRemaining: number;
   roll: number;
   anchorDown: boolean;
@@ -167,11 +212,42 @@ export type TransportState = {
   waveHeight: number;
   waveVelocity: number;
 };
+/** True when a hull here would touch the Marina dock (lib/marina.ts). */
+export function marinaBlocks(x: number, z: number, heading: number, tune: Pick<TransportTuning, "length" | "width">): boolean {
+  return hullDockGap(x, z, heading, tune) < 0;
+}
+/** How much room the hull has from the dock (negative: overlapping it). */
+function hullDockGap(x: number, z: number, heading: number, tune: Pick<TransportTuning, "length" | "width">): number {
+  const r = tune.width / 2,
+    fx = Math.sin(heading) * (tune.length / 2 - r * 0.5),
+    fz = Math.cos(heading) * (tune.length / 2 - r * 0.5);
+  return Math.min(dockGap(x, z), dockGap(x + fx, z + fz), dockGap(x - fx, z - fz)) - r;
+}
+
 export function isWatercraft(type: string) {
-  return (BOAT_TYPES as readonly string[]).includes(type);
+  return (BOAT_TYPES as readonly string[]).includes(type) || (SEA_TUNINGS as readonly string[]).includes(type);
 }
 export function transportTuning(type: string) {
+  // King of the Sea flies on the Roadster's thrusters. (It used to fall back
+  // to the boat tune here: a boat needs speed to lift, so it never got off
+  // the ground. Hank: "Like the Tesla Roadster, King of the Sea.")
+  if (type === "kingofsea") return TRANSPORT_TUNING.tesla;
   return TRANSPORT_TUNING[type] ?? TRANSPORT_TUNING.boat;
+}
+
+/** How close you must walk to hop on most rides, in meters from their middle. */
+export const BOARD_REACH = 8.4;
+
+/**
+ * How close you must be to hop on, measured from the ride's middle. A big
+ * craft's solid body keeps you further out than the usual 8.4 m (you could
+ * never reach the business jet's middle past its wings), so its reach is its
+ * narrow half-width plus three steps. Everything else keeps 8.4 m.
+ */
+export function boardReach(type: string): number {
+  const t = Object.hasOwn(TRANSPORT_TUNING, type) ? TRANSPORT_TUNING[type] : undefined;
+  if (!t) return BOARD_REACH;
+  return Math.max(BOARD_REACH, Math.min(t.length, t.width) / 2 + 3);
 }
 export function createTransportState(
   x: number,
@@ -189,6 +265,8 @@ export function createTransportState(
     bank: 0,
     verticalSpeed: 0,
     climb: 0,
+    holdY: null,
+    topped: false,
     rollRemaining: 0,
     roll: 0,
     anchorDown: false,
@@ -249,6 +327,23 @@ export function stepTransport(
       nextZ *= limit / reach;
       state.speed *= Math.exp(-8 * dt);
     }
+    // The Marina dock's pilings stop the hull (bow, middle and stern).
+    // (A hull already touching it may only move away, never deeper in.)
+    const gapNow = hullDockGap(state.x, state.z, state.heading, tune);
+    const ok = (x: number, z: number) => {
+      const g = hullDockGap(x, z, state.heading, tune);
+      return g >= 0 || g >= gapNow;
+    };
+    if (!ok(nextX, nextZ)) {
+      // Glancing blow: slide along the dock. Head-on: bump back off it.
+      if (ok(nextX, state.z)) nextZ = state.z;
+      else if (ok(state.x, nextZ)) nextX = state.x;
+      else {
+        nextX = state.x;
+        nextZ = state.z;
+        state.speed *= -0.2;
+      }
+    }
     state.waveIn -= dt;
     if (state.waveIn <= 0) {
       state.waveIn = 1 + random() * 1.6;
@@ -283,14 +378,34 @@ export function stepTransport(
     const automaticLift =
       state.autoTakeoff && input.throttle > 0 && state.y < floor + 25 ? 0.6 : 0;
     const lift = state.climb || automaticLift;
-    const desiredVertical = liftReady ? lift * (tune.helicopter ? 8 : 12) : -5;
+    // Climb / Descend latch at a steady rate; Level holds the height it
+    // stopped at, hovering or flying flat out (lib/flightHold.ts).
+    let desiredVertical = -5;
+    if (liftReady) {
+      const v = verticalTarget({
+        lift,
+        rate: tune.helicopter ? 8 : 12,
+        y: state.y,
+        verticalSpeed: state.verticalSpeed,
+        holdY: state.holdY,
+        floor,
+      });
+      desiredVertical = v.desired;
+      state.holdY = v.holdY;
+    } else state.holdY = null;
     state.verticalSpeed +=
       (desiredVertical - state.verticalSpeed) * (1 - Math.exp(-3 * dt));
     state.y = Math.max(
       floor,
-      Math.min(350, state.y + state.verticalSpeed * dt),
+      Math.min(FLIGHT_CEILING, state.y + state.verticalSpeed * dt),
     );
-    if (state.y <= floor + 0.01 || state.y >= 350) state.verticalSpeed = 0;
+    if (state.y <= floor + 0.01 || state.y >= FLIGHT_CEILING) state.verticalSpeed = 0;
+    // As high as it goes: stop climbing and hold right here.
+    if (state.climb > 0 && state.y >= FLIGHT_CEILING - 0.01) {
+      state.climb = 0;
+      state.holdY = FLIGHT_CEILING;
+      state.topped = true;
+    }
     state.pitch +=
       (-Math.atan2(state.verticalSpeed, Math.max(8, state.speed)) -
         state.pitch) *
@@ -377,7 +492,9 @@ export function launchYachtToy(
       z,
       y: type === "heli" ? 6 : type === "utv" ? groundAt(x, z) + 1 : 0,
     },
-    heading,
+    // Boats come off the stern pointing away from the yacht, so the first
+    // squeeze of the gas heads for open water, not into the hull.
+    heading: type === "minifishingboat" || type === "jetski" ? heading + Math.PI : heading,
     parked: false,
     purchasePrice: 0,
     cargo: [],
@@ -392,7 +509,8 @@ export function launchYachtToy(
   adventure.fleet[id] = vehicle;
   adventure.inventory[issued] = 1;
   adventure.activeVehicleId = id;
-  if (type === "heli") adventure.aircraftOwned = true;
+  // The yacht's helicopter unlocks just itself, not the starter plane or heli.
+  if (type === "heli") adventure.inventory[aircraftUnlockKey(id)] = 1;
   if (!adventureSchema.safeParse(adventure).success)
     return {
       ok: false,
@@ -458,12 +576,7 @@ function reservedFleetSlots(a: AdventureProgress): number {
       const offer = id ? findOffer(id) : undefined;
       if (!offer) return count;
       if (offer.kind === "aircraft-package")
-        return (
-          count +
-          ["plane", "heli"].filter(
-            (type) => !Object.values(a.fleet).some((v) => v.type === type),
-          ).length
-        );
+        return count + missingPackageAircraft(a.fleet).length;
       return (
         count +
         Number(

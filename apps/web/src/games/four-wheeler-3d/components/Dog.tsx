@@ -1,5 +1,6 @@
 "use client";
 
+import { dogCoat, dogGeometry } from "./livestock/dog";
 import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -7,6 +8,7 @@ import { useGameContext } from "../lib/gameContext";
 import { useAdventureSession } from "../lib/adventureSession";
 import { useFourWheeler3dStore } from "../lib/store";
 import { heightAt } from "../lib/terrain";
+import { dogFollowOffset } from "../lib/dogFollow";
 
 export type DogProps = {
   /** Root owns retrieval rewards; this only moves the visible companion to the target. */
@@ -19,6 +21,8 @@ export type DogProps = {
 export function Dog({ target, sitting = false, action }: DogProps) {
   const { playerPos, playerQuat } = useGameContext();
   const alive = useFourWheeler3dStore((s) => s.progress.adventure.dog.alive);
+  // Only a re-render can put the food bowl on the ground, so this one subscribes.
+  const chomping = useAdventureSession((s) => s.eating?.kind === "dog");
   const dog = useRef<THREE.Group>(null);
   const torso = useRef<THREE.Group>(null);
   const head = useRef<THREE.Group>(null);
@@ -74,11 +78,15 @@ export function Dog({ target, sitting = false, action }: DogProps) {
         session.dogTarget.y,
         session.dogTarget.z,
       );
-    else
+    else {
+      // Clear of the ride's real body when you're driving (lib/dogFollow.ts).
+      const a = useFourWheeler3dStore.getState().progress.adventure;
+      const ride = a.activeVehicleId ? a.fleet[a.activeVehicleId]?.type : null;
       desired.current
-        .set(0.9, 0, -2.1)
+        .set(...dogFollowOffset(mode, ride))
         .applyQuaternion(playerQuat.current)
         .add(playerPos.current);
+    }
     const dx = desired.current.x - model.position.x;
     const dz = desired.current.z - model.position.z;
     const reach = Math.hypot(dx, dz);
@@ -90,10 +98,15 @@ export function Dog({ target, sitting = false, action }: DogProps) {
     const snapped = !fetching && (relocated || (!sitting && reach > 65));
     if (snapped) model.position.copy(desired.current);
     const stopDistance = fetching ? 0.2 : 0.55;
+    // Dinner keeps the dog planted at the bowl for the whole chomp.
+    const eating = session.eating?.kind === "dog";
+    // Dinner run: the dog rockets to its bowl and back at highway speed
+    // (about 90 mph), because Hank asked for it and it is hilarious.
+    const topSpeed = session.dogTarget ? 40 : 11;
     const speed =
-      sitting || snapped
+      sitting || snapped || eating
         ? 0
-        : Math.min(11, Math.max(0, reach - stopDistance) * 2.8);
+        : Math.min(topSpeed, Math.max(0, reach - stopDistance) * 2.8 + (session.dogTarget ? 12 : 0));
     const step = Math.min(reach, speed * dt);
     if (reach > 0.01 && !relocated) {
       model.position.x += (dx / reach) * step;
@@ -146,8 +159,11 @@ export function Dog({ target, sitting = false, action }: DogProps) {
         (pose - torso.current.rotation.x) * (1 - Math.exp(-10 * dt));
     }
     if (head.current)
-      head.current.rotation.x =
-        excitement.current > 0 && !reducedMotion.current
+      head.current.rotation.x = eating
+        ? // Nose down in the bowl, bobbing: munch munch.
+          0.55 +
+          (reducedMotion.current ? 0 : Math.sin(idleTime.current * 16) * 0.18)
+        : excitement.current > 0 && !reducedMotion.current
           ? Math.sin(excitement.current * 14) * 0.09
           : -0.08;
     if (tail.current)
@@ -157,78 +173,21 @@ export function Dog({ target, sitting = false, action }: DogProps) {
           (excitement.current > 0 ? 0.6 : 0.2);
   });
 
+  const dogShape = dogGeometry();
   return (
     <group ref={dog} name="hanks-dog" position={spawn} visible={alive}>
       <group ref={torso} position={[0, 0.59, 0]}>
-        <mesh scale={[0.2, 0.24, 0.46]} castShadow>
-          <sphereGeometry args={[1, 18, 12]} />
-          <meshStandardMaterial color="#674832" roughness={1} />
-        </mesh>
-        <mesh
-          position={[0, 0.005, 0.27]}
-          scale={[0.205, 0.255, 0.23]}
-          castShadow
-        >
-          <sphereGeometry args={[1, 16, 12]} />
-          <meshStandardMaterial color="#70503b" roughness={1} />
-        </mesh>
-        <mesh
-          position={[0, -0.01, -0.29]}
-          scale={[0.21, 0.24, 0.24]}
-          castShadow
-        >
-          <sphereGeometry args={[1, 16, 12]} />
-          <meshStandardMaterial color="#674832" roughness={1} />
-        </mesh>
+        {/* A chocolate Lab: lofted body, head, ears and tail (livestock/dog.ts). */}
+        <mesh geometry={dogShape.torso} material={dogCoat()} castShadow />
         <group ref={head} position={[0, 0.22, 0.4]}>
-          <mesh scale={[0.175, 0.195, 0.21]} castShadow>
-            <sphereGeometry args={[1, 20, 14]} />
-            <meshStandardMaterial color="#73523c" roughness={1} />
-          </mesh>
-          <mesh
-            position={[0, -0.055, 0.2]}
-            scale={[0.115, 0.09, 0.15]}
-            castShadow
-          >
-            <sphereGeometry args={[1, 16, 10]} />
-            <meshStandardMaterial color="#79543a" roughness={1} />
-          </mesh>
-          <mesh position={[0, -0.025, 0.33]} scale={[0.085, 0.055, 0.04]}>
-            <sphereGeometry args={[1, 12, 8]} />
-            <meshStandardMaterial color="#20201c" roughness={0.65} />
-          </mesh>
-          <mesh position={[0, -0.12, 0.17]} scale={[0.1, 0.027, 0.12]}>
-            <sphereGeometry args={[1, 12, 8]} />
-            <meshStandardMaterial color="#37271f" />
-          </mesh>
-          {[-1, 1].map((side) => (
-            <group key={side}>
-              <mesh
-                position={[side * 0.16, -0.035, -0.01]}
-                rotation={[0.15, 0, side * 0.15]}
-                scale={[0.065, 0.2, 0.095]}
-                castShadow
-              >
-                <sphereGeometry args={[1, 14, 10]} />
-                <meshStandardMaterial color="#513727" roughness={1} />
-              </mesh>
-              <mesh position={[side * 0.105, 0.045, 0.157]}>
-                <sphereGeometry args={[0.028, 10, 8]} />
-                <meshStandardMaterial color="#c39550" roughness={0.3} />
-              </mesh>
-              <mesh position={[side * 0.107, 0.046, 0.178]}>
-                <sphereGeometry args={[0.016, 10, 8]} />
-                <meshStandardMaterial color="#111a16" roughness={0.2} />
-              </mesh>
-            </group>
-          ))}
+          <mesh geometry={dogShape.head} material={dogCoat()} castShadow />
         </group>
-        <mesh position={[0, 0.12, 0.345]} rotation={[Math.PI / 2 - 0.35, 0, 0]}>
-          <torusGeometry args={[0.17, 0.027, 8, 20]} />
+        <mesh position={[0, 0.1, 0.4]} rotation={[Math.PI / 2 - 0.6, 0, 0]}>
+          <torusGeometry args={[0.112, 0.018, 8, 24]} />
           <meshStandardMaterial color="#a43c2f" />
         </mesh>
-        <mesh position={[0, -0.05, 0.39]}>
-          <sphereGeometry args={[0.038, 10, 8]} />
+        <mesh position={[0, 0.005, 0.47]}>
+          <sphereGeometry args={[0.026, 10, 8]} />
           <meshStandardMaterial
             color="#c8a454"
             metalness={0.7}
@@ -236,11 +195,18 @@ export function Dog({ target, sitting = false, action }: DogProps) {
           />
         </mesh>
         <group ref={tail} position={[0, 0.065, -0.4]} rotation={[-0.65, 0, 0]}>
-          <mesh position={[0, 0.12, -0.15]} rotation={[0.65, 0, 0]} castShadow>
-            <capsuleGeometry args={[0.04, 0.35, 6, 10]} />
-            <meshStandardMaterial color="#674832" roughness={1} />
-          </mesh>
+          <mesh geometry={dogShape.tail} material={dogCoat()} castShadow />
         </group>
+      </group>
+      <group name="dog-bowl" position={[0, 0.04, 0.62]} visible={chomping}>
+        <mesh>
+          <cylinderGeometry args={[0.17, 0.13, 0.08, 14]} />
+          <meshStandardMaterial color="#c8452f" roughness={0.6} />
+        </mesh>
+        <mesh position={[0, 0.045, 0]}>
+          <cylinderGeometry args={[0.13, 0.12, 0.035, 14]} />
+          <meshStandardMaterial color="#6b4a2c" roughness={1} />
+        </mesh>
       </group>
       {[
         [-0.15, 0.28],
@@ -255,28 +221,18 @@ export function Dog({ target, sitting = false, action }: DogProps) {
           }}
           position={[x, 0.6, z]}
         >
-          <mesh position={[0, -0.13, 0]} castShadow>
-            <capsuleGeometry args={[i < 2 ? 0.055 : 0.085, 0.18, 6, 10]} />
-            <meshStandardMaterial color="#674832" roughness={1} />
-          </mesh>
+          <mesh
+            geometry={i < 2 ? dogShape.foreUpper : dogShape.hindUpper}
+            material={dogCoat()}
+            castShadow
+          />
           <group
             ref={(g) => {
               lowerLegs.current[i] = g;
             }}
             position={[0, -0.27, 0]}
           >
-            <mesh position={[0, -0.105, 0]} castShadow>
-              <capsuleGeometry args={[0.038, 0.15, 6, 10]} />
-              <meshStandardMaterial color="#78563c" roughness={1} />
-            </mesh>
-            <mesh
-              position={[0, -0.26, 0.045]}
-              scale={[0.065, 0.05, 0.1]}
-              castShadow
-            >
-              <sphereGeometry args={[1, 12, 8]} />
-              <meshStandardMaterial color="#78563c" roughness={1} />
-            </mesh>
+            <mesh geometry={dogShape.lower} material={dogCoat()} castShadow />
           </group>
         </group>
       ))}

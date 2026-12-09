@@ -9,6 +9,7 @@ import {
 } from "../lib/driving";
 import { tuningFor } from "../lib/vehicles";
 import { NEUTRAL } from "../lib/controls";
+import { surfaceGrip } from "../lib/water";
 
 // Resolve the exact engine used by R3F, without introducing a second Rapier dependency.
 const require = createRequire(import.meta.url);
@@ -67,11 +68,17 @@ function ride(roughGround = false) {
   const vehicle = world.createVehicleController(body);
   configureVehicle(vehicle, tuning);
   const state = { steerAngle: 0, engine: 0 };
-  const step = (seconds: number, input = {}, boost = 1) => {
+  const step = (
+    seconds: number,
+    input = {},
+    boost = 1,
+    weather: { grip?: number } = {},
+  ) => {
     let minUp = 1;
     for (let i = 0; i < Math.round(seconds / dt); i++) {
       applyDriving(vehicle, tuning, { ...NEUTRAL, ...input }, state, dt, {
         boost,
+        ...weather,
       });
       vehicle.updateVehicle(dt);
       world.step();
@@ -173,6 +180,39 @@ describe("real Rapier quad driving", () => {
       }
     },
   );
+
+  it.each([
+    ["deep snow", { snowLevel: 1 }],
+    ["rain", { weather: "rainy" }],
+    ["shallow water", { waterDepth: 0.3 }],
+  ])("keeps the quad on its wheels in %s", (_name, conditions) => {
+    const { speedFactor, gripFactor } = surfaceGrip(conditions);
+    const r = ride();
+    try {
+      const weather = { grip: gripFactor };
+      r.step(6, { throttle: 1 }, speedFactor, weather);
+      expect(r.vehicle.currentVehicleSpeed()).toBeGreaterThan(3);
+      const minUp = r.step(8, { throttle: 1, steer: 1 }, speedFactor, weather);
+      expect(minUp).toBeGreaterThan(0.6);
+    } finally {
+      r.world.free();
+    }
+  });
+
+  it("drives slower on snow than on a clear day", () => {
+    const run = (boost: number, grip: number) => {
+      const r = ride();
+      try {
+        r.step(6, { throttle: 1 }, boost, { grip });
+        return r.vehicle.currentVehicleSpeed();
+      } finally {
+        r.world.free();
+      }
+    };
+    const snow = surfaceGrip({ snowLevel: 1 });
+    // The snow factor rides on `boost`, which caps top speed the way mud does.
+    expect(run(snow.speedFactor, snow.gripFactor)).toBeLessThan(run(1, 1) - 4);
+  });
 
   it("allows a jump and physical roll instead of locking the chassis upright", () => {
     const r = ride();

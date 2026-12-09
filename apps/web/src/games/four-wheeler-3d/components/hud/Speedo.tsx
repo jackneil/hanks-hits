@@ -10,6 +10,7 @@
 
 import { mphFromMs, topSpeedMph } from "../../lib/vehicles";
 import { boxStyle } from "../../lib/hudLayout";
+import { FuelGauge } from "./FuelGauge";
 
 /** Where the dial starts and ends, in degrees. */
 const START_ANGLE = 135;
@@ -57,6 +58,11 @@ export function Speedo({
   const needle = pointOnDial(fraction, RADIUS - 8);
 
   return (
+    <>
+    {/* Gas or battery left, at the top of the screen (Hank's rule). */}
+    <div className="pointer-events-none fixed inset-0 z-40">
+      <FuelGauge />
+    </div>
     <div className="pointer-events-none fixed inset-0 z-40" aria-hidden="true">
       <div
         className={
@@ -133,6 +139,7 @@ export function Speedo({
         </div>
       </div>
     </div>
+    </>
   );
 }
 

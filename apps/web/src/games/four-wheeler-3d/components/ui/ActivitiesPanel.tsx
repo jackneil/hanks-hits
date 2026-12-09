@@ -2,7 +2,9 @@
 import { useAdventureSession } from "../../lib/adventureSession";
 import { useFourWheeler3dStore } from "../../lib/store";
 import { useActivitiesSession } from "../../lib/activitiesSession";
+import { hitchedMower, mowerButtonLabel } from "../../lib/mowerSwitch";
 import { PLAY_LOCATIONS, NOZZLE, cutGrassCount } from "../../lib/activities";
+import { PLAY_TOYS } from "../../lib/interactions";
 import { LANDMARKS } from "../../lib/landmarks";
 const request = (name: string, payload?: string) =>
   useAdventureSession.getState().requestAction(`activity:${name}`, payload);
@@ -32,10 +34,10 @@ export function ActivitiesPanel() {
             : "Unload nearby trailer"}
         </button>
         <button
-          disabled={!car?.hitch || a.fleet[car.hitch]?.type !== "mower"}
-          onClick={() => request("mower")}
+          disabled={!hitchedMower(a, mode)}
+          onClick={() => request("mower", act.mowerOn ? "off" : "on")}
         >
-          {act.mowerOn ? "Stop mower" : "Start mower"}
+          {mowerButtonLabel(!!hitchedMower(a, mode) && act.mowerOn)}
         </button>
         <button
           disabled={act.plowVehicleId !== car?.id}
@@ -90,18 +92,21 @@ export function ActivitiesPanel() {
       </div>
       <h3>Playground</h3>
       <div className="fw-build-list">
+        {/* Every toy you are standing near, so touch players get the same fun as the E key. */}
         {PLAY_LOCATIONS.filter(
-          (p) => p.kind === "slide" || p.kind === "swings",
+          (p) => PLAY_TOYS[p.kind] && near(p, PLAY_TOYS[p.kind].range),
         ).map((p) => (
           <button
             key={p.id}
-            disabled={mode !== "foot" || !near(p, 9)}
+            disabled={mode !== "foot"}
             onClick={() =>
-              request(p.kind === "slide" ? "slide" : "swing", p.id)
+              useAdventureSession
+                .getState()
+                .requestAction(PLAY_TOYS[p.kind].action, p.id)
             }
           >
-            {p.id.startsWith("winter") ? "Winter " : "Yard "}
-            {p.kind === "slide" ? "slide" : "swings"}
+            {PLAY_TOYS[p.kind].icon} {PLAY_TOYS[p.kind].label}
+            {p.id.startsWith("winter") ? " (winter)" : ""}
           </button>
         ))}
         <button
@@ -118,8 +123,9 @@ export function ActivitiesPanel() {
         </button>
       </div>
       <p>
-        Walk into a ball to kick it. Goals earn $100. Step onto the trampoline
-        to bounce. Goals scored: {a.activities.goals}.
+        Walk up to any toy in the yard and press E to play with it. Walk into a
+        ball to kick it, and goals earn $100. Step onto the trampoline to
+        bounce. Goals scored: {a.activities.goals}.
       </p>
     </div>
   );

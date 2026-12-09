@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { seasonUniforms } from "./seasonUniforms";
+import { terrainSnowUniform } from "./terrainMaterial";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 type Species = 0 | 1 | 2;
@@ -66,11 +68,12 @@ export function forestGeometry(species: Species, distant = false) {
   };
   if (species === 0) {
     // Drooping, irregular whorls with needle sprays extending along each branch.
-    for (let tier = 0; tier < 8; tier++) {
-      const y = 2.1 + tier * 1.04;
-      const length = 2.8 * (1 - tier / 9);
-      for (let arm = 0; arm < 6; arm++) {
-        const angle = (arm * Math.PI) / 3 + tier * 1.8 + random() * 0.35;
+    // Ten layered whorls of seven arms: a dense, full spruce silhouette.
+    for (let tier = 0; tier < 10; tier++) {
+      const y = 1.7 + tier * 0.86;
+      const length = 2.9 * (1 - tier / 11);
+      for (let arm = 0; arm < 7; arm++) {
+        const angle = (arm * Math.PI * 2) / 7 + tier * 1.8 + random() * 0.35;
         const start = trunkPoint(y);
         const end = start
           .clone()
@@ -82,8 +85,8 @@ export function forestGeometry(species: Species, distant = false) {
             ),
           );
         limbs.push({ start, end, radius: 0.065 * (1 - tier / 10), level: 1 });
-        for (let twig = 0; twig < 7; twig++) {
-          const t = 0.23 + twig * 0.115;
+        for (let twig = 0; twig < 8; twig++) {
+          const t = 0.2 + twig * 0.1;
           const point = start.clone().lerp(end, t);
           const side = twig % 2 ? 1 : -1;
           const direction = new THREE.Vector3(
@@ -91,7 +94,7 @@ export function forestGeometry(species: Species, distant = false) {
             0.25 + random() * 0.5,
             Math.sin(angle + side * 0.5),
           ).normalize();
-          addSpray(point, direction, 0.75 + (1 - tier / 8) * 0.55);
+          addSpray(point, direction, 0.85 + (1 - tier / 10) * 0.6);
         }
       }
     }
@@ -127,8 +130,8 @@ export function forestGeometry(species: Species, distant = false) {
             ),
           );
         limbs.push({ start: joint, end: tip, radius: 0.035, level: 2 });
-        for (let leaf = 0; leaf < 8; leaf++) {
-          const position = joint.clone().lerp(tip, 0.25 + leaf * 0.1);
+        for (let leaf = 0; leaf < 11; leaf++) {
+          const position = joint.clone().lerp(tip, 0.2 + leaf * 0.075);
           position.x += (random() - 0.5) * 0.65;
           position.z += (random() - 0.5) * 0.65;
           const direction = new THREE.Vector3(
@@ -136,7 +139,7 @@ export function forestGeometry(species: Species, distant = false) {
             0.35 + random() * 0.7,
             Math.sin(a + leaf),
           ).normalize();
-          addSpray(position, direction, species === 2 ? 0.85 : 1.15);
+          addSpray(position, direction, species === 2 ? 0.95 : 1.25);
         }
       }
     }
@@ -171,6 +174,14 @@ export function forestGeometry(species: Species, distant = false) {
     uvs: number[] = [],
     colors: number[] = [];
   const local = new THREE.Vector3();
+  const outward = new THREE.Vector3();
+  // How far the crown reaches, for the fake inner shadow below.
+  let crownReach = 0.001;
+  for (const spray of sprays)
+    crownReach = Math.max(
+      crownReach,
+      Math.hypot(spray.position.x, spray.position.z),
+    );
   sprays.forEach((spray, index) => {
     if (distant && index % 4 !== 0) return;
     const size = spray.size * (distant ? 1.65 : 1);
@@ -179,7 +190,21 @@ export function forestGeometry(species: Species, distant = false) {
       spray.direction,
     );
     rotation.multiply(new THREE.Quaternion().setFromAxisAngle(up, spray.roll));
-    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(rotation);
+    // Light the crown as one soft volume: normals point out from the trunk
+    // (and a little up) instead of along each flat card, which is what makes
+    // real tree renders look full rather than like a pile of paper.
+    outward.set(spray.position.x, 0, spray.position.z);
+    const reach = outward.length() / crownReach;
+    outward.normalize().multiplyScalar(0.8).add(new THREE.Vector3(0, 0.55, 0));
+    const normal = new THREE.Vector3(0, 0, 1)
+      .applyQuaternion(rotation)
+      .multiplyScalar(0.35)
+      .add(outward)
+      .normalize();
+    // Fake ambient occlusion: needles deep inside the crown and low down get
+    // far less sky than the tips on the outside and the top.
+    const lift = Math.min(1, Math.max(0, spray.position.y / height));
+    const occlusion = (0.45 + 0.55 * Math.pow(lift, 0.6)) * (0.55 + 0.45 * reach);
     // Texture stem starts at the branch attachment, instead of floating at a card center.
     for (const [x, y, u, v] of [
       [-0.5, 0, 0, 0],
@@ -196,7 +221,10 @@ export function forestGeometry(species: Species, distant = false) {
       positions.push(local.x, local.y, local.z);
       normals.push(normal.x, normal.y, normal.z);
       uvs.push(u, v);
-      colors.push(spray.shade, spray.shade, spray.shade);
+      // Tips catch more light than the base of each card.
+      const tip = 0.85 + y * 0.25;
+      const shade = spray.shade * occlusion * tip;
+      colors.push(shade, shade * 1.02, shade * 0.95);
     }
   });
   const leaves = new THREE.BufferGeometry();
@@ -217,6 +245,61 @@ let sharedMaterials:
   | undefined;
 
 /** One shared set of local textures for all chunks; no loader or material per tree. */
+/**
+ * The seasons on the trees (components/seasonUniforms.ts). Broadleaf trees
+ * turn rust and gold in fall and drop every leaf for winter, leaving bare
+ * branches; pines keep their needles and catch snow on top.
+ */
+function seasonalLeaves(
+  material: THREE.MeshStandardMaterial,
+  deciduous: boolean,
+): THREE.MeshStandardMaterial {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uDormant = seasonUniforms.uDormant;
+    shader.uniforms.uSnowCover = terrainSnowUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec3 vLeafSpot;\nvarying float vLeafUp;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvLeafSpot = position;\nvLeafUp = normalize(objectNormal).y;",
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform float uDormant;
+uniform float uSnowCover;
+varying vec3 vLeafSpot;
+varying float vLeafUp;
+float leafHash(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.x + p.y) * p.z);
+}`,
+      )
+      .replace(
+        "#include <alphatest_fragment>",
+        deciduous
+          ? `#include <alphatest_fragment>
+  // Each little bunch of leaves falls on its own day: the tree thins out,
+  // then stands bare. Fall colours come first.
+  float leafSeed = leafHash(floor(vLeafSpot * 3.0) + 0.5);
+  if (leafSeed < uDormant * 1.08 - 0.08) discard;
+  vec3 fallColor = mix(vec3(0.75, 0.28, 0.05), vec3(0.85, 0.6, 0.12), leafHash(floor(vLeafSpot * 1.3)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, fallColor * 0.85, smoothstep(0.1, 0.45, uDormant));`
+          : `#include <alphatest_fragment>
+  // Snow settles on the tops of the pine boughs.
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.94, 0.97), uSnowCover * smoothstep(0.1, 0.6, vLeafUp) * 0.85);`,
+      );
+  };
+  material.customProgramCacheKey = () =>
+    deciduous ? "hanks-leaves-seasonal-v1" : "hanks-needles-snow-v1";
+  return material;
+}
+
 export function forestMaterials() {
   if (sharedMaterials) return sharedMaterials;
   const loader = new THREE.TextureLoader();
@@ -245,14 +328,17 @@ export function forestMaterials() {
         color: i === 2 ? "#d7d0bb" : "#b2a28b",
         roughness: 1,
       }),
-      leaves: new THREE.MeshStandardMaterial({
-        map,
-        color: i === 0 ? "#71884f" : "#a0a980",
-        alphaTest: 0.45,
-        side: THREE.DoubleSide,
-        vertexColors: true,
-        roughness: 0.9,
-      }),
+      leaves: seasonalLeaves(
+        new THREE.MeshStandardMaterial({
+          map,
+          color: i === 0 ? "#71884f" : "#a0a980",
+          alphaTest: 0.45,
+          side: THREE.DoubleSide,
+          vertexColors: true,
+          roughness: 0.9,
+        }),
+        i !== 0,
+      ),
     };
   });
   return sharedMaterials;

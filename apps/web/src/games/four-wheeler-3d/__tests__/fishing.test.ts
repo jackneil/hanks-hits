@@ -6,9 +6,12 @@ import {
   catchLakeFish,
   createFishingSession,
   createLakeFish,
+  FISH,
+  fishBagCount,
   fishSaleValue,
   netFish,
   rollCastTargets,
+  sellFishBag,
   type LakeFish,
 } from "../lib/fishing";
 
@@ -133,5 +136,39 @@ describe("rainbow population invariant", () => {
       expect(rainbows[i % 2].x).toBe(0);
       expect(rainbows[i % 2].z).toBe(0);
     }
+  });
+});
+
+describe("selling the fish bag", () => {
+  it("pays the whole bag once and leaves it empty, so nothing is paid twice", () => {
+    const bag = { little: 2, middle: 1, big: 0, huge: 1, rainbow: 0 };
+    const sold = sellFishBag(bag);
+    expect(sold.value).toBe(42000);
+    expect(sold.fish).toBe(4);
+    expect(sold.counts).toEqual({
+      little: 0,
+      middle: 0,
+      big: 0,
+      huge: 0,
+      rainbow: 0,
+    });
+    // The original bag is untouched, and selling the emptied bag pays nothing.
+    expect(bag.little).toBe(2);
+    expect(sellFishBag(sold.counts).value).toBe(0);
+    expect(sellFishBag(sold.counts).fish).toBe(0);
+  });
+
+  it("never pays for rainbow fish, because landing one already paid", () => {
+    const sold = sellFishBag({ little: 1, rainbow: 4 });
+    expect(sold.value).toBe(FISH.little.value);
+    expect(sold.fish).toBe(1);
+    // Rainbow fish are a trophy count, not bag stock, so selling leaves them alone.
+    expect(sold.counts.rainbow).toBe(4);
+  });
+
+  it("counts only real fish in the bag", () => {
+    expect(fishBagCount({})).toBe(0);
+    expect(fishBagCount({ little: 3, big: 2, rainbow: 9 })).toBe(5);
+    expect(fishBagCount({ little: -4 })).toBe(0);
   });
 });

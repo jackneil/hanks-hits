@@ -274,6 +274,8 @@ export function HomePanel() {
   const p = useFourWheeler3dStore((s) => s.progress),
     [hour, setHour] = useState(8);
   const action = useAdventureSession((s) => s.requestAction);
+  // Already indoors (your house, RV or yacht cabin): no "Go inside" button.
+  const indoors = useAdventureSession((s) => s.interior !== null);
   const outfit = (patch: Partial<typeof p.adventure.outfit>) =>
     useFourWheeler3dStore.getState().updateProgress((prev) => ({
       ...prev,
@@ -284,9 +286,11 @@ export function HomePanel() {
     }));
   return (
     <div className="fw-home">
-      <button className="fw-primary" onClick={() => action("home:enter")}>
-        Go inside
-      </button>
+      {!indoors && (
+        <button className="fw-primary" onClick={() => action("home:enter")}>
+          Go inside
+        </button>
+      )}
       <section>
         <h3>Kitchen</h3>
         <p>A good meal gets you ready for another adventure.</p>

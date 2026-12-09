@@ -140,3 +140,155 @@ export function shakeOffset(time: number, magnitude: number, out: Vec3): Vec3 {
   out.z = 0;
   return out;
 }
+
+/**
+ * First person: where the rider's eyes sit, and how the view settles.
+ *
+ * Every ride reports its own position differently (feet on the ground, the
+ * middle of a chassis, the deck of a boat), so the eye offset is per mode and
+ * lives here as plain numbers the tests can check. "forward" is metres along
+ * the ride's own forward axis, kept small so the hood or handlebars stay in
+ * shot instead of being left behind the camera.
+ */
+export type EyeOffset = {
+  height: number;
+  forward: number;
+  /** Radians the view tips down, so the handlebars or the hood stay in shot. */
+  pitch: number;
+};
+
+const EYES: Record<string, EyeOffset> = {
+  foot: { height: 1.15, forward: 0.1, pitch: 0 },
+  stand: { height: 1.15, forward: 0.1, pitch: 0 },
+  parachute: { height: 1.15, forward: 0.1, pitch: 0.1 },
+  mount: { height: 2.05, forward: 0.05, pitch: 0.14 },
+  interior: { height: 1.55, forward: 0.1, pitch: 0 },
+  vehicle: { height: 0.95, forward: -0.2, pitch: 0.16 },
+  boat: { height: 1.4, forward: -0.3, pitch: 0.14 },
+  deck: { height: 1.4, forward: -0.3, pitch: 0.14 },
+  aircraft: { height: 1.1, forward: -0.2, pitch: 0.14 },
+  train: { height: 1.1, forward: 0.4, pitch: 0.08 },
+};
+export const DEFAULT_EYE: EyeOffset = { height: 1.15, forward: 0.1, pitch: 0 };
+
+/**
+ * A taller vehicle seats the rider higher, so the chassis height nudges the
+ * eye up. Anything else ignores it.
+ */
+export function firstPersonEye(mode: string, chassisHeight = 0): EyeOffset {
+  const eye = EYES[mode] ?? DEFAULT_EYE;
+  if (mode !== "vehicle") return eye;
+  return {
+    ...eye,
+    height: eye.height + Math.max(0, chassisHeight * 0.5 - 0.35),
+  };
+}
+
+/** The shortest way round from one angle to another, in radians. */
+export function angleDelta(from: number, to: number): number {
+  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+/**
+ * Follow an angle without snapping to it.
+ *
+ * Steering swings the ride instantly; the head does not. The exponential form
+ * settles the same way at 30, 60 or 120Hz.
+ */
+export function dampAngle(
+  current: number,
+  target: number,
+  dt: number,
+  rate: number,
+): number {
+  const step = Math.max(0, Math.min(dt, 0.25));
+  return current + angleDelta(current, target) * (1 - Math.exp(-rate * step));
+}
+
+/** How fast the head follows the ride, and how far the body pitch can tip the view. */
+export const FIRST_PERSON_YAW_RATE = 9;
+export const FIRST_PERSON_PITCH_RATE = 6;
+export const FIRST_PERSON_MAX_PITCH = 0.7;
+
+/** How far a walking head rises and falls, in metres, and the walking pace. */
+export const HEAD_BOB_HEIGHT = 0.045;
+export const HEAD_BOB_STEPS_PER_METER = 1.1;
+
+/**
+ * The rise and fall of a walking head.
+ *
+ * Phase is carried in metres walked rather than seconds, so the bob keeps step
+ * with the legs and never jumps when the pace changes.
+ */
+export function headBob(phase: number, speed: number): number {
+  const strength = Math.min(1, Math.abs(speed) / 3.5);
+  return (
+    Math.sin(phase * HEAD_BOB_STEPS_PER_METER * Math.PI * 2) *
+    HEAD_BOB_HEIGHT *
+    strength
+  );
+}
+
+/** The most the horizon may ever tilt in a turn, in radians (about 7 degrees). */
+export const MAX_LEAN = 0.13;
+
+/**
+ * Lean into a turn: a little at walking pace, the full tilt flat out.
+ *
+ * Turning left rolls the view to the left, which is the way a rider's head
+ * actually goes.
+ */
+export function leanForTurn(
+  yawRate: number,
+  speed: number,
+  maxSpeed: number,
+): number {
+  if (!Number.isFinite(yawRate)) return 0;
+  const pace = maxSpeed > 0 ? Math.min(1, Math.abs(speed) / maxSpeed) : 0;
+  const lean = -yawRate * 0.09 * pace;
+  return Math.max(-MAX_LEAN, Math.min(MAX_LEAN, lean));
+}
+
+/**
+ * How a land vehicle is framed in the chase views: how far back the camera
+ * sits (before the preset's zoom) and how high above the chassis centre it
+ * aims. Small rides get a close, low camera so they look their real size;
+ * big machines still get room to fit in the shot.
+ */
+export function vehicleChaseFraming(
+  length: number,
+  height: number,
+): { distance: number; lookUp: number } {
+  const distance = Math.max(4.2, length * 1.15 + 2.3, height * 1.9 + 1.5);
+  const lookUp = Math.max(0.7, Math.min(2.4, height * 0.5 + 0.45));
+  return { distance, lookUp };
+}
+
+/** How fast the chase camera swings round behind the ride, per second. */
+export const FOLLOW_YAW_RATE = 6;
+
+/** The camera eases back this much further at top speed (12%). */
+export const SPEED_PULL_BACK = 0.12;
+
+/** A little extra distance at speed, which is what makes fast look fast. */
+export function speedPullBack(speed: number, maxSpeed: number): number {
+  if (!(maxSpeed > 0) || !Number.isFinite(speed)) return 1;
+  return 1 + SPEED_PULL_BACK * Math.min(1, Math.abs(speed) / maxSpeed);
+}
+
+/** The most the camera looks into a turn, in meters to the side. */
+export const MAX_TURN_LOOK = 1.1;
+
+/**
+ * Look into the turn: how far toward the inside of the corner the camera aims,
+ * in meters toward the ride's left (+). A left turn (positive yaw rate) looks
+ * left. Nothing at a crawl, the full amount from a jog upward.
+ */
+export function turnLookOffset(yawRate: number, speed: number): number {
+  if (!Number.isFinite(yawRate) || !Number.isFinite(speed)) return 0;
+  const pace = Math.min(1, Math.abs(speed) / 8);
+  return Math.max(
+    -MAX_TURN_LOOK,
+    Math.min(MAX_TURN_LOOK, yawRate * 0.9 * pace),
+  );
+}

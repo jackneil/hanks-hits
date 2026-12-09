@@ -16,11 +16,77 @@ import {
   registerFarmFlush,
 } from "../lib/farmRuntime";
 import type { Horse } from "../lib/adventureTypes";
+import { BODY_REACH, type FarmPose } from "../lib/farmRuntime";
+import { COW_PEN, HORSE_PEN } from "../lib/landmarks";
 import { defaultProgress } from "../lib/store";
 import { PROGRESS_SCHEMAS } from "@/lib/progress-schemas";
 
 afterEach(() => horsePoses.clear());
 describe("farm movement", () => {
+  it("keeps every animal's whole body (nose to tail) inside its fence for a simulated hour, turning at the rails instead of sliding", () => {
+    const herd = createCowHerd();
+    const horses = [0, 1, 2, 3].map((i) =>
+      createFarmPose(`horse-${i}`, "horse", {
+        x: HORSE_PEN.x - 6 + i * 4,
+        y: 0,
+        z: HORSE_PEN.z + (i % 2 ? 3 : -3),
+      }),
+    );
+    const pens = {
+      cow: {
+        minX: COW_PEN.x - COW_PEN.halfX,
+        maxX: COW_PEN.x + COW_PEN.halfX,
+        minZ: COW_PEN.z - COW_PEN.halfZ,
+        maxZ: COW_PEN.z + COW_PEN.halfZ,
+      },
+      horse: {
+        minX: HORSE_PEN.x - HORSE_PEN.w / 2,
+        maxX: HORSE_PEN.x + HORSE_PEN.w / 2,
+        minZ: HORSE_PEN.z - HORSE_PEN.h / 2,
+        maxZ: HORSE_PEN.z + HORSE_PEN.h / 2,
+      },
+    };
+    let moving = 0,
+      pinned = 0;
+    const check = (a: FarmPose, frame: number) => {
+      const pen = pens[a.kind],
+        reach = BODY_REACH[a.kind];
+      for (const s of [1, -1]) {
+        const x = a.position.x + Math.sin(a.heading) * reach * s,
+          z = a.position.z + Math.cos(a.heading) * reach * s;
+        if (!(x > pen.minX && x < pen.maxX && z > pen.minZ && z < pen.maxZ))
+          throw new Error(
+            `${a.id} ${s > 0 ? "nose" : "tail"} through the fence at frame ${frame}: ${x}, ${z}`,
+          );
+      }
+      if (a.speed > 0.1) {
+        moving++;
+        const b = a.bounds;
+        if (
+          Math.min(
+            a.position.x - b.minX,
+            b.maxX - a.position.x,
+            a.position.z - b.minZ,
+            b.maxZ - a.position.z,
+          ) < 1e-6
+        )
+          pinned++;
+      }
+    };
+    for (let i = 0; i < 108000; i++) {
+      for (const cow of herd) {
+        advanceFarmPose(cow, 1 / 30, herd);
+        check(cow, i);
+      }
+      for (const horse of horses) {
+        advanceFarmPose(horse, 1 / 30, horses);
+        check(horse, i);
+      }
+    }
+    for (const a of [...herd, ...horses]) expect(a.distance).toBeGreaterThan(30);
+    // Walking pressed against a rail (clamped) is rare: they turn away first.
+    expect(pinned / moving).toBeLessThan(0.02);
+  }, 60000);
   it("keeps five independently walking cows within their corral over ten simulated minutes", () => {
     const herd = createCowHerd(),
       start = herd.map((c) => ({ ...c.position }));

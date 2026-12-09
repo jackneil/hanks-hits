@@ -1,20 +1,84 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { StuntParkHud } from "./StuntParkHud";
+import { useFlightLatch, type VerticalCommand } from "../../lib/flightHold";
+import { TramHud } from "./TramHud";
+import { YachtBar } from "./YachtBar";
+import { SnackBag, SnackBagTool } from "./SnackBag";
+import { ToyHaulerBar } from "./ToyHaulerBar";
+import { MowerButton } from "./MowerButton";
+import { HarvestBar } from "./HarvestBar";
+import { RvSwitchButtons } from "./RvSwitchButtons";
+import { landmarksFound, ROADSIDE_SPOTS } from "../../lib/roadside";
+import { AutopilotOfferCard } from "./AutopilotOfferCard";
+import { RoadsterBatteryCard } from "./RoadsterBatteryCard";
+import { CybertruckButtons, RoadsterButtons } from "../RoadsterFlight";
+import { SeaButtons } from "../SeaCar";
+import { useSea } from "../../lib/seaCar";
+import { useUnderwater } from "../Underwater";
+import { ChargerPointer } from "../hud/ChargerPointer";
+import { ArmyPanel, armyPanelTitle } from "../army/ArmyPanel";
+import { ArmyHud } from "../army/ArmyHud";
+import { TreeCrashWalkButton } from "./TreeCrashWalkButton";
+import { WinchButtons } from "./WinchButtons";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   useAdventureSession,
   type WorldPanel,
 } from "../../lib/adventureSession";
-import { useFourWheeler3dStore } from "../../lib/store";
+import { useFourWheeler3dStore, UNLIMITED_MONEY } from "../../lib/store";
+import { useWaterWarning } from "../../lib/water";
+import { useThrottledPlayerSnapshot } from "../../lib/gameContext";
 import { STORE_LABELS, type StoreId } from "../../lib/catalog";
 import { distanceTo } from "../../lib/destinations";
+import { fishSaleValue } from "../../lib/fishing";
+import { heldKillsValue } from "../../lib/hunting";
+import {
+  ADOPT_DOG_PRICE,
+  fullnessPercent,
+  gameHours,
+  hungerAlert,
+  snoozeHunger,
+} from "../../lib/life";
 import { WorldMap } from "./WorldMap";
 import { PhonePanel } from "./PhonePanel";
+import { MoneyParty } from "./MoneyParty";
 import { GaragePanel, ShopPanel, dollars } from "./ShopPanel";
 import { PropertyPanel, HomePanel } from "./PropertyPanel";
 import { DeliveryStatus } from "../DeliveryVisuals";
-import { CameraControls, CameraSettings } from "./CameraControls";
+import { RESCUE_PHASE_LABELS } from "../../lib/rescue";
+import {
+  CameraControls,
+  CameraSettings,
+  setFirstPerson,
+} from "./CameraControls";
 import { RidePanel } from "./RidePanel";
+import { GearShifter } from "./GearShifter";
+import { WeaponSwitch } from "../hud/WeaponSwitch";
 import { SellPanel } from "./SellPanel";
+import { VehicleViewer } from "./VehicleViewer";
+import { ItemViewer } from "./ItemViewer";
+import { buyDisplay, buyItem, displaySpot } from "../AdventureRuntime";
+import { displayPrice } from "../../lib/storeDisplays";
+import {
+  buyConfirmTarget,
+  DISPLAY_CONFIRM_PREFIX,
+  itemDetails,
+} from "../../lib/storeShelves";
+import {
+  pressBrake,
+  pressUiOneShot,
+  releaseBrake,
+  uiBrakePedal,
+} from "../../lib/controls";
+import { conditionPercent } from "../../lib/condition";
+import {
+  AircraftOfferCard,
+  AircraftReadyCard,
+  AskQuestionButton,
+  HelpGuide,
+} from "./HelpGuide";
+import { openHelp, useHelpState } from "../../lib/helpState";
+import { keyBelongsToTarget } from "@/shared/lib/keyboardTarget";
 import "./adventure.css";
 import { ReadAloudButton } from "@/shared/components/ReadAloudButton";
 
@@ -33,10 +97,126 @@ const PANEL_NAMES: Record<Exclude<WorldPanel, null>, string> = {
   fishing: "Lakeside fishing",
   train: "County Railway",
   space: "Beyond the county",
-  help: "Find your adventure",
+  help: "Help",
   settings: "Make yourself comfortable",
   trophies: "Your trophy room",
+  army: "Army Base",
 };
+
+/**
+ * The big red BRAKE button, on the right above the speedometer.
+ *
+ * Hold it and the ride stops. Tap it and it brakes a little, which
+ * `lib/controls.ts` does by leaving a gentle brake on for a moment after the
+ * finger lifts. On a phone it is shaped like the hand brake lever in a truck.
+ */
+function BrakeButton({ mobile }: { mobile: boolean }) {
+  const [down, setDown] = useState(false);
+  const press = (event: React.PointerEvent) => {
+    event.preventDefault();
+    pressBrake(uiBrakePedal, Date.now());
+    setDown(true);
+    // Keep the press even if the thumb slides off the lever. A pointer the
+    // browser has already let go of throws, and the brake still works.
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Nothing to capture. The press above already counts.
+    }
+  };
+  const release = () => {
+    releaseBrake(uiBrakePedal, Date.now());
+    setDown(false);
+  };
+  return (
+    <button
+      type="button"
+      // The phone already has a BRAKE pedal, so the lever says what it is.
+      aria-label={mobile ? "Hand brake" : "Brake"}
+      className={`fw-brake${mobile ? " fw-brake-lever" : ""}${
+        down ? " fw-brake-on" : ""
+      }`}
+      onPointerDown={press}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onPointerLeave={release}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {mobile ? (
+        <>
+          <i aria-hidden="true" />
+          <strong>BRAKE</strong>
+        </>
+      ) : (
+        <>
+          <strong>BRAKE</strong>
+          <small>Hold to stop</small>
+        </>
+      )}
+    </button>
+  );
+}
+
+/**
+ * A small 🔧 chip just above the brake once the ride is beat up (over 20%
+ * damage). Look only: it lets every tap through, so it never blocks a pedal.
+ */
+function ConditionChip({ mobile }: { mobile: boolean }) {
+  const damage = useFourWheeler3dStore(
+    (s) =>
+      s.progress.adventure.fleet[s.progress.adventure.activeVehicleId ?? ""]
+        ?.damage ?? 0,
+  );
+  const show = damage > 0.2,
+    told = useRef(false);
+  // One friendly hint the first time, so it teaches without nagging.
+  useEffect(() => {
+    if (!show || told.current) return;
+    told.current = true;
+    useFourWheeler3dStore
+      .getState()
+      .setHint(
+        "Your ride needs a repair! Visit the Customization shop's Workshop.",
+      );
+  }, [show]);
+  if (!show) return null;
+  const percent = conditionPercent(damage);
+  return (
+    <div
+      role="status"
+      aria-label={`Ride condition ${percent}%`}
+      // Inline like the water badge, so it needs no new stylesheet rules.
+      style={{
+        position: "absolute",
+        right: mobile ? 12 : 16,
+        // Above the brake (desktop) or the hand brake lever (touch); a short
+        // landscape screen moves the lever down, so the chip follows it.
+        bottom: mobile ? "clamp(284px, 404px, calc(100vh - 140px))" : 232,
+        background:
+          percent < 25
+            ? "rgba(190, 30, 30, 0.92)"
+            : percent < 50
+              ? "rgba(224, 128, 20, 0.95)"
+              : "rgba(20, 28, 26, 0.85)",
+        color: "#fff",
+        fontWeight: 800,
+        padding: "4px 10px",
+        borderRadius: 999,
+        pointerEvents: "none",
+        whiteSpace: "nowrap",
+      }}
+    >
+      🔧 {percent}%
+    </div>
+  );
+}
+
+/** Under the lake: an ocean-blue tint and dancing light over the screen. */
+function UnderwaterTint() {
+  const under = useUnderwater((s) => s.under);
+  return under ? <div className="fw-underwater" aria-hidden="true" /> : null;
+}
+
 export function AdventureHUD({
   mobile,
   children,
@@ -44,27 +224,116 @@ export function AdventureHUD({
   mobile: boolean;
   children?: ReactNode;
 }) {
-  const session = useAdventureSession(),
-    p = useFourWheeler3dStore((s) => s.progress),
+  // Selectors, not the whole session: the ride writes playerSnapshot ten times
+  // a second, and subscribing to the store as a whole re-rendered this entire
+  // HUD every one of those writes.
+  const panel = useAdventureSession((s) => s.panel),
+    panelId = useAdventureSession((s) => s.panelId),
+    interior = useAdventureSession((s) => s.interior),
+    interaction = useAdventureSession((s) => s.interaction),
+    mountId = useAdventureSession((s) => s.mountId),
+    waypoint = useAdventureSession((s) => s.waypoint),
+    retrievables = useAdventureSession((s) => s.retrievables),
+    openPanel = useAdventureSession((s) => s.openPanel),
+    requestAction = useAdventureSession((s) => s.requestAction),
+    setWaypoint = useAdventureSession((s) => s.setWaypoint);
+  const session = useMemo(
+    () => ({
+      panel,
+      panelId,
+      interior,
+      interaction,
+      mountId,
+      waypoint,
+      openPanel,
+      requestAction,
+      setWaypoint,
+    }),
+    [
+      panel,
+      panelId,
+      interior,
+      interaction,
+      mountId,
+      waypoint,
+      openPanel,
+      requestAction,
+      setWaypoint,
+    ],
+  );
+  // Flipped from the physics step while the water is over the engine.
+  const waterDanger = useWaterWarning((s) => s.danger);
+  const p = useFourWheeler3dStore((s) => s.progress),
     clock = useFourWheeler3dStore((s) => s.clock),
     mode = useFourWheeler3dStore((s) => s.mode);
+  // The money-code party overlay (confetti, disco ball, dancers, announcer).
+  const [party, setParty] = useState(false);
+  // Any window or card the kid opens ends the party, so it never covers them.
+  const cardOpen = useHelpState(
+    (s) => Boolean(s.aircraftReady) || Boolean(s.aircraftOffer),
+  );
+  const confirmOpen = useAdventureSession((s) => Boolean(s.confirmBuy));
+  const [partyFor, setPartyFor] = useState({ panel, cardOpen, confirmOpen });
+  if (
+    partyFor.panel !== panel ||
+    partyFor.cardOpen !== cardOpen ||
+    partyFor.confirmOpen !== confirmOpen
+  ) {
+    setPartyFor({ panel, cardOpen, confirmOpen });
+    if (party && (panel || cardOpen || confirmOpen)) setParty(false);
+  }
+  // The tool row can be tucked away with the little arrow; remembered per device.
+  const [toolsHidden, setToolsHidden] = useState(() => {
+    try {
+      return localStorage.getItem("fw3d-tools-hidden") === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("fw3d-tools-hidden", toolsHidden ? "1" : "0");
+    } catch {}
+  }, [toolsHidden]);
   const open = session.openPanel,
     action = session.requestAction;
-  const waypoint = session.waypoint,
-    position = session.playerSnapshot;
+  // What the fish in the bag are worth right now, for the Sell badge.
+  const fishBagValue = fishSaleValue(p.fishCaught);
+  // What the animals your dog brought back are worth (same prices as always).
+  const huntBagValue = heldKillsValue(p.adventure.heldKills);
+  const topLeftBadge: React.CSSProperties = {
+    color: "#fff",
+    fontWeight: 800,
+    fontSize: mobile ? 15 : 17,
+    padding: mobile ? "10px 16px" : "12px 20px",
+    minHeight: 44,
+    border: "2px solid #ffffff55",
+    borderRadius: 999,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  };
+  // Only the "how far to the waypoint" line reads the position, and a number
+  // in metres does not need to change more than fifteen times a second.
+  const position = useThrottledPlayerSnapshot(15);
   const hours = Math.floor(clock),
     time = `${((hours + 11) % 12) + 1}:${Math.floor((clock % 1) * 60)
       .toString()
       .padStart(2, "0")} ${hours >= 12 ? "PM" : "AM"}`;
+  // The E button only shows up when it has something real to say. On a horse or up a
+  // tree stand, E always gets you down, so it keeps a label of its own.
+  // Under the lake in a submarine: no hopping off or fishing (Surface first).
+  const diving = useSea((s) => s.mode === "sub");
+  const useLabel =
+    mode === "mount"
+      ? session.mountId?.startsWith("horse-")
+        ? "Hop off the horse"
+        : "Climb down"
+      : mode === "stand"
+        ? "Climb down"
+        : (session.interaction?.label ?? null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (
-        e.repeat ||
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
-      )
-        return;
+      if (e.repeat || keyBelongsToTarget(e)) return;
       const key = e.code;
       if (key === "KeyP" || key === "KeyM" || key === "KeyI") {
         e.preventDefault();
@@ -76,8 +345,12 @@ export function AdventureHUD({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, session.panel]);
+  // A tapped or clicked HUD button gives focus back to the game, so the next
+  // key (T to hitch, E to use) drives the game instead of the button.
+  useEffect(() => releaseButtonFocusAfterClick(), []);
   return (
     <div className={`fw-ui ${mobile ? "fw-mobile" : ""}`}>
+      <UnderwaterTint />
       <div className="fw-topline">
         <div className="fw-location">
           <strong>HANK COUNTY</strong>
@@ -85,71 +358,152 @@ export function AdventureHUD({
             {time} · Day {p.day} · {p.weather}
           </span>
         </div>
-        <div className="fw-balance">
-          <small>YOUR CASH</small>
-          <strong>{dollars(p.money)}</strong>
-        </div>
+        <CashBlock money={p.money} onJackpot={() => setParty(true)} />
       </div>
-      <nav className="fw-toolbelt" aria-label="Adventure tools">
-        <button onClick={() => open("phone")}>
-          <span aria-hidden="true">▯</span>Phone<kbd>P</kbd>
-        </button>
-        <button onClick={() => open("map")}>
-          <span aria-hidden="true">⌖</span>Map<kbd>M</kbd>
-        </button>
-        <button onClick={() => open("inventory")}>
-          <span aria-hidden="true">▣</span>Gear<kbd>I</kbd>
-        </button>
-        <CameraControls />
-        <button onClick={() => open("ride")}>Ride</button>
-        <button onClick={() => open("activities")}>Activities</button>
-        <button onClick={() => open("help")} aria-label="Adventure guide">
-          ?
-        </button>
-        <button onClick={() => open("settings")} aria-label="Game settings">
-          ⚙
-        </button>
-      </nav>
-      <DeliveryStatus />
-      {(p.hunger >= 18 || p.adventure.dog.hungerHours >= 18) && (
-        <div className="fw-food-warning" role="status">
-          <strong>Time for food</strong>
-          <span>Eat and feed your dog before empty to keep your rides.</span>
-          {p.hunger >= 18 && (
+      {(retrievables.length > 0 || fishBagValue > 0 || huntBagValue > 0) && (
+        // Top left, stacked: fetch what you shot, sell what you caught.
+        <div
+          // Inline so the badges need no new stylesheet rules.
+          style={{
+            position: "absolute",
+            top: mobile ? 118 : 130,
+            left: mobile ? 16 : 26,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-start",
+            gap: 8,
+          }}
+        >
+          {retrievables.length > 0 && (
             <button
-              onClick={() =>
-                session.setWaypoint({
-                  id: "house",
-                  label: "Home kitchen",
-                  x: -485,
-                  z: 6,
-                })
-              }
+              onClick={() => action("world:retrieve")}
+              style={{ ...topLeftBadge, background: "rgba(20, 120, 60, 0.94)" }}
             >
-              🍽 Find home
+              🐕 Fetch it
+              {retrievables.length > 1 ? ` (${retrievables.length})` : ""}
             </button>
           )}
-          {p.adventure.dog.hungerHours >= 18 && (
-            <button onClick={() => action("dog:feed")}>
-              🐕 Feed dog · $10
+          {huntBagValue > 0 && (
+            <button
+              onClick={() => action("hunt:sell")}
+              style={{ ...topLeftBadge, background: "rgba(22, 182, 96, 0.96)" }}
+            >
+              💵 Sell {dollars(huntBagValue)}
+            </button>
+          )}
+          {fishBagValue > 0 && (
+            <button
+              onClick={() => action("fishing:sell")}
+              style={{ ...topLeftBadge, background: "rgba(22, 182, 96, 0.96)" }}
+            >
+              💵 Sell {dollars(fishBagValue)}
             </button>
           )}
         </div>
       )}
+      <nav
+        className={`fw-toolbelt${toolsHidden ? " is-hidden" : ""}`}
+        aria-label="Adventure tools"
+      >
+        {toolsHidden ? (
+          // Tucked away: one small arrow pointing back toward where the row
+          // lives, so the kid knows where the tools went.
+          <button
+            className="fw-tools-toggle"
+            aria-label="Show tools"
+            onClick={() => setToolsHidden(false)}
+          >
+            ◂
+          </button>
+        ) : null}
+        {/* Help never hides: a stuck kid must always be able to find it. */}
+        <button className="fw-help-button" onClick={() => openHelp()}>
+          <span aria-hidden="true">❓</span>Help
+        </button>
+        {toolsHidden ? null : (
+          <>
+            {/* Phones: the snack bag lives in this row, off the hand brake. */}
+            {mobile && <SnackBagTool />}
+            <button onClick={() => open("phone")}>
+              <span aria-hidden="true">▯</span>Phone<kbd>P</kbd>
+            </button>
+            <button onClick={() => open("map")}>
+              <span aria-hidden="true">⌖</span>Map<kbd>M</kbd>
+            </button>
+            <button onClick={() => open("inventory")}>
+              <span aria-hidden="true">▣</span>Gear<kbd>I</kbd>
+            </button>
+            <CameraControls />
+            <button onClick={() => open("ride")}>Ride</button>
+            <button onClick={() => open("activities")}>Activities</button>
+            <button onClick={() => open("settings")} aria-label="Game settings">
+              ⚙
+            </button>
+            {/* Buttons for keys an iPad keyboard or a phone may not have. */}
+            <button
+              onClick={() => pressUiOneShot("reset")}
+              aria-label="Flip my ride back over"
+            >
+              🔄<kbd>R</kbd>
+            </button>
+            <button
+              onClick={() => useFourWheeler3dStore.getState().setPaused(true)}
+              aria-label="Pause the game"
+            >
+              ⏸
+            </button>
+            <button
+              className="fw-tools-toggle"
+              aria-label="Hide tools"
+              onClick={() => setToolsHidden(true)}
+            >
+              ▸
+            </button>
+          </>
+        )}
+      </nav>
+      <DeliveryStatus />
+      <RescueStatus />
+      {waterDanger && (
+        <div
+          role="status"
+          // Inline so the badge needs no new stylesheet rules.
+          style={{
+            position: "absolute",
+            top: 170,
+            left: "50%",
+            transform: "translateX(-50%)",
+            background: "rgba(190, 30, 30, 0.92)",
+            color: "#fff",
+            fontWeight: 800,
+            padding: "6px 14px",
+            borderRadius: 999,
+            pointerEvents: "none",
+            whiteSpace: "nowrap",
+          }}
+        >
+          ⚠ Dangerous water level
+        </div>
+      )}
+      <HungerCard />
       <div className="fw-navigation">
+        <GearShifter />
         {mode !== "interior" && <WorldMap mini />}
         <div className="fw-fullness-labels">
-          <span>
-            🧑 {Math.max(0, Math.round(100 - (p.hunger / 24) * 100))}%
-          </span>
-          <span>
-            🐕{" "}
-            {Math.max(
-              0,
-              Math.round(100 - (p.adventure.dog.hungerHours / 24) * 100),
-            )}
-            %
-          </span>
+          <span>🧑 {fullnessPercent(p.hunger)}%</span>
+          {p.adventure.dog.alive ? (
+            <span>🐕 {fullnessPercent(p.adventure.dog.hungerHours)}%</span>
+          ) : (
+            <button
+              type="button"
+              className="fw-adopt-dog"
+              onClick={() =>
+                useAdventureSession.getState().requestAction("dog:adopt")
+              }
+            >
+              🐶 Get a new puppy · ${ADOPT_DOG_PRICE}
+            </button>
+          )}
         </div>
         <div className="fw-status-bars">
           <span
@@ -217,17 +571,36 @@ export function AdventureHUD({
           )}
         </div>
       </div>
+      {mode === "vehicle" && <BrakeButton mobile={mobile} />}
+      {mode === "vehicle" && <ConditionChip mobile={mobile} />}
+      {/* An electric ride at the gas pumps: point it to the chargers. */}
+      <ChargerPointer />
+      <WeaponSwitch />
+      <ArmyHud />
+      <TramHud />
+      <YachtBar />
+      <SnackBag floating={!mobile} />
+      <ToyHaulerBar />
+      <MowerButton />
+      <HarvestBar />
+
       <div className="fw-context" hidden={mode === "train"}>
-        {(!["vehicle", "boat"].includes(mode) || session.interaction) && (
+        <TreeCrashWalkButton />
+        <WinchButtons />
+        {/* The Tesla Roadster: 🚀 Thrusters, ✈️ Fly, 🛬 Land. */}
+        <RoadsterButtons />
+        <CybertruckButtons />
+        {/* King of the Sea and the sea Roadsters: boat, submarine, car. */}
+        <SeaButtons />
+        {useLabel !== null && (
           <button onClick={() => action("world:interact")}>
             <kbd>E</kbd>
-            {session.interaction?.label ??
-              (["vehicle", "boat"].includes(mode)
-                ? "Hop off"
-                : "Use nearby thing")}
+            {useLabel}
           </button>
         )}
-        {["vehicle", "boat"].includes(mode) && (
+        {/* Inside an RV or camper: Open Slides and Open Awning (lib/rvExtras.ts). */}
+        <RvSwitchButtons />
+        {["vehicle", "boat"].includes(mode) && !diving && (
           <button onClick={() => action("world:exit")}>Hop off</button>
         )}
         {["vehicle", "boat", "aircraft"].includes(mode) && (
@@ -235,13 +608,14 @@ export function AdventureHUD({
             NOS
           </button>
         )}
-        {["boat", "deck"].includes(mode) && (
+        {["boat", "deck"].includes(mode) && !diving && (
           <button onClick={() => open("fishing")}>Fishing</button>
         )}
         {mode === "aircraft" && (
           <>
-            <button onClick={() => action("air:climb")}>Climb</button>
-            <button onClick={() => action("air:descend")}>Descend</button>
+            {/* One tap latches: Climb keeps climbing, Descend keeps going down,
+                until another is tapped. Level holds this height (lib/flightHold.ts). */}
+            <FlightLatchButtons action={action} />
             <button onClick={() => action("air:parachute")}>Parachute</button>
           </>
         )}
@@ -251,7 +625,11 @@ export function AdventureHUD({
           title={
             session.panel === "shop"
               ? (STORE_LABELS[session.panelId as StoreId] ?? "Store")
-              : PANEL_NAMES[session.panel]
+              : session.panel === "army"
+                ? armyPanelTitle(session.panelId)
+                : session.panel === "home" && session.interior?.kind === "yacht"
+                  ? "Your yacht cabin"
+                  : PANEL_NAMES[session.panel]
           }
           onClose={() => open(null)}
         >
@@ -266,7 +644,13 @@ export function AdventureHUD({
           ) : session.panel === "shop" ? (
             <ShopPanel storeId={session.panelId} />
           ) : session.panel === "garage" ? (
-            <GaragePanel custom={session.panelId === "customGarage"} />
+            <GaragePanel
+              custom={
+                session.panelId === "customGarage" ||
+                session.panelId === "mudShop"
+              }
+              mud={session.panelId === "mudShop"}
+            />
           ) : session.panel === "land" ? (
             <PropertyPanel id={session.panelId} />
           ) : session.panel === "home" ? (
@@ -274,14 +658,295 @@ export function AdventureHUD({
           ) : session.panel === "settings" ? (
             <Settings />
           ) : session.panel === "help" ? (
-            <Guide />
+            <HelpGuide />
           ) : session.panel === "trophies" ? (
             <Trophies />
+          ) : session.panel === "army" ? (
+            <ArmyPanel id={session.panelId} />
           ) : (
             children
           )}
         </Panel>
       )}
+      <DisplayViewer />
+      <ItemLookAt />
+      <BuyConfirmCard />
+      <AircraftReadyCard />
+      <AircraftOfferCard />
+      <RoadsterBatteryCard />
+      {/* Hank's Stunt Park: popups, lap timer, ⭐ Stunts board. */}
+      <StuntParkHud />
+      <AutopilotOfferCard />
+      <StarveCard />
+      {party && (
+        <MoneyParty
+          amount={dollars(UNLIMITED_MONEY)}
+          onDone={() => setParty(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * After a mouse click or finger tap (not a keyboard press, where detail is
+ * 0), take focus off the button so game hotkeys work straight away. Returns
+ * the cleanup function.
+ */
+export function releaseButtonFocusAfterClick() {
+  const onClick = (event: MouseEvent) => {
+    if (event.detail === 0) return;
+    const button =
+      event.target instanceof Element ? event.target.closest("button") : null;
+    if (!button) return;
+    window.setTimeout(() => {
+      if (document.activeElement === button) button.blur();
+    }, 0);
+  };
+  document.addEventListener("click", onClick);
+  return () => document.removeEventListener("click", onClick);
+}
+
+/**
+ * The look-at window for a store showpiece.
+ *
+ * A kid presses E beside a built truck out on the lot; this shows that exact
+ * truck, its paint, its bolt-ons and its price, with a button to buy it.
+ */
+function DisplayViewer() {
+  const viewingDisplay = useAdventureSession((s) => s.viewingDisplay);
+  const setViewingDisplay = useAdventureSession((s) => s.setViewingDisplay);
+  const setConfirmBuy = useAdventureSession((s) => s.setConfirmBuy);
+  const spot = displaySpot(viewingDisplay);
+  if (!spot || spot.item.kind !== "vehicle") return null;
+  const item = spot.item;
+  return (
+    <VehicleViewer
+      startKey={item.type}
+      preset={{
+        paint: item.paint,
+        parts: item.parts,
+        price: displayPrice(item),
+      }}
+      // Every purchase in the world asks the same question first.
+      onBuy={() => setConfirmBuy(`${DISPLAY_CONFIRM_PREFIX}${spot.id}`)}
+      onClose={() => setViewingDisplay(null)}
+    />
+  );
+}
+
+/**
+ * Looking at one thing in a shop, and the two taps it takes to buy it.
+ *
+ * Hank's words: the window shows what it is, then at the bottom beside the
+ * store name it asks "do you want to buy it?", and only then does the big
+ * "are you sure?" card show up in the middle. Nothing is spent before that.
+ */
+function ItemLookAt() {
+  const viewingItem = useAdventureSession((s) => s.viewingItem),
+    setViewingItem = useAdventureSession((s) => s.setViewingItem),
+    setConfirmBuy = useAdventureSession((s) => s.setConfirmBuy);
+  const details = useMemo(
+    () => (viewingItem ? itemDetails(viewingItem) : null),
+    [viewingItem],
+  );
+  if (!viewingItem || !details) return null;
+  const storeName = details.storeId
+    ? (STORE_LABELS[details.storeId as StoreId] ?? "Store")
+    : "Store";
+  return (
+    <>
+      <ItemViewer offerId={viewingItem} onClose={() => setViewingItem(null)} />
+      <div className="fw-buy-prompt">
+        <strong>{storeName}</strong>
+        <button type="button" onClick={() => setConfirmBuy(details.id)}>
+          Do you want to buy it? · {dollars(details.price)}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The one "are you sure?" card, for everything a kid can buy out in the world:
+ * a package off a shelf and a built ride off a store pad both land here, so a
+ * purchase always takes the same two taps. The store panel keeps its own till.
+ */
+function BuyConfirmCard() {
+  const confirmBuy = useAdventureSession((s) => s.confirmBuy),
+    setConfirmBuy = useAdventureSession((s) => s.setConfirmBuy),
+    money = useFourWheeler3dStore((s) => s.progress.money);
+  const target = useMemo(
+    () => (confirmBuy ? buyConfirmTarget(confirmBuy) : null),
+    [confirmBuy],
+  );
+  if (!target) return null;
+  const short = money < target.price;
+  const buy = () =>
+    target.kind === "display"
+      ? buyDisplay(target.id.slice(DISPLAY_CONFIRM_PREFIX.length))
+      : buyItem(target.id);
+  return (
+    <div
+      className="fw-buy-confirm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Are you sure you want to buy this?"
+    >
+      <div>
+        <h3>Are you sure you want to buy this?</h3>
+        <p>
+          <span aria-hidden="true">{target.emoji}</span> {target.label} ·{" "}
+          {dollars(target.price)}
+        </p>
+        <div className="fw-buy-choices">
+          <button type="button" className="fw-buy-yes" autoFocus onClick={buy}>
+            Yes, buy it!
+          </button>
+          <button type="button" onClick={() => setConfirmBuy(null)}>
+            No
+          </button>
+        </div>
+        {short && (
+          <>
+            <p className="fw-muted">
+              You need {dollars(target.price - money)} more.
+            </p>
+            <AskQuestionButton question="How do I make money?" />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The friendly "time to eat" card, top center under the tool belt. The X snoozes
+ * it for two game hours; under 10% it comes back in red and the snooze is over.
+ */
+export function HungerCard() {
+  const p = useFourWheeler3dStore((s) => s.progress),
+    clock = useFourWheeler3dStore((s) => s.clock),
+    snooze = useAdventureSession((s) => s.hungerSnooze),
+    setWaypoint = useAdventureSession((s) => s.setWaypoint),
+    action = useAdventureSession((s) => s.requestAction);
+  const now = gameHours(p.day, clock);
+  // A dog that has died is not hungry: only your own meter can warn you then.
+  const dogHunger = p.adventure.dog.alive ? p.adventure.dog.hungerHours : 0;
+  const alert = hungerAlert(p.hunger, dogHunger, now, snooze);
+  if (!alert) return null;
+  // You can eat anywhere (Hank's rule): a snack from your pack, same price as
+  // a kitchen meal. Making kids drive home while starving felt broken.
+  const eat = () => action("home:eat");
+  return (
+    <div
+      className={`fw-hunger-card${alert.critical ? " fw-hunger-red" : ""}`}
+      role="status"
+    >
+      <button
+        type="button"
+        className="fw-hunger-x"
+        aria-label="Close"
+        onClick={() =>
+          useAdventureSession.setState({
+            hungerSnooze: snoozeHunger(now, alert.critical),
+          })
+        }
+      >
+        ✕
+      </button>
+      <strong>
+        {alert.critical
+          ? "Eat NOW or you’ll starve!"
+          : alert.you && alert.dog
+            ? "🍔 You and your dog are hungry!"
+            : alert.you
+              ? "🍔 You’re getting hungry!"
+              : "🐕 Your dog is hungry!"}
+      </strong>
+      {alert.you && (
+        <button type="button" onClick={eat}>
+          🍔 Eat · $100
+        </button>
+      )}
+      {alert.dog && (
+        <button type="button" onClick={() => action("dog:feed")}>
+          🐕 Feed dog · $10
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** How long the start-over card waits before restarting on its own, in ms. */
+const STARVE_AUTO_MS = 6000;
+
+/**
+ * Your dog ran out of food (Hank's rule: only the dog dies, not you). A gentle
+ * card: nothing else is lost, and you can get a new puppy now or later.
+ */
+export function DogGoneCard() {
+  const money = useFourWheeler3dStore((s) => s.progress.money);
+  const close = () => useAdventureSession.setState({ starved: null });
+  const adopt = () => useAdventureSession.getState().requestAction("dog:adopt");
+  return (
+    <div
+      className="fw-starve"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Your dog died"
+    >
+      <div className="fw-starve-card">
+        <h2>🐾 Your dog died...</h2>
+        <p>
+          Your dog ran out of food. 😢 Dogs need food every day. You are okay,
+          and your rides and money are safe.
+        </p>
+        <button
+          type="button"
+          autoFocus
+          onClick={adopt}
+          disabled={money < ADOPT_DOG_PRICE}
+        >
+          🐶 Get a new puppy · ${ADOPT_DOG_PRICE}
+        </button>
+        {money < ADOPT_DOG_PRICE && (
+          <p>You need ${ADOPT_DOG_PRICE} for a new puppy.</p>
+        )}
+        <button type="button" onClick={close}>
+          OK
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Empty meter: the whole world starts fresh, with one big button. */
+export function StarveCard() {
+  const starved = useAdventureSession((s) => s.starved);
+  const startOver = useFourWheeler3dStore((s) => s.startOver);
+  useEffect(() => {
+    // Only your own empty meter restarts the world. The dog's doesn't.
+    if (starved !== "you") return;
+    const timer = window.setTimeout(startOver, STARVE_AUTO_MS);
+    return () => window.clearTimeout(timer);
+  }, [starved, startOver]);
+  if (!starved) return null;
+  if (starved === "dog") return <DogGoneCard />;
+  return (
+    <div
+      className="fw-starve"
+      role="dialog"
+      aria-modal="true"
+      aria-label="You starved"
+    >
+      <div className="fw-starve-card">
+        <h2>💀 You starved...</h2>
+        <p>You ran out of food. Everything starts over.</p>
+        <button type="button" autoFocus onClick={startOver}>
+          Start over
+        </button>
+      </div>
     </div>
   );
 }
@@ -348,7 +1013,14 @@ export function Panel({
           <ReadAloudButton
             variant="icon"
             text={() =>
-              `${title}. ${ref.current?.querySelector("[data-panel-copy]")?.textContent ?? ""}`
+              // A window can mark the part worth reading (Help reads the
+              // answer, not the whole book).
+              `${title}. ${
+                (
+                  ref.current?.querySelector("[data-read-aloud]") ??
+                  ref.current?.querySelector("[data-panel-copy]")
+                )?.textContent ?? ""
+              }`
             }
           />
           <div data-panel-copy>{children}</div>
@@ -380,49 +1052,13 @@ function Settings() {
         <input
           type="checkbox"
           checked={s.helmetCam}
-          onChange={(e) => update({ helmetCam: e.target.checked })}
+          onChange={(e) => setFirstPerson(e.target.checked)}
         />
       </label>
       <p>
         Your rides, cash and progress save automatically on this device. Sign in
         from the game bar to sync between devices.
       </p>
-    </div>
-  );
-}
-function Guide() {
-  return (
-    <div className="fw-guide">
-      <h3>A whole county to call your own.</h3>
-      <p>
-        Ride the trails, buy a truck, follow your dog into the woods, catch a
-        fish worth a fortune, or build a place of your own.
-      </p>
-      <dl>
-        <dt>Drive / walk</dt>
-        <dd>WASD or arrow keys. Shift to handbrake or run. Space to jump.</dd>
-        <dt>Use something nearby</dt>
-        <dd>
-          Press E beside a store, ride, house or activity. Slow down first.
-        </dd>
-        <dt>Find your way</dt>
-        <dd>
-          M opens the map. Choose a destination to put a gold route on your GPS.
-        </dd>
-        <dt>Phone and shopping</dt>
-        <dd>
-          P opens your phone. Shop in town or order a delivery from anywhere.
-        </dd>
-        <dt>Hunting and fishing</dt>
-        <dd>
-          I opens your gear. Buy equipment in town, then walk to the woods or
-          the lake.
-        </dd>
-        <dt>Camera / recovery</dt>
-        <dd>C switches camera. R puts your ride back on its wheels.</dd>
-        <dt>Pause</dt>
-        <dd>Escape closes a panel or pauses the game.</dd>
-      </dl>
     </div>
   );
 }
@@ -450,6 +1086,13 @@ function Trophies() {
           <strong>{p.airPoints}</strong>
           <span>Air points</span>
         </article>
+        {/* Roadside cool spots (lib/roadside.ts). */}
+        <article>
+          <strong>
+            {landmarksFound(p.adventure).length}/{ROADSIDE_SPOTS.length}
+          </strong>
+          <span>⭐ Landmarks found</span>
+        </article>
       </div>
       <h3>Hunting collection</h3>
       {Object.entries(p.adventure.trophyCounts).map(([type, n]) => (
@@ -463,6 +1106,143 @@ function Trophies() {
           {type}: {n}
         </p>
       ))}
+    </>
+  );
+}
+
+/** One line telling the kid the rescue chopper is on its way. */
+function RescueStatus() {
+  const rescue = useAdventureSession((s) => s.rescue);
+  if (!rescue) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      // Inline so the line needs no new stylesheet rules.
+      style={{
+        position: "absolute",
+        top: 204,
+        left: "50%",
+        transform: "translateX(-50%)",
+        background: "rgba(20, 24, 30, 0.88)",
+        color: "#ffd75e",
+        fontWeight: 800,
+        padding: "6px 14px",
+        borderRadius: 999,
+        pointerEvents: "none",
+        whiteSpace: "nowrap",
+      }}
+    >
+      🚁 {RESCUE_PHASE_LABELS[rescue.phase]}
+    </div>
+  );
+}
+
+/** The secret codes that fill your wallet. Hank picked them. Nothing else works. */
+const MONEY_CODES = ["7744", "hank"];
+
+/**
+ * Your cash, and the secret way in: tap the number, type the code, get rich.
+ * A wrong code just says "Nope!" and gives nothing, so nobody gets it by luck.
+ */
+function CashBlock({
+  money,
+  onJackpot,
+}: {
+  money: number;
+  onJackpot: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [code, setCode] = useState("");
+  const submit = () => {
+    const store = useFourWheeler3dStore.getState();
+    if (MONEY_CODES.includes(code.trim().toLowerCase())) {
+      store.unlockUnlimitedMoney();
+      store.setHint("Cheat unlocked! Unlimited money! 💰💰💰");
+      onJackpot();
+    } else store.setHint("Nope! That's not the code.");
+    setCode("");
+    setAsking(false);
+  };
+  return (
+    <div className="fw-balance">
+      <small>YOUR CASH</small>
+      <button
+        type="button"
+        aria-label="Your cash"
+        onClick={() => setAsking((v) => !v)}
+        style={{
+          background: "none",
+          border: 0,
+          padding: 0,
+          font: "inherit",
+          color: "inherit",
+          cursor: "pointer",
+        }}
+      >
+        <strong>{dollars(money)}</strong>
+      </button>
+      {asking && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+          style={{
+            display: "flex",
+            gap: 6,
+            marginTop: 6,
+            justifyContent: "flex-end",
+          }}
+        >
+          <input
+            autoFocus
+            inputMode="numeric"
+            aria-label="Secret code"
+            placeholder="Secret code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onKeyDown={(e) => e.stopPropagation()}
+            onKeyUp={(e) => e.stopPropagation()}
+            style={{
+              width: 120,
+              minHeight: 44,
+              fontSize: 16,
+              borderRadius: 10,
+              border: "1px solid #7a8a80",
+              padding: "0 10px",
+            }}
+          />
+          <button
+            type="submit"
+            style={{ minHeight: 44, minWidth: 56, borderRadius: 10 }}
+          >
+            OK
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** Climb / Level / Descend, the latched one lit up (aria-pressed). */
+function FlightLatchButtons({ action }: { action: (name: string) => void }) {
+  const command = useFlightLatch((s) => s.command);
+  const button = (name: VerticalCommand, label: string) => (
+    <button
+      key={name}
+      className={command === name ? "fw-latch-on" : undefined}
+      aria-pressed={command === name}
+      onClick={() => action(`air:${name}`)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <>
+      {button("climb", "⬆️ Climb")}
+      {button("level", "➡️ Level")}
+      {button("descend", "⬇️ Descend")}
     </>
   );
 }

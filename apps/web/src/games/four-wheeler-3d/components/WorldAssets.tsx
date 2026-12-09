@@ -19,6 +19,9 @@ const FILES = {
   car: `${ROOT}/car_concept/CarConcept.gltf`,
 } as const;
 
+/** The red concept car's file: the showroom car, and the Tesla's body. */
+export const CAR_CONCEPT_URL = FILES.car;
+
 type AssetKind = keyof typeof FILES;
 type Vector = [number, number, number];
 export type AssetPlacement = {
@@ -42,7 +45,7 @@ class AssetBoundary extends Component<
   }
 }
 
-function AssetGate({
+export function AssetGate({
   children,
   fallback = null,
 }: {

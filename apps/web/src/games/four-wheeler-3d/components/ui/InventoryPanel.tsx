@@ -6,6 +6,7 @@ import { sellMilk } from "../../lib/economy";
 import { transact } from "../../lib/transactions";
 import { distanceTo } from "../../lib/destinations";
 import { LANDMARKS } from "../../lib/landmarks";
+import { fullnessPercent } from "../../lib/life";
 
 export function InventoryPanel() {
   const a = useFourWheeler3dStore((s) => s.progress.adventure),
@@ -26,7 +27,7 @@ export function InventoryPanel() {
         <h3>Your best friend</h3>
         <p>
           Bones collected: {a.collectedBones.length}/56 · Dog fullness:{" "}
-          {Math.max(0, Math.round(100 - (a.dog.hungerHours / 24) * 100))}%
+          {fullnessPercent(a.dog.hungerHours)}%
         </p>
         <button onClick={() => request("dog:whistle")}>Whistle</button>
         <button onClick={() => request("dog:feed")}>Feed your dog · $10</button>

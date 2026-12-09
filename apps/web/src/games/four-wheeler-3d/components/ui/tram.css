@@ -1,0 +1,69 @@
+/* The Marina dock tram's picker and buttons (components/ui/TramHud.tsx). */
+.fw-tram {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom) + 92px);
+  z-index: 32;
+  max-width: min(94vw, 460px);
+  width: max-content;
+}
+.fw-tram-pick,
+.fw-tram-bar {
+  background: #10273bf0;
+  color: #fff;
+  border: 3px solid #f7f3e8;
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 8px 24px #0007;
+}
+.fw-tram-pick h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 900;
+}
+.fw-tram-pick p {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.fw-tram-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46vh;
+  overflow-y: auto;
+  margin-bottom: 10px;
+}
+.fw-tram button {
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 12px;
+  font-weight: 800;
+  font-size: 16px;
+  background: #2b4a63;
+  color: #fff;
+  border: 2px solid #f7f3e8aa;
+  text-align: left;
+}
+.fw-tram button.fw-primary {
+  background: #e07a2c;
+  border-color: #ffd9a8;
+}
+.fw-tram button:disabled {
+  opacity: 0.5;
+}
+.fw-tram-bar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 800;
+  font-size: 16px;
+}
+@media (max-height: 520px) {
+  .fw-tram {
+    bottom: calc(env(safe-area-inset-bottom) + 64px);
+  }
+  .fw-tram-list {
+    max-height: 52vh;
+  }
+}

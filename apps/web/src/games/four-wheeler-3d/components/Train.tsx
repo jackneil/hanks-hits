@@ -10,6 +10,9 @@ import { useAdventureSession } from "../lib/adventureSession";
 import { buyOffer } from "../lib/economy";
 import { transact } from "../lib/transactions";
 import { heightAt } from "../lib/terrain";
+import { Kit, type Solid } from "./architecture/kit";
+import { SolidBoxes } from "./architecture/SolidBoxes";
+import { materialFor } from "./architecture/materials";
 import type { ControlValues, OneShot } from "../lib/controls";
 import {
   RAIL_TRACKS,
@@ -40,6 +43,60 @@ const telemetry = (state: RailSession): RailSession => ({
   ...state,
   position: worldPose(state),
 });
+
+let stationCache: ReturnType<Kit["build"]> | null = null;
+let stationSolids: Solid[] = [];
+/** The station's solid boxes in its own frame (platform, posts, benches). */
+export function stationSolidBoxes(): Solid[] {
+  stationGeometry();
+  return stationSolids;
+}
+/**
+ * A small-town halt: a poured concrete platform with a yellow safety edge, a
+ * steel canopy on painted posts, a bench, a lamp and a timetable board.
+ * Same footprint as before (platform 4 x 18 m beside the track).
+ */
+function stationGeometry() {
+  if (stationCache) return stationCache;
+  const k = new Kit();
+  // Solid: the platform, canopy roof and posts, benches, sign, lamp, gates.
+  k.solid([4, 0.9, 18], [4, 0.45, 0]);
+  k.solid([4.8, 0.3, 12], [4, 3.75, 0]);
+  for (const z of [-5, 0, 5]) k.solid([0.2, 2.9, 0.2], [5.3, 2.35, z]);
+  for (const z of [-2.6, 2.6]) k.solid([0.5, 0.75, 1.8], [5.6, 1.27, z]);
+  k.solid([0.15, 1.9, 1.4], [5.9, 1.85, 7]);
+  k.solid([0.15, 3.3, 0.15], [3.2, 2.55, -7.5]);
+  for (const z of [-8.6, 8.6]) k.solid([3.6, 0.9, 0.12], [4.2, 1.35, z]);
+  k.box("concrete|#c9c5bb", [4, 0.9, 18], [4, 0.45, 0]);
+  k.box("paint|#e3c13a|0.7", [0.45, 0.012, 18], [2.25, 0.906, 0]);
+  k.box("concrete|#a7a49c", [0.1, 0.12, 18], [2.02, 0.84, 0]);
+  const pitch = 0.08;
+  k.box("steel|#8b9a94", [4.8, 0.08, 12], [4, 3.75, 0], {
+    rot: [0, 0, pitch],
+    localUV: true,
+    swap: true,
+  });
+  k.box("paint|#2f4a43|0.45|0.35", [0.06, 0.3, 12.1], [1.62, 3.55, 0]);
+  k.box("paint|#2f4a43|0.45|0.35", [0.06, 0.3, 12.1], [6.38, 3.92, 0]);
+  for (const z of [-5, 0, 5]) {
+    k.box("paint|#2f4a43|0.45|0.35", [0.16, 2.9, 0.16], [5.3, 2.35, z]);
+    k.beam("paint|#2f4a43|0.45|0.35", [5.3, 3.2, z], [3.0, 3.6, z], 0.1, 0.1);
+    k.beam("paint|#2f4a43|0.45|0.35", [5.3, 3.2, z], [6.3, 3.85, z], 0.1, 0.1);
+  }
+  for (const z of [-2.6, 2.6]) {
+    k.box("lumber|#9c7a58", [0.45, 0.05, 1.8], [5.6, 1.35, z]);
+    k.box("lumber|#9c7a58", [0.06, 0.4, 1.8], [5.82, 1.6, z]);
+    for (const e of [-0.8, 0.8]) k.box("paint|#2b2d2c|0.5|0.6", [0.45, 0.45, 0.05], [5.6, 1.12, z + e]);
+  }
+  k.box("paint|#2f4a43|0.45|0.35", [0.1, 1.9, 0.1], [5.9, 1.85, 7]);
+  k.box("paint|#f2efe6|0.6", [0.06, 1.0, 1.4], [5.86, 2.3, 7]);
+  k.pipe("paint|#2f4a43|0.45|0.35", [3.2, 0.9, -7.5], [3.2, 4.2, -7.5], 0.06, 8);
+  k.raw("paint|#2f4a43|0.45|0.35", new THREE.ConeGeometry(0.3, 0.3, 12, 1, true), [3.2, 4.25, -7.5]);
+  for (const z of [-8.6, 8.6]) k.box("paint|#e3c13a|0.6", [3.6, 0.9, 0.08], [4.2, 1.35, z]);
+  stationSolids = k.solids();
+  stationCache = k.build();
+  return stationCache;
+}
 
 /** The rails and sleepers are six instanced draws across the entire world. */
 function Track({ path }: { path: RailPath }) {
@@ -229,6 +286,7 @@ function TrainModel({ engine }: { engine: boolean }) {
 export function Train({ getControls, takeOneShot }: Props) {
   const owned = useFourWheeler3dStore((s) => s.progress.adventure.trainOwned);
   const mode = useFourWheeler3dStore((s) => s.mode);
+  const scope = useAdventureSession((s) => s.scope);
   const train = useRef(createRailSession()),
     groups = useRef<(THREE.Group | null)[]>([]),
     seenAction = useRef(0),
@@ -385,6 +443,9 @@ export function Train({ getControls, takeOneShot }: Props) {
     [],
   );
   if (["space", "planet"].includes(mode)) return null;
+  const stationParts = stationGeometry();
+  // Name tags float over the 3D view, so they'd sit in the middle of a rifle
+  // or tank scope (QA). Hide them while aiming.
   return (
     <group name="hanks-railway">
       {(["loop", "spur", "sky"] as const).map((path) => (
@@ -396,20 +457,18 @@ export function Train({ getControls, takeOneShot }: Props) {
           position={[s.x, heightAt(s.x, s.z), s.z]}
           rotation={[0, s.heading, 0]}
         >
-          <mesh position={[4, 0.45, 0]} receiveShadow>
-            <boxGeometry args={[4, 0.9, 18]} />
-            <meshStandardMaterial color="#8c887b" roughness={1} />
-          </mesh>
-          <mesh position={[4, 3.7, 0]} castShadow>
-            <boxGeometry args={[4.8, 0.25, 12]} />
-            <meshStandardMaterial color="#3f5a52" metalness={0.5} />
-          </mesh>
-          {[-5, 5].map((z) => (
-            <mesh key={z} position={[5.3, 2.1, z]}>
-              <cylinderGeometry args={[0.09, 0.09, 3.4, 8]} />
-              <meshStandardMaterial color="#4b5b55" />
-            </mesh>
+          <SolidBoxes solids={stationSolids} name={`station-${s.name}`} />
+          {stationParts.map(({ key, geometry }) => (
+            <mesh
+              key={key}
+              geometry={geometry}
+              material={materialFor(key)}
+              castShadow={!key.startsWith("glass")}
+              receiveShadow
+              dispose={null}
+            />
           ))}
+          {!scope && (
           <Html
             position={[4, 4.35, 0]}
             center
@@ -420,6 +479,7 @@ export function Train({ getControls, takeOneShot }: Props) {
               {s.name} Station
             </div>
           </Html>
+          )}
         </group>
       ))}
       {owned &&

@@ -21,6 +21,8 @@ export type ControlValues = {
   camera: boolean;
   interact: boolean;
   nos: boolean;
+  /** The chainsaw rack key. */
+  lumber: boolean;
 };
 
 export const NEUTRAL: ControlValues = {
@@ -34,6 +36,7 @@ export const NEUTRAL: ControlValues = {
   camera: false,
   interact: false,
   nos: false,
+  lumber: false,
 };
 
 /**
@@ -50,6 +53,7 @@ export const ONE_SHOTS = [
   "camera",
   "interact",
   "nos",
+  "lumber",
 ] as const;
 
 export type OneShot = (typeof ONE_SHOTS)[number];
@@ -62,6 +66,7 @@ export const ONE_SHOT_CODES: Record<OneShot, string> = {
   camera: "KeyC",
   interact: "KeyE",
   nos: "KeyN",
+  lumber: "KeyL",
 };
 
 /**
@@ -107,6 +112,20 @@ const ONE_SHOT_CODE_SET = new Set(Object.values(ONE_SHOT_CODES));
  * Each action has exactly one reader in the game, so nothing else can eat a
  * press before the part that acts on it gets to see it.
  */
+/**
+ * One-shot presses from on-screen HUD buttons, like FLIP for the R key.
+ *
+ * WHY: iPad keyboards are missing keys and phones have none, so every key
+ * action needs a button. The HUD lives outside the controls hook's tree (same
+ * reason as `uiBrakePedal`), so its presses wait here until the game reads them.
+ */
+export const uiOneShots = new Set<OneShot>();
+
+/** Press a one-shot action from an on-screen button. */
+export function pressUiOneShot(action: OneShot): void {
+  uiOneShots.add(action);
+}
+
 export function takeOneShot(
   latch: InputLatch,
   touch: TouchState,
@@ -114,6 +133,8 @@ export function takeOneShot(
 ): boolean {
   const code = ONE_SHOT_CODES[action];
   let pressed = latch.pending.delete(code);
+  // A HUD button (outside the controls tree) can press it too.
+  if (uiOneShots.delete(action)) pressed = true;
   if (action === "jump" && touch.jumpPending) {
     touch.jumpPending = false;
     pressed = true;
@@ -174,9 +195,9 @@ export function steerFromGamma(gammaDegrees: number): number {
  * Keys down to control values.
  *
  * W or the up arrow goes, S or the down arrow backs up, A and D steer, the
- * space bar jumps, left shift or X is the handbrake, H honks, R flips you
- * back over, C switches the camera, E uses the thing in front of you, and N
- * is the boost.
+ * space bar jumps, left shift or X is the handbrake, Option (Alt) is the
+ * brake, H honks, R flips you back over, C switches the camera, E uses the
+ * thing in front of you, and N is the boost.
  *
  * `pending` holds the one-shot presses waiting to be read. With only one set
  * given, a key that is down counts as a press, which is what a plain reading
@@ -191,10 +212,14 @@ export function reduceKeyboard(
   const left = keys.has("KeyA") || keys.has("ArrowLeft");
   const right = keys.has("KeyD") || keys.has("ArrowRight");
 
+  // Option (Alt) is the brake, the way Hank asked for it: hold it and the
+  // ride stops, whatever the gas is doing.
+  const braking = keys.has("AltLeft") || keys.has("AltRight");
+
   return {
     throttle: (forward ? 1 : 0) - (backward ? 1 : 0),
     steer: (right ? 1 : 0) - (left ? 1 : 0),
-    brake: 0,
+    brake: braking ? 1 : 0,
     handbrake: keys.has("ShiftLeft") || keys.has("KeyX"),
     jump: pending.has("Space"),
     horn: pending.has("KeyH"),
@@ -202,6 +227,7 @@ export function reduceKeyboard(
     camera: pending.has("KeyC"),
     interact: pending.has("KeyE"),
     nos: pending.has("KeyN"),
+    lumber: pending.has("KeyL"),
   };
 }
 
@@ -229,6 +255,7 @@ export function reduceTouch(touch: TouchState): ControlValues {
     camera: false,
     interact: false,
     nos: false,
+    lumber: false,
   };
 }
 
@@ -258,5 +285,71 @@ export function combine(
     camera: keyboard.camera || touch.camera,
     interact: keyboard.interact || touch.interact,
     nos: keyboard.nos || touch.nos,
+    lumber: keyboard.lumber || touch.lumber,
   };
 }
+
+/*
+ * The on-screen BRAKE button.
+ *
+ * A kid holds it to stop and taps it to slow down a little, so a press has to
+ * remember when it started. Holding is a full brake; a tap shorter than
+ * BRAKE_TAP_MS leaves a gentle brake on for BRAKE_PULSE_MS after the finger
+ * lifts, which is the "just brake a little" Hank asked for.
+ */
+
+/** A press shorter than this counts as a tap, in milliseconds. */
+export const BRAKE_TAP_MS = 250;
+
+/** How long a tap keeps braking after the finger lifts, in milliseconds. */
+export const BRAKE_PULSE_MS = 600;
+
+/** How hard a tap brakes. A hold is always a full 1. */
+export const BRAKE_PULSE_STRENGTH = 0.5;
+
+export type BrakePedal = {
+  /** True while the button is held down. */
+  held: boolean;
+  /** When the press started, in milliseconds. */
+  downAt: number;
+  /** A tap's gentle brake runs until this time. */
+  pulseUntil: number;
+};
+
+export function createBrakePedal(): BrakePedal {
+  return { held: false, downAt: 0, pulseUntil: 0 };
+}
+
+export function pressBrake(pedal: BrakePedal, now: number): void {
+  pedal.held = true;
+  pedal.downAt = now;
+  pedal.pulseUntil = 0;
+}
+
+/** Let go. A quick tap leaves the gentle brake on for a moment. */
+export function releaseBrake(pedal: BrakePedal, now: number): void {
+  if (!pedal.held) return;
+  pedal.held = false;
+  if (now - pedal.downAt < BRAKE_TAP_MS)
+    pedal.pulseUntil = now + BRAKE_PULSE_MS;
+}
+
+/** Forget the press. A menu opening must never leave the brake stuck on. */
+export function clearBrake(pedal: BrakePedal): void {
+  pedal.held = false;
+  pedal.pulseUntil = 0;
+}
+
+/** How hard the on-screen button is braking right now, 0 to 1. */
+export function brakeAmount(pedal: BrakePedal, now: number): number {
+  if (pedal.held) return 1;
+  return now < pedal.pulseUntil ? BRAKE_PULSE_STRENGTH : 0;
+}
+
+/**
+ * The one pedal the BRAKE button and the input hook share.
+ *
+ * The button lives in the HUD and the reading happens in the physics step, and
+ * the two never meet in the React tree, so the press lives here instead.
+ */
+export const uiBrakePedal = createBrakePedal();

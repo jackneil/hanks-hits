@@ -4,9 +4,11 @@ interface RestartGameButtonProps {
   onClick: () => void;
   className?: string;
   ref?: React.Ref<HTMLButtonElement>;
+  /** Optional word shown beside the arrow, so a kid can tell what it does. */
+  label?: string;
 }
 
-export function RestartGameButton({ onClick, className = "", ref }: RestartGameButtonProps) {
+export function RestartGameButton({ onClick, className = "", ref, label }: RestartGameButtonProps) {
   return (
     <button
       ref={ref}
@@ -17,6 +19,7 @@ export function RestartGameButton({ onClick, className = "", ref }: RestartGameB
       title="Restart game"
     >
       ↻
+      {label && <span className="ml-1 text-base font-bold">{label}</span>}
     </button>
   );
 }

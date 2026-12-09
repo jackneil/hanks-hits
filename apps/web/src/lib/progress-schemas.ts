@@ -763,6 +763,7 @@ const fourWheeler3dSchema = z.object({
     tiltEnabled: z.boolean(),
     helmetCam: z.boolean(),
   }).strict(),
+  unlimitedMoney: z.boolean().optional(),
   lastModified: timestampSchema,
 }).strict();
 

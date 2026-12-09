@@ -4,34 +4,75 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { useAdventureSession } from "../lib/adventureSession";
 import { useFourWheeler3dStore } from "../lib/store";
 import { useGameContext } from "../lib/gameContext";
 import { heightAt } from "../lib/terrain";
 import { LANDMARKS } from "../lib/landmarks";
-import { isAirVehicle, isLandVehicle } from "../lib/catalog";
 import {
   ANIMAL_TYPES,
   buildWildlife,
   callWildlife,
   canAim,
+  HOP_TO_AIM_SECONDS,
+  hopsOffToAim,
+  huntKeyWorks,
+  SHOT_BLOCKER_FILTER,
   consumeCorn,
   isAnimalType,
-  nearestShot,
+  aimedShot,
   refillFromCornTrailer,
+  addRetrievable,
   retrieveCarcass,
+  MAX_WOUNDED,
+  TRAIL_DOTS,
+  TARGET_HEIGHT,
+  coldShiver,
+  targetHit,
   sellHuntingKills,
   stepWildlife,
   tagWildlife,
   applyHuntingItem,
+  applyShotToAnimal,
+  currentWeapon,
+  fireShot,
+  shotRange,
+  swapWeapon,
+  tickWounded,
   wolfReset,
+  canRoadkill,
+  blockedMissMessage,
+  type ShotResult,
+  type WildlifeAnimal,
   type AnimalType,
 } from "../lib/hunting";
 import type { AdventurePosition } from "../lib/adventureTypes";
 import { parseAirImpact } from "../lib/transport";
 import { wildlifeMapRuntime } from "../lib/mapData";
-import { bar, ellipsoid, rounded } from "./models/modelGeometry";
+import { animalGeometry, animalLegMaterial } from "./animalGeometry";
+import { gaitFor, legBendAttribute } from "./animalGait";
+
+// Re-exported so the carcass test (and anyone else) can keep importing it here.
+export { animalGeometry };
+import { parseAim, scopeSway } from "../lib/scopeAim";
+import { armyScopeType } from "../lib/armyAim";
+import { armyRuntime } from "../lib/armySession";
+
+/** Every tagged animal joins the fetch list so the Retrieve button can send the dog. */
+function recordRetrievable(animal: {
+  id: string;
+  type: string;
+  position: AdventurePosition;
+}) {
+  useAdventureSession.setState((s) => ({
+    retrievables: addRetrievable(s.retrievables, {
+      id: animal.id,
+      kind: "carcass",
+      position: { ...animal.position },
+      label: animal.type[0].toUpperCase() + animal.type.slice(1),
+    }),
+  }));
+}
 
 const DRAW_DISTANCE = 240;
 const matrix = new THREE.Matrix4(),
@@ -39,10 +80,14 @@ const matrix = new THREE.Matrix4(),
   rotation = new THREE.Quaternion(),
   scale = new THREE.Vector3(1, 1, 1);
 const up = new THREE.Vector3(0, 1, 0);
+/** Trail dots lie flat on the ground; the drop marker is a plain red bead. */
+const flat = new THREE.Quaternion(),
+  dotScale = new THREE.Vector3(1, 0.3, 1);
 const offset = new THREE.Vector3(),
   legRotation = new THREE.Quaternion(),
   swingRotation = new THREE.Quaternion(),
-  sideAxis = new THREE.Vector3(1, 0, 0);
+  sideAxis = new THREE.Vector3(1, 0, 0),
+  bodyRotation = new THREE.Quaternion();
 const flatDistance = (a: AdventurePosition, b: AdventurePosition) =>
   Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -85,6 +130,7 @@ export function Hunting() {
       });
       tagged.forEach((animal) => {
         animal.alive = false;
+        recordRetrievable(animal);
       });
     });
     return () => {
@@ -116,6 +162,8 @@ export function Hunting() {
     cornClock = useRef(0),
     protection = useRef(3.5),
     fireCooldown = useRef(0);
+  // Seconds left to raise the scope once G has hopped you off your ride.
+  const aimAfterHop = useRef(0);
   const aiBatch = useRef(0);
   const reducedMotion = useRef(false);
   const retrieval = useRef<{ id: string; phase: "out" | "back" } | null>(null);
@@ -123,6 +171,14 @@ export function Hunting() {
   const audio = useRef<AudioContext | null>(null);
   const impact = useRef<THREE.Mesh>(null),
     impactFor = useRef(0);
+  // The red tracking dots and the floating drop over a wounded animal.
+  const trailDots = useRef<THREE.InstancedMesh>(null),
+    dropMarks = useRef<THREE.InstancedMesh>(null);
+  const animalById = useMemo(() => {
+    const map = new Map<string, WildlifeAnimal>();
+    for (const animal of population) map.set(animal.id, animal);
+    return map;
+  }, [population]);
   useEffect(() => {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => {
@@ -136,6 +192,15 @@ export function Hunting() {
     const removed = new Set(progress.hunting.removedAnimalIds);
     for (const animal of population) animal.alive = !removed.has(animal.id);
   }, [population, progress.hunting.removedAnimalIds]);
+  // A hurt animal keeps running after a reload, so the save hands back its clock.
+  useEffect(() => {
+    const saved =
+      useFourWheeler3dStore.getState().progress.adventure.hunting.wounded;
+    for (const entry of saved) {
+      const animal = animalById.get(entry.id);
+      if (animal) animal.woundedHoursLeft = entry.hoursLeft;
+    }
+  }, [animalById]);
   useEffect(
     () => () => {
       models.forEach((m) => {
@@ -160,16 +225,16 @@ export function Hunting() {
             event.target.isContentEditable))
       )
         return;
-      if (!canAim(store.mode)) return;
       const names: Record<string, string> = {
         KeyG: "scope",
         KeyN: "grunt",
         KeyB: "corn",
         KeyV: "feeder",
         KeyJ: "stand-tree",
+        KeyY: "target",
       };
       const action = names[event.code];
-      if (action) {
+      if (action && huntKeyWorks(action, store.mode)) {
         event.preventDefault();
         useAdventureSession.getState().requestAction(`hunt:${action}`);
       }
@@ -236,90 +301,206 @@ export function Hunting() {
     if (cornClock.current >= 5) {
       const hours = cornClock.current / 60;
       cornClock.current = 0;
-      store.updateProgress((p) => ({
-        ...p,
-        adventure: refillFromCornTrailer(consumeCorn(p.adventure, hours)),
-      }));
+      let dropped: WildlifeAnimal[] = [];
+      store.updateProgress((p) => {
+        // An arrow-hit animal lies down on its own after four game hours.
+        const timed = tickWounded(p.adventure, hours, (id) =>
+          animalById.get(id),
+        );
+        dropped = timed.dropped;
+        return {
+          ...p,
+          adventure: refillFromCornTrailer(consumeCorn(timed.adventure, hours)),
+        };
+      });
+      for (const entry of useFourWheeler3dStore.getState().progress.adventure
+        .hunting.wounded) {
+        const hurt = animalById.get(entry.id);
+        if (hurt) hurt.woundedHoursLeft = entry.hoursLeft;
+      }
+      for (const animal of dropped) {
+        applyShotToAnimal(animal, "kill");
+        recordRetrievable(animal);
+      }
+      if (dropped.length)
+        store.setHint(
+          `Your arrow got there. A ${dropped[0].type} went down. Send your dog!`,
+        );
     }
     const a = useFourWheeler3dStore.getState().progress.adventure;
     const outside = !["interior", "space", "planet"].includes(store.mode);
     if (!outside && session.scope)
       useAdventureSession.setState({ scope: false });
+    // Cold hands sway the scope view; hand warmers hold it still.
+    scopeSway.amount = session.scope
+      ? coldShiver(a, store.snowLevel, store.clock)
+      : 0;
+    // G on a ride hopped you off: raise the scope as soon as you are standing.
+    if (aimAfterHop.current > 0) {
+      aimAfterHop.current = Math.max(0, aimAfterHop.current - dt);
+      if (canAim(store.mode)) {
+        aimAfterHop.current = 0;
+        if (!session.scope) {
+          useAdventureSession.setState({ scope: true, panel: null });
+          store.setHint(
+            "Scope up! Click or tap to shoot. Press G again to put it away.",
+          );
+        }
+      } else if (aimAfterHop.current === 0)
+        store.setHint("Hop off your ride to aim.");
+    }
     if (session.action && session.action.id !== seen.current) {
       seen.current = session.action.id;
       if (session.action.name.startsWith("hunt:")) {
         const action = session.action.name.slice(5);
-        if (!outside) store.setHint("Go outside to hunt.");
+        // In an army ride the same scope aims its big gun (lib/armyAim.ts).
+        const gunRide = armyScopeType(store.mode, a.activeVehicleId ? a.fleet[a.activeVehicleId]?.type : null);
+        if (gunRide && action === "scope") {
+          useAdventureSession.setState({ scope: !session.scope, panel: null });
+          if (!session.scope)
+            store.setHint("Gun scope up! Move the mouse to aim, click to fire. G puts it away.");
+        } else if (gunRide && action === "fire") {
+          if (!session.scope) store.setHint("Raise your scope first. Press G.");
+          else armyRuntime.fireTap = true;
+        } else if (!outside) store.setHint("Go outside to hunt.");
         else if (action === "scope") {
-          if (!canAim(store.mode)) store.setHint("Hop off your ride to aim.");
-          else if (!(a.inventory.rifle > 0 || a.inventory.bow > 0))
-            store.setHint("You need your toy rifle or bow to aim.");
-          else
+          if (!(a.inventory.rifle > 0 || a.inventory.bow > 0))
+            store.setHint(
+              "You need a toy rifle or bow to aim. Buy one at the Hunting Store.",
+            );
+          else if (!canAim(store.mode)) {
+            if (hopsOffToAim(store.mode)) {
+              aimAfterHop.current = HOP_TO_AIM_SECONDS;
+              session.requestAction("world:exit");
+            } else store.setHint("Hop off your ride to aim.");
+          }
+          else {
             useAdventureSession.setState({
               scope: !session.scope,
               panel: null,
             });
+            // Raising the scope with cold hands tells the kid what would help.
+            if (!session.scope && coldShiver(a, store.snowLevel, store.clock))
+              store.setHint("Brr! Hand warmers would steady your aim.");
+          }
         } else if (action === "fire") {
           if (!session.scope || !canAim(store.mode))
             store.setHint("Raise your scope first.");
-          else if (
-            !(a.hunting.useBow ? a.inventory.bow > 0 : a.inventory.rifle > 0)
-          )
-            store.setHint("You need your toy rifle or bow to fire.");
+          else if (!currentWeapon(a))
+            store.setHint("Buy a rifle or a bow at the Hunting Store first.");
           else if (fireCooldown.current <= 0) {
             fireCooldown.current = 0.25;
-            let pointer = { x: 0, y: 0 };
-            try {
-              if (session.action.payload)
-                pointer = JSON.parse(session.action.payload);
-            } catch {
-              /* Keyboard fire uses the center. */
-            }
-            if (!Number.isFinite(pointer.x) || !Number.isFinite(pointer.y))
-              pointer = { x: 0, y: 0 };
-            raycaster.setFromCamera(
-              new THREE.Vector2(
-                Math.max(-1, Math.min(1, pointer.x)),
-                Math.max(-1, Math.min(1, pointer.y)),
-              ),
-              camera,
-            );
+            // Hank's rule: the shot goes EXACTLY through the crosshair, along
+            // the line it had at the moment of the click. No random wobble:
+            // cold hands sway the whole view instead (see ChaseCamera).
+            const aimed = parseAim(session.action.payload);
+            if (aimed) {
+              raycaster.ray.origin.set(
+                aimed.origin.x,
+                aimed.origin.y,
+                aimed.origin.z,
+              );
+              raycaster.ray.direction.set(
+                aimed.direction.x,
+                aimed.direction.y,
+                aimed.direction.z,
+              );
+            } else raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
             const ray = raycaster.ray;
-            const animal = nearestShot(
+            // Test the animals where they are DRAWN, with their real shapes.
+            const aimedAnimal = aimedShot(
               population,
               ray.origin,
               ray.direction,
               heightAt,
-            );
-            sound(a.hunting.useBow ? "bow" : "rifle");
-            const target = animal
-              ? new THREE.Vector3(
-                  animal.position.x,
-                  heightAt(animal.position.x, animal.position.z) + 0.8,
-                  animal.position.z,
+              shotRange(a),
+              (beast) => {
+                const drawn = displayed[Number(beast.id.slice(7))];
+                if (
+                  !drawn ||
+                  flatDistance(beast.position, player) > DRAW_DISTANCE
                 )
+                  return null;
+                return { x: drawn.x, y: drawn.y, z: drawn.z };
+              },
+            );
+            const animal = aimedAnimal?.animal ?? null;
+            const practice = targetHit(
+              a.hunting.targets,
+              ray.origin,
+              ray.direction,
+              heightAt,
+              shotRange(a),
+            );
+            const animalRange = aimedAnimal?.distance ?? Infinity;
+            // Whatever is closer down the barrel is what the shot goes into.
+            const practiceFirst = practice && practice.distance <= animalRange;
+            // The puff lands on the exact spot the crosshair was on.
+            const target = aimedAnimal
+              ? ray.at(aimedAnimal.distance, new THREE.Vector3())
               : ray.at(40, new THREE.Vector3());
+            // Only solid scenery (hills, trees, buildings) can stop a shot.
+            // The scope sits inside the hunter's own kinematic body, so
+            // kinematic bodies, moving bodies and invisible trigger zones are
+            // skipped; counting them made every shot say "Missed!".
             const blocker = world.castRay(
               new rapier.Ray(ray.origin, ray.direction),
               Math.max(0, ray.origin.distanceTo(target) - 1),
               true,
-              rapier.QueryFilterFlags.EXCLUDE_DYNAMIC,
+              SHOT_BLOCKER_FILTER,
             );
-            if (animal && !blocker) {
-              store.updateProgress((p) => ({
-                ...p,
-                adventure: tagWildlife(p.adventure, animal),
-              }));
-              animal.alive = false;
+            // The shot rules (ammo, rifle kill, arrow wound) all live in lib.
+            const hit = !practiceFirst && animal && !blocker ? animal : null;
+            const offset = practiceFirst ? practice.offset : null;
+            let shot: ShotResult | null = null;
+            store.updateProgress((p) => {
+              shot = fireShot(p, hit, offset);
+              return shot.progress;
+            });
+            const result = shot as ShotResult | null;
+            if (result) {
+              if (
+                result.outcome !== "no-weapon" &&
+                result.outcome !== "no-ammo"
+              )
+                sound(result.weapon === "bow" ? "bow" : "rifle");
+              if (hit) applyShotToAnimal(hit, result.outcome);
+              if (hit && result.outcome === "kill") recordRetrievable(hit);
+              // Aimed right at an animal but a tree or hill stopped the shot:
+              // say so, instead of telling the kid to aim better (QA).
               store.setHint(
-                `Tagged a ${animal.type}! Send your dog to retrieve it.`,
+                blockedMissMessage(result.message, !!(animal && blocker && !practiceFirst)),
               );
-            } else store.setHint("Missed! Try aiming at the animal's body.");
-            impact.current?.position.copy(target);
-            impactFor.current = 0.3;
+              if (practiceFirst)
+                target.set(
+                  practice.target.position.x,
+                  heightAt(
+                    practice.target.position.x,
+                    practice.target.position.z,
+                  ) + TARGET_HEIGHT,
+                  practice.target.position.z,
+                );
+              if (
+                result.outcome === "no-ammo" ||
+                result.outcome === "no-weapon"
+              )
+                fireCooldown.current = 0;
+              else {
+                impact.current?.position.copy(target);
+                impactFor.current = 0.3;
+              }
+            }
           }
+        } else if (action === "swap") {
+          let message = "";
+          store.updateProgress((p) => {
+            const result = swapWeapon(p);
+            message = result.message;
+            return result.progress;
+          });
+          store.setHint(message);
         } else if (action === "retrieve") {
-          if (!a.dog.alive) store.setHint("Your dog needs your help first.");
+          if (!a.dog.alive) store.setHint("You don't have a dog right now. Get a new puppy first!");
           else if (retrieval.current)
             store.setHint("Your dog is already fetching.");
           else {
@@ -393,7 +574,13 @@ export function Hunting() {
           let succeeded = false,
             message = "";
           store.updateProgress((p) => {
-            const result = applyHuntingItem(p, action, player, store.mode);
+            const result = applyHuntingItem(
+              p,
+              action,
+              player,
+              store.mode,
+              session.playerSnapshot.heading,
+            );
             succeeded = result.ok;
             message = result.message;
             return result.progress;
@@ -485,12 +672,14 @@ export function Hunting() {
           );
         }
         const ride = a.activeVehicleId ? a.fleet[a.activeVehicleId] : null;
-        const roadkill =
-          ride &&
-          ((isLandVehicle(ride.type) &&
-            Math.abs(playerSpeedRef.current) > 1.5 * 0.38) ||
-            (isAirVehicle(ride.type) &&
-              player.y - heightAt(player.x, player.z) < 55 / 18));
+        // Only a ride you are actually driving can hit an animal. On foot your
+        // parked ride is still "active", so walking must never count (QA).
+        const roadkill = canRoadkill(
+          store.mode,
+          ride?.type ?? null,
+          playerSpeedRef.current,
+          player.y - heightAt(player.x, player.z),
+        );
         for (const animal of population) {
           if (!animal.alive) continue;
           if (animal.id === session.mountId) {
@@ -558,11 +747,14 @@ export function Hunting() {
           flatDistance(animal.position, player) > DRAW_DISTANCE
         )
           continue;
-        const floor = heightAt(animal.position.x, animal.position.z),
-          gait = reducedMotion.current
-            ? 0
-            : Math.sin(_.clock.elapsedTime * 9 + Number(animal.id.slice(7))) *
-              Math.min(0.055, animal.speed * 0.01);
+        const floor = heightAt(animal.position.x, animal.position.z);
+        // Walk, trot or bound by speed: see components/animalGait.ts.
+        const stride = gaitFor(
+          animal.id,
+          animal.speed,
+          dt,
+          reducedMotion.current,
+        );
         position.set(
           animal.position.x,
           floor +
@@ -571,7 +763,7 @@ export function Hunting() {
                 (reducedMotion.current
                   ? 0
                   : Math.sin(_.clock.elapsedTime * 3) * 0.2)
-              : Math.abs(gait)),
+              : stride.bob),
           animal.position.z,
         );
         const rendered = displayed[Number(animal.id.slice(7))];
@@ -579,9 +771,14 @@ export function Hunting() {
         else rendered.lerp(position, 1 - Math.exp(-18 * dt));
         position.copy(rendered);
         rotation.setFromAxisAngle(up, animal.heading);
-        matrix.compose(position, rotation, scale);
+        // The body rocks nose-up and nose-down with each stride.
+        bodyRotation
+          .copy(rotation)
+          .multiply(swingRotation.setFromAxisAngle(sideAxis, stride.pitch));
+        matrix.compose(position, bodyRotation, scale);
         body.setMatrixAt(count++, matrix);
-        if (type !== "bat")
+        if (type !== "bat") {
+          const bends = legBendAttribute(leg);
           for (let foot = 0; foot < 4; foot++) {
             offset
               .set(
@@ -589,30 +786,92 @@ export function Hunting() {
                 small ? 0.28 : 0.9,
                 (foot < 2 ? 1 : -1) * (small ? 0.2 : 0.5),
               )
-              .applyQuaternion(rotation)
+              .applyQuaternion(bodyRotation)
               .add(position);
-            const stride =
-              Math.sin(
-                _.clock.elapsedTime * 9 +
-                  (foot === 0 || foot === 3 ? 0 : Math.PI),
-              ) *
-              Math.min(reducedMotion.current ? 0.2 : 0.55, animal.speed * 0.12);
             legRotation
               .copy(rotation)
-              .multiply(swingRotation.setFromAxisAngle(sideAxis, stride));
+              .multiply(
+                swingRotation.setFromAxisAngle(
+                  sideAxis,
+                  stride.pitch + stride.swing[foot],
+                ),
+              );
             matrix.compose(offset, legRotation, scale);
+            bends.setXY(legCount, stride.bend[foot], foot < 2 ? 0 : 1);
             leg.setMatrixAt(legCount++, matrix);
           }
+          bends.needsUpdate = true;
+        }
       }
       body.count = count;
       leg.count = legCount;
       body.instanceMatrix.needsUpdate = true;
       leg.instanceMatrix.needsUpdate = true;
     }
+    // The tracking trail: a floating red drop over a hurt animal, and the
+    // small dots it leaves behind so a kid can follow where it went.
+    const dots = trailDots.current,
+      drops = dropMarks.current;
+    if (dots && drops) {
+      let dotCount = 0,
+        dropCount = 0;
+      if (outside)
+        for (const entry of a.hunting.wounded) {
+          const animal = animalById.get(entry.id);
+          if (!animal?.alive) continue;
+          for (const dot of animal.trail) {
+            if (
+              dotCount >= TRAIL_DOTS * MAX_WOUNDED ||
+              Math.hypot(dot.x - player.x, dot.z - player.z) > DRAW_DISTANCE
+            )
+              continue;
+            position.set(dot.x, heightAt(dot.x, dot.z) + 0.03, dot.z);
+            matrix.compose(position, flat, dotScale);
+            dots.setMatrixAt(dotCount++, matrix);
+          }
+          if (
+            dropCount < MAX_WOUNDED &&
+            flatDistance(animal.position, player) <= DRAW_DISTANCE
+          ) {
+            const bob = reducedMotion.current
+              ? 0
+              : Math.sin(_.clock.elapsedTime * 3) * 0.12;
+            position.set(
+              animal.position.x,
+              heightAt(animal.position.x, animal.position.z) + 2.4 + bob,
+              animal.position.z,
+            );
+            matrix.compose(position, flat, scale);
+            drops.setMatrixAt(dropCount++, matrix);
+          }
+        }
+      dots.count = dotCount;
+      drops.count = dropCount;
+      dots.instanceMatrix.needsUpdate = true;
+      drops.instanceMatrix.needsUpdate = true;
+    }
   });
 
   return (
     <group name="hunting-world">
+      <instancedMesh
+        ref={trailDots}
+        args={[undefined, undefined, TRAIL_DOTS * MAX_WOUNDED]}
+        count={0}
+        frustumCulled={false}
+      >
+        <sphereGeometry args={[0.11, 6, 4]} />
+        <meshBasicMaterial color="#c62828" transparent opacity={0.85} />
+      </instancedMesh>
+      <instancedMesh
+        ref={dropMarks}
+        args={[undefined, undefined, MAX_WOUNDED]}
+        count={0}
+        frustumCulled={false}
+      >
+        <sphereGeometry args={[0.22, 8, 6]} />
+        <meshBasicMaterial color="#e53935" />
+      </instancedMesh>
       {models.map((model, i) => (
         <group key={ANIMAL_TYPES[i]}>
           <instancedMesh
@@ -635,13 +894,15 @@ export function Hunting() {
             ref={(m) => {
               legs.current[i] = m;
             }}
-            args={[model.leg, undefined, byType[i].length * 4]}
+            args={[
+              model.leg,
+              animalLegMaterial(ANIMAL_TYPES[i]),
+              byType[i].length * 4,
+            ]}
             count={0}
             frustumCulled={false}
             castShadow
-          >
-            <meshStandardMaterial vertexColors roughness={0.96} />
-          </instancedMesh>
+          />
         </group>
       ))}
       {progress.hunting.carcasses
@@ -795,224 +1056,3 @@ export function playRifleShot(ctx: AudioContext): void {
   source.stop(ctx.currentTime + duration);
 }
 
-/** Anatomical forms are baked by species, then reused by every visible instance. */
-export function animalGeometry(type: AnimalType): {
-  body: THREE.BufferGeometry;
-  leg: THREE.BufferGeometry;
-  carcass: THREE.BufferGeometry;
-} {
-  const parts: THREE.BufferGeometry[] = [],
-    feet: THREE.BufferGeometry[] = [];
-  const fur = {
-    buck: "#94704f",
-    deer: "#a87d57",
-    rabbit: "#9b9184",
-    lion: "#b79460",
-    tiger: "#c9914e",
-    zebra: "#dedad0",
-    bat: "#48434c",
-    wolf: "#797f7e",
-  }[type];
-  const add = (geometry: THREE.BufferGeometry, color = fur, target = parts) => {
-    const g = geometry.index ? geometry.toNonIndexed() : geometry;
-    if (g !== geometry) geometry.dispose();
-    g.deleteAttribute("uv");
-    const c = new THREE.Color(color),
-      colors = new Float32Array(g.getAttribute("position").count * 3);
-    for (let i = 0; i < colors.length; i += 3) c.toArray(colors, i);
-    g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    target.push(g);
-  };
-  const small = type === "rabbit",
-    deer = type === "buck" || type === "deer",
-    cat = type === "lion" || type === "tiger";
-  if (type === "bat") {
-    add(ellipsoid([0.16, 0.25, 0.17], [0, 0, 0]));
-    for (const side of [-1, 1]) {
-      const shape = new THREE.Shape();
-      shape.moveTo(0, 0);
-      shape.lineTo(side * 0.35, 0.4);
-      shape.lineTo(side * 1.1, 0.2);
-      shape.quadraticCurveTo(side * 0.65, 0.02, side * 0.7, -0.25);
-      shape.quadraticCurveTo(side * 0.4, -0.05, side * 0.33, -0.4);
-      shape.lineTo(0, -0.2);
-      add(new THREE.ShapeGeometry(shape).rotateX(Math.PI / 2), "#64525e");
-      add(bar([0, 0, 0], [side * 1.1, 0, 0.2], 0.02), "#312d32");
-      add(ellipsoid([0.06, 0.12, 0.04], [side * 0.09, 0.21, 0.1]));
-    }
-  } else {
-    add(
-      ellipsoid(small ? [0.23, 0.27, 0.42] : [0.36, 0.42, 0.82], [
-        0,
-        small ? 0.38 : 1.05,
-        0,
-      ]),
-    );
-    add(
-      ellipsoid(small ? [0.25, 0.28, 0.25] : [0.37, 0.43, 0.39], [
-        0,
-        small ? 0.32 : 1.02,
-        -0.5,
-      ]),
-    );
-    const neckY = deer || type === "zebra" ? 1.45 : small ? 0.56 : 1.06;
-    add(
-      bar(
-        [0, small ? 0.4 : 1, 0.45],
-        [0, neckY, 0.72],
-        small ? 0.11 : deer ? 0.17 : 0.23,
-      ),
-    );
-    const headY = neckY + (deer ? 0.3 : 0.1),
-      headZ = small ? 0.42 : 0.95;
-    if (type === "lion")
-      add(ellipsoid([0.4, 0.46, 0.3], [0, headY, 0.72]), "#735138");
-    add(
-      ellipsoid(small ? [0.16, 0.18, 0.2] : [0.21, 0.25, 0.3], [
-        0,
-        headY,
-        headZ,
-      ]),
-    );
-    add(
-      ellipsoid(
-        [small ? 0.09 : 0.15, 0.1, deer ? 0.25 : 0.16],
-        [0, headY - 0.09, headZ + 0.22],
-      ),
-      cat ? "#d7bd94" : fur,
-    );
-    add(
-      ellipsoid(
-        [0.07, 0.05, 0.055],
-        [0, headY - 0.04, headZ + (deer ? 0.43 : 0.34)],
-      ),
-      "#252620",
-    );
-    for (const side of [-1, 1]) {
-      add(
-        ellipsoid(
-          [0.07, small ? 0.3 : deer ? 0.18 : 0.11, 0.05],
-          [side * 0.17, headY + (small ? 0.32 : 0.24), headZ - 0.07],
-        ),
-      );
-      add(
-        ellipsoid(
-          [0.028, 0.034, 0.035],
-          [side * 0.17, headY + 0.035, headZ + 0.19],
-        ),
-        "#181e18",
-      );
-      if (type === "buck") {
-        add(
-          bar(
-            [side * 0.1, headY + 0.2, headZ - 0.08],
-            [side * 0.4, headY + 0.72, headZ - 0.2],
-            0.028,
-            0.01,
-          ),
-          "#c1ac80",
-        );
-        for (let branch = 0; branch < 3; branch++)
-          add(
-            bar(
-              [
-                side * (0.17 + branch * 0.07),
-                headY + 0.33 + branch * 0.12,
-                headZ - 0.12,
-              ],
-              [
-                side * (0.28 + branch * 0.08),
-                headY + 0.55 + branch * 0.14,
-                headZ + 0.04,
-              ],
-              0.018,
-              0.006,
-            ),
-            "#c1ac80",
-          );
-      }
-    }
-    add(
-      bar(
-        [0, small ? 0.45 : 1.05, -0.65],
-        [0, small ? 0.6 : cat ? 0.65 : 0.85, small ? -0.79 : -1.2],
-        small ? 0.1 : 0.045,
-      ),
-    );
-    if (type === "tiger" || type === "zebra")
-      for (let i = 0; i < 10; i++) {
-        const ring = new THREE.TorusGeometry(1, 0.026, 4, 14)
-          .scale(0.366, 0.43, 0.5)
-          .translate(0, 1.05, -0.55 + i * 0.12);
-        add(ring, "#35342e");
-      }
-    const length = small ? 0.28 : 0.9;
-    add(
-      bar(
-        [0, 0, 0],
-        [0, -length * 0.48, 0.06],
-        small ? 0.07 : 0.068,
-        small ? 0.09 : 0.11,
-      ),
-      fur,
-      feet,
-    );
-    add(
-      bar([0, -length * 0.48, 0.06], [0, -length + 0.06, 0], 0.04, 0.05),
-      fur,
-      feet,
-    );
-    add(
-      rounded(
-        [0.12, 0.09, cat || small ? 0.22 : 0.14],
-        [0, -length + 0.045, 0.04],
-        0.035,
-      ),
-      deer || type === "zebra" ? "#36342b" : fur,
-      feet,
-    );
-  }
-  if (!feet.length) add(ellipsoid([0.01, 0.01, 0.01], [0, 0, 0]), fur, feet);
-  const body = mergeGeometries(parts)!,
-    leg = mergeGeometries(feet)!;
-  [...parts, ...feet].forEach((g) => g.dispose());
-  // One shared merged mesh per species keeps fifty tagged animals to fifty draws.
-  const tagged = [body.clone()];
-  if (type !== "bat")
-    for (let foot = 0; foot < 4; foot++)
-      tagged.push(
-        leg
-          .clone()
-          .translate(
-            (foot % 2 ? 1 : -1) * (small ? 0.16 : 0.25),
-            small ? 0.28 : 0.9,
-            (foot < 2 ? 1 : -1) * (small ? 0.2 : 0.5),
-          ),
-      );
-  const headY =
-    type === "bat"
-      ? 0.12
-      : (deer || type === "zebra" ? 1.45 : small ? 0.56 : 1.06) +
-        (deer ? 0.3 : 0.1) +
-        0.035;
-  const headZ = type === "bat" ? 0.19 : (small ? 0.42 : 0.95) + 0.235;
-  for (const side of [-1, 1])
-    for (const tilt of [-1, 1]) {
-      const x = side * (type === "bat" ? 0.065 : 0.17);
-      add(
-        bar(
-          [x - 0.026, headY - tilt * 0.026, headZ],
-          [x + 0.026, headY + tilt * 0.026, headZ],
-          0.009,
-        ),
-        "#f4ecd0",
-        tagged,
-      );
-    }
-  const carcass = mergeGeometries(tagged)!;
-  tagged.forEach((g) => g.dispose());
-  if (type !== "bat") carcass.rotateZ(Math.PI / 2);
-  carcass.computeBoundingBox();
-  carcass.translate(0, -carcass.boundingBox!.min.y + 0.03, 0);
-  return { body, leg, carcass };
-}

@@ -38,7 +38,9 @@ describe("four-wheeler-3d terrain height", () => {
 
   it("digs the lake below the water line and keeps the land above it", () => {
     expect(heightAt(LAKE.x, LAKE.z)).toBeLessThan(0);
-    expect(heightAt(LAKE.x, LAKE.z)).toBeGreaterThanOrEqual(-6);
+    // The deep sea basin in the middle: 24 m for the submarines (lib/seaCar.ts).
+    expect(heightAt(LAKE.x, LAKE.z)).toBeGreaterThanOrEqual(-24);
+    expect(heightAt(LAKE.x, LAKE.z)).toBeLessThan(-15);
     expect(heightAt(500, 0)).toBeGreaterThan(0);
     expect(heightAt(0, 500)).toBeGreaterThan(0);
     expect(heightAt(-354, 354)).toBeGreaterThan(0);

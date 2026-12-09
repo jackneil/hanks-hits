@@ -40,6 +40,9 @@ const animal = (
   targetSpeed: 0,
   turnIn: 100,
   calledFor: 0,
+  woundedHoursLeft: 0,
+  fleeFor: 0,
+  trail: [],
   alive: true,
 });
 const context = (
@@ -185,7 +188,9 @@ describe("actual hits and trophy ownership", () => {
   it("chooses the first live animal on the ray and rejects behind/off-axis targets", () => {
     const near = animal("buck", 0, 10, "near"),
       far = animal("deer", 0, 20, "far");
-    const behind = animal("wolf", 0, -1, "behind"),
+    // Shots now hit the animal's real shape (snout included), so "behind"
+    // stands far enough back that its nose does not poke past the hunter.
+    const behind = animal("wolf", 0, -3, "behind"),
       aside = animal("lion", 3, 3, "aside");
     const origin = { x: 0, y: 1, z: 0 },
       direction = { x: 0, y: 0, z: 1 };
@@ -218,7 +223,8 @@ describe("actual hits and trophy ownership", () => {
     p.adventure.heldKills = { wolf: 1, bat: 2, buck: 3, deer: 1 };
     const sold = sellHuntingKills(p, point());
     expect(sold.ok).toBe(true);
-    expect(sold.progress.money - p.money).toBe(42000);
+    // wolf $30,000 (Hank), 2 bats $8,000 each, 3 bucks + 1 deer $4,000 each.
+    expect(sold.progress.money - p.money).toBe(62000);
     expect(sold.progress.adventure.trophyCounts.buck).toBe(3);
     expect(sold.progress.adventure.hunting.looseSkulls).toHaveLength(3);
     expect(sold.progress.adventure.collectedSkulls).toBe(0);
@@ -340,5 +346,38 @@ describe("wolf policy", () => {
   });
   it("retains source payout coverage for every species", () => {
     expect(ANIMAL_TYPES).toHaveLength(8);
+  });
+});
+
+// QA: walking into a charging wolf on foot (with your parked ATV still
+// "active") counted as roadkill and gave a free $30,000 wolf.
+describe("roadkill only from a ride you are driving", () => {
+  it("never counts on foot, even with a parked ride still active", async () => {
+    const { canRoadkill } = await import("../lib/hunting");
+    expect(canRoadkill("foot", "atv", 3, 0)).toBe(false);
+    expect(canRoadkill("deck", "atv", 3, 0)).toBe(false);
+    expect(canRoadkill("vehicle", null, 10, 0)).toBe(false);
+  });
+  it("counts when driving a land ride faster than a walk", async () => {
+    const { canRoadkill } = await import("../lib/hunting");
+    expect(canRoadkill("vehicle", "atv", 3, 0)).toBe(true);
+    expect(canRoadkill("vehicle", "atv", 0.2, 0)).toBe(false);
+  });
+  it("counts when flying low, not high", async () => {
+    const { canRoadkill } = await import("../lib/hunting");
+    expect(canRoadkill("aircraft", "heli", 20, 1)).toBe(true);
+    expect(canRoadkill("aircraft", "heli", 20, 40)).toBe(false);
+  });
+});
+
+describe("a shot a tree stopped", () => {
+  it("says something got in the way instead of aim better", async () => {
+    const { blockedMissMessage } = await import("../lib/hunting");
+    const miss = "Missed! Try aiming at the animal's body. 29 bullets left.";
+    expect(blockedMissMessage(miss, true)).toBe(
+      "🌳 Something got in the way! Find a clear shot. 29 bullets left.",
+    );
+    expect(blockedMissMessage(miss, false)).toBe(miss);
+    expect(blockedMissMessage("Got a deer!", true)).toBe("Got a deer!");
   });
 });

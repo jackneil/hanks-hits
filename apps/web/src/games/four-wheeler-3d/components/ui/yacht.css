@@ -1,0 +1,39 @@
+/* The Mega Yacht's button row (components/ui/YachtBar.tsx). */
+.fw-yacht-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom) + 104px);
+  z-index: 31;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: min(92vw, 760px);
+}
+.fw-yacht-bar button {
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 14px;
+  border: 2px solid #f7f3e8cc;
+  background: #12324bf0;
+  color: #fff;
+  font-weight: 800;
+  font-size: 16px;
+  box-shadow: 0 6px 16px #0006;
+}
+.fw-yacht-bar button:active {
+  transform: scale(0.96);
+}
+@media (max-height: 520px) {
+  .fw-yacht-bar {
+    bottom: calc(env(safe-area-inset-bottom) + 58px);
+    max-width: 58vw;
+    gap: 6px;
+  }
+  .fw-yacht-bar button {
+    min-height: 44px;
+    font-size: 14px;
+    padding: 0 10px;
+  }
+}
