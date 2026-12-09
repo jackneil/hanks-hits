@@ -91,7 +91,8 @@ export const LIGHT_RIDE_MASS = 2000;
 export const HEAVY_TOW_DRAG = 0.6;
 
 export function isHeavyTow(rideType: string, trailerType: string | undefined): boolean {
-  return !!trailerType && HEAVY_TRAILERS.has(trailerType) && tuningFor(rideType).mass < LIGHT_RIDE_MASS;
+  // Army ground rides are all heavy machines (and have no driving tuning).
+  return !!trailerType && HEAVY_TRAILERS.has(trailerType) && !isArmyGround(rideType) && tuningFor(rideType).mass < LIGHT_RIDE_MASS;
 }
 
 export const HEAVY_TOW_HINT = "That's a heavy load! Take it slow \u{1F422}";

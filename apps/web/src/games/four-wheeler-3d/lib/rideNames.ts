@@ -1,5 +1,6 @@
 import { OFFERS } from "./catalog";
 import { brandFor, brandName } from "./brands";
+import { militarySpec } from "./armyCatalog";
 
 /**
  * Friendly names for rides, for every list a kid reads: "Can-Am Maverick X3",
@@ -16,6 +17,8 @@ export function rideLabel(type: string): string {
     // The real make and model first: "Ford F-250 Super Duty" (lib/brands.ts).
     brandName(type) ??
     special[type] ??
+    // Army rides by their army name: "Army Jeep (Humvee)", not "Army-humvee".
+    militarySpec(type)?.label ??
     OFFERS.find(
       (o) => o.key === type && ["vehicle", "trailer", "plow"].includes(o.kind),
     )?.label ??

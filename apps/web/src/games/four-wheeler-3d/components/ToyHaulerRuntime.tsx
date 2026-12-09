@@ -6,7 +6,9 @@
  *   "🚗 Drive out" and "📤 Unload" arrive as session actions (the E prompt
  *   and the bar by the back of the trailer, components/ui/ToyHaulerBar.tsx).
  * - With the ramp down, a ride driven all the way into the garage parks in
- *   the next free slot and you hop out behind the trailer.
+ *   the next free slot and you hop out behind the trailer. An army ground
+ *   ride (the Humvee) cannot climb the ramp, so pulling up square to the
+ *   lowered ramp parks it, and it drives out from behind the ramp.
  * - While you drive in, the camera stays under the garage roof.
  */
 import { useEffect, useRef } from "react";
@@ -16,6 +18,7 @@ import { useFourWheeler3dStore } from "../lib/store";
 import { heightAt } from "../lib/terrain";
 import type { AdventureProgress, FleetVehicle } from "../lib/adventureTypes";
 import {
+  atRampFoot,
   byTheVault,
   FLOOR_Y,
   inGarage,
@@ -41,6 +44,7 @@ import {
   type VaultAction,
 } from "../lib/toyHauler";
 import { rideLabel } from "../lib/rideNames";
+import { isArmyGround } from "../lib/armyCatalog";
 import { trailerTransforms } from "../lib/activitiesSession";
 import { haulerPoses } from "./ToyHaulerModel";
 import { boardVehicle } from "./AdventureRuntime";
@@ -181,7 +185,9 @@ export function ToyHaulerRuntime() {
       }
       if (command === "driveout") {
         if (store.mode !== "foot") return store.setHint("Hop off first, then pick a ride to drive out.");
-        const r = unloadToyHauler(a, hauler.id, payload.ride, pose, "slot");
+        // An army ride cannot drive down the ramp (it drives on the ground
+        // only), so it is set down behind the ramp, ready to drive off.
+        const r = unloadToyHauler(a, hauler.id, payload.ride, pose, isArmyGround(a.fleet[payload.ride]?.type ?? "") ? "ramp" : "slot");
         if (!r.ok) return store.setHint(r.message);
         store.updateProgress((p) => ({ ...p, adventure: r.adventure }));
         leaving.add(payload.ride);
@@ -226,14 +232,16 @@ export function ToyHaulerRuntime() {
       if (!pose || Math.abs(me.x - pose.x) > 20 || Math.abs(me.z - pose.z) > 20) continue;
       const at = worldToHauler(pose, me.x, me.y, me.z, here.current);
       const inside = inGarage(at),
-        ramp = onRampOrDoorway(at);
+        ramp = onRampOrDoorway(at),
+        // Army ground rides cannot climb the ramp: pulling up to it is driving in.
+        atRamp = isArmyGround(ride.type) && vaultOf(id) === "ramp" && atRampFoot(at, rideSize(ride.type).length / 2, me.heading - pose.heading, me.speed);
       if (inside || ramp) toyHaulerCamera.pose = pose;
       // Driving out: free to park again once it is off the ramp.
       if (leaving.has(ride.id)) {
-        if (!inside && !ramp) leaving.delete(ride.id);
+        if (!inside && !ramp && !atRamp) leaving.delete(ride.id);
         continue;
       }
-      if (vaultOf(id) !== "ramp" || !(inside || ramp)) continue;
+      if (vaultOf(id) !== "ramp" || !(inside || ramp || atRamp)) continue;
       const text = cantLoad(a, hauler, ride.type);
       if (text) {
         const now = performance.now();
@@ -244,7 +252,7 @@ export function ToyHaulerRuntime() {
         continue;
       }
       // rideSize: army rides (the Humvee) have their own size, no driving tuning.
-      if (!parkedInside(at, rideSize(ride.type).length / 2, me.speed)) continue;
+      if (!atRamp && !parkedInside(at, rideSize(ride.type).length / 2, me.speed)) continue;
       const r = loadToyHauler(a, id, ride.id);
       store.setHint(r.message);
       if (!r.ok) continue;
