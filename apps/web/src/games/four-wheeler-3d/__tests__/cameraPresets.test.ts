@@ -12,7 +12,7 @@ import {
 } from "../lib/cameraPresets";
 const target = () => ({ x: 0, y: 0, z: 0 });
 describe("the complete original camera catalog", () => {
-  it("retains all ten original view names and zoom strengths, with a comfortable 3D default", () => {
+  it("retains all ten original view names and zoom strengths, plus first person, with a comfortable 3D default", () => {
     expect(CAMERA_PRESETS.map((p) => p.name)).toEqual([
       "Top-Down",
       "Close",
@@ -24,8 +24,9 @@ describe("the complete original camera catalog", () => {
       "Action",
       "Wide",
       "Super Zoom",
+      "Rider Eyes",
     ]);
-    expect(CAMERA_PRESETS.map((p) => p.zoom)).toEqual([
+    expect(CAMERA_PRESETS.slice(0, 10).map((p) => p.zoom)).toEqual([
       1, 1.5, 0.7, 0.5, 1.1, 1.4, 0.9, 1.7, 0.6, 2,
     ]);
     expect(cameraPreset(DEFAULT_CAMERA_PRESET).name).toBe("Oblique");
@@ -33,11 +34,11 @@ describe("the complete original camera catalog", () => {
   it("cycles every view once and wraps, including malformed older session indices", () => {
     let index = 0;
     const visited = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < CAMERA_PRESETS.length; i++) {
       visited.push(index);
       index = cycleCameraPreset(index);
     }
-    expect(new Set(visited).size).toBe(10);
+    expect(new Set(visited).size).toBe(CAMERA_PRESETS.length);
     expect(index).toBe(0);
     expect(cycleCameraPreset(-1)).toBe(0);
     expect(cameraPreset(NaN)).toEqual(CAMERA_PRESETS[4]);

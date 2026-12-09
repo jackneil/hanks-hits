@@ -12,6 +12,13 @@
  */
 
 import { WORLD } from "./constants";
+import {
+  ARMY_BUCKYS_STORE_WORLD,
+  BUCKYS_STORE_WORLD,
+  MUDDYS_STORE_WORLD,
+} from "./buckys";
+import { MUD_DEALER } from "./mudfest";
+import { RV_TOWN_DOOR } from "./rvTownData";
 
 /** A flat world position. The ground height comes from `terrain.heightAt`. */
 export type Vec2 = { x: number; z: number };
@@ -36,6 +43,21 @@ export const hubBounds: Rect = {
   maxZ: 14,
 };
 
+/**
+ * The invisible force field around the base. Wild animals can never cross it,
+ * so every hub building stays about 100 feet (30 m) clear of them. People,
+ * the dog, vehicles and roads pass straight through - it only stops wildlife.
+ */
+export const ANIMAL_FIELD_MARGIN = 30;
+
+/** `hubBounds` grown by the force field margin on all four sides. */
+export const animalFieldBounds: Rect = {
+  minX: hubBounds.minX - ANIMAL_FIELD_MARGIN,
+  maxX: hubBounds.maxX + ANIMAL_FIELD_MARGIN,
+  minZ: hubBounds.minZ - ANIMAL_FIELD_MARGIN,
+  maxZ: hubBounds.maxZ + ANIMAL_FIELD_MARGIN,
+};
+
 /** Named single spots. Sizes are only given where something needs one. */
 export const LANDMARKS = {
   lake: { x: LAKE.x, z: LAKE.z },
@@ -54,15 +76,22 @@ export const LANDMARKS = {
   flyStore: { x: -429, z: -63 },
   anyStore: { x: -448, z: -44 },
   bikeStore: { x: -443, z: -63 },
+  // East of the farm taxi lane, in front of the barn and cow pen: open ground
+  // with room for a combine and a big tractor on display pads.
+  farmDealer: { x: -385, z: -92 },
   bucketShop: { x: -443, z: -94 },
   standStore: { x: -461, z: -14 },
   saddleShop: { x: -462, z: -65 },
-  carWash: { x: -496, z: -65 },
+  carWash: { x: -508, z: -65 },
 
   // Home and the farm.
   house: { x: -485, z: -1 },
   dogHouse: { x: -480, z: -22 },
   customGarage: { x: -499, z: -22 },
+  // The grain elevator (sell point) on the west edge, facing the fields, and
+  // the farm silo on the open ground west of the barn (lib/fields.ts).
+  grainElevator: { x: -513, z: -42 },
+  farmSilo: { x: -460, z: -104 },
 
   // Water and air.
   dockLand: { x: -373, z: 0 },
@@ -70,6 +99,18 @@ export const LANDMARKS = {
   hydrant: { x: -371, z: 8 },
   helipad: { x: -384, z: -59 },
   launchPad: { x: -381, z: -61 },
+
+  // Bucky's travel center, out on the northwest road (lib/buckys.ts). This
+  // is the middle of the store, where the checkout answers.
+  buckys: BUCKYS_STORE_WORLD,
+  // The camo Bucky's inside the army base.
+  buckysArmy: ARMY_BUCKYS_STORE_WORLD,
+  // Mudfest Row (lib/mudfest.ts): Muddy's store and the mud truck dealer's
+  // sales office (its lot is drawn by components/MudfestRow.tsx).
+  muddys: MUDDYS_STORE_WORLD,
+  mudDealer: { x: MUD_DEALER.x + 8, z: MUD_DEALER.z },
+  // RV Town's sales office door, by the Mudfest campground (lib/rvTownData.ts).
+  rvTown: RV_TOWN_DOOR,
 } as const;
 
 export type LandmarkId = keyof typeof LANDMARKS;
@@ -257,6 +298,16 @@ export function insideHub(x: number, z: number): boolean {
     x <= hubBounds.maxX &&
     z >= hubBounds.minZ &&
     z <= hubBounds.maxZ
+  );
+}
+
+/** True when a point is inside the invisible animal force field. */
+export function insideAnimalField(x: number, z: number): boolean {
+  return (
+    x >= animalFieldBounds.minX &&
+    x <= animalFieldBounds.maxX &&
+    z >= animalFieldBounds.minZ &&
+    z <= animalFieldBounds.maxZ
   );
 }
 

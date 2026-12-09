@@ -1,4 +1,6 @@
 "use client";
+import { RvRentals } from "./RvRentals";
+import { keyBelongsToTarget } from "@/shared/lib/keyboardTarget";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
@@ -12,64 +14,201 @@ import { useFourWheeler3dStore } from "../lib/store";
 import { useAdventureSession } from "../lib/adventureSession";
 import { useGameContext } from "../lib/gameContext";
 import { heightAt } from "../lib/terrain";
+import { liveShelters, underShelter } from "../lib/rvExtras";
 import { LANDMARKS, WONDERLAND } from "../lib/landmarks";
+import { mudGrip } from "../lib/parts";
 import {
   advanceTrailer,
   mergeActivitiesSnapshot,
   createActivitiesProgress,
-  inMud,
   loadOrUnload,
-  MUD_PATCHES,
   mowSwath,
   NOZZLE,
   PLAY_LOCATIONS,
   regrowGrass,
   scrapeSnow,
   toggleHitch,
+  isHitchEcho,
+  trailerBehind,
+  withLiveRide,
   YARD_PROPS,
+  canClaimToday,
+  claimToday,
+  plaqueLine,
+  seesawTilt,
+  shotResult,
   type ActivitiesProgress,
 } from "../lib/activities";
+import { cutGrassChunk } from "../lib/grass";
+import { hitchedMower, mowerCuts, mowerSwitch } from "../lib/mowerSwitch";
+import { mowCut } from "../lib/harvestFx";
+import { PLAY_TOYS } from "../lib/interactions";
 import {
   resetActivitiesSession,
+  setYardEffect,
   trailerTransforms,
+  trailerSnap,
   useActivitiesSession,
 } from "../lib/activitiesSession";
 import { tuningFor } from "../lib/vehicles";
 import type { FleetVehicle } from "../lib/adventureTypes";
 import { YardProp } from "./YardProp";
+import { CarWashRuntime } from "./CarWash";
+import { SnowField } from "./SnowField";
+import { DeepMud } from "./DeepMud";
+import { Mudfest } from "./Mudfest";
+import { resetStuck, unstick } from "../lib/stuck";
+import {
+  HILL_HINTS,
+  hillWinch,
+  hookUp,
+  resetHillWinch,
+  pressTower,
+  winchEnd,
+} from "../lib/hillWinch";
+import { HILL_HOOK_POST } from "../lib/mudfest";
+import { liveTraction, mudLedger, stepMud } from "../lib/mud";
+import { nearestWashDistance, resetWash, washLive } from "../lib/carWash";
+import { driveSurfaceAt } from "../lib/surface";
+import { waterDepthAt } from "../lib/water";
+import { JUMP_RAMPS } from "../lib/jumpRamps";
 
 const dist = (a: { x: number; z: number }, b: { x: number; z: number }) =>
   Math.hypot(a.x - b.x, a.z - b.z);
-const RAMPS = Array.from({ length: 84 }, (_, i) => {
-  const angle = i * 2.3999632297,
-    radius = 490 + (i % 13) * 110;
-  return {
-    x: Math.sin(angle) * radius,
-    z: Math.cos(angle) * radius,
-    heading: angle + Math.PI / 2,
-  };
-});
+// The jump ramps' spots live in lib/jumpRamps.ts (so placement tests can see them).
+const RAMPS = JUMP_RAMPS;
 const WEDGE = new Float32Array([
   -2.5, 0, -5, 2.5, 0, -5, -2.5, 0, 5, 2.5, 0, 5, -2.5, 2.2, 5, 2.5, 2.2, 5,
 ]);
 const REQUEST = (name: string, payload?: string) =>
   useAdventureSession.getState().requestAction(`activity:${name}`, payload);
 
+type GameStore = ReturnType<typeof useFourWheeler3dStore.getState>;
+type AdventureSessionState = ReturnType<typeof useAdventureSession.getState>;
+/**
+ * Every yard toy does one short, forgiving thing when you press E beside it.
+ * Nothing here can fail hard: the worst outcome is a friendly "try again".
+ */
+function playYardToy(
+  kind: string,
+  spot: { id: string; x: number; z: number },
+  store: GameStore,
+  s: AdventureSessionState,
+) {
+  const ground = heightAt(spot.x, spot.z),
+    hint = (message: string) => store.setHint(message);
+  // Pickings reset with the game day so a kid cannot stand here farming cash.
+  const claimDaily = (message: string, reward: number) => {
+    const day = store.progress.day,
+      claims = useActivitiesSession.getState().claims;
+    if (!canClaimToday(claims, spot.id, day))
+      return hint("All picked for today. Come back tomorrow!");
+    useActivitiesSession.setState({ claims: claimToday(claims, spot.id, day) });
+    store.addMoney(reward);
+    hint(message);
+  };
+  if (kind === "trampoline") {
+    useActivitiesSession.setState({ impulse: { x: 0, y: 7.4, z: 0 } });
+    return hint("BOING! Press again to keep bouncing.");
+  }
+  if (kind === "hay") {
+    useActivitiesSession.setState({ impulse: { x: 0, y: 5, z: 0 } });
+    return hint("Poof! Hay everywhere.");
+  }
+  if (kind === "hoop" || kind === "goal") {
+    const shot = shotResult(kind, Math.random());
+    setYardEffect(spot.id, "shot", 1.2);
+    if (shot.reward) store.addMoney(shot.reward);
+    return hint(shot.message);
+  }
+  if (kind === "seesaw") {
+    useActivitiesSession.setState({ seesawRemaining: 4, seesawId: spot.id });
+    s.relocate({ x: spot.x - 1.6, y: ground + 1.15, z: spot.z });
+    return hint("Weee! Up and down.");
+  }
+  if (kind === "picnic" || kind === "umbrella") {
+    useActivitiesSession.setState({ sitRemaining: 3, sitId: spot.id });
+    return hint(
+      kind === "picnic" ? "Yum! Picnic time." : "Nice and cool in the shade.",
+    );
+  }
+  if (kind === "castle") {
+    s.relocate({ x: spot.x, y: ground + 0.9, z: spot.z });
+    useActivitiesSession.setState({ impulse: { x: 0, y: 4.5, z: 0 } });
+    return hint("Boing! You are king of the castle!");
+  }
+  if (kind === "sandbox") {
+    const built = useActivitiesSession.getState().sandcastles;
+    if (built.includes(spot.id))
+      return hint("Your sandcastle is already standing. It looks great!");
+    useActivitiesSession.setState({ sandcastles: [...built, spot.id] });
+    return hint("Nice sandcastle!");
+  }
+  if (kind === "campfire") {
+    setYardEffect(spot.id, "flare", 5);
+    return hint("Toasty! Marshmallow time.");
+  }
+  if (kind === "bbq") {
+    setYardEffect(spot.id, "smoke", 4);
+    // A burger off the grill takes the edge off being hungry.
+    store.updateProgress((p) => ({ ...p, hunger: Math.max(0, p.hunger - 20) }));
+    return hint("Sizzle! Burgers are up.");
+  }
+  if (kind === "lemonade") {
+    if (store.progress.money < 5)
+      return hint("Lemonade costs $5. Go earn a little first!");
+    store.addMoney(-5);
+    return hint("Ahh, ice cold lemonade!");
+  }
+  if (kind === "fountain") {
+    if (store.progress.money < 1)
+      return hint("You need $1 to toss in the fountain.");
+    store.addMoney(-1);
+    setYardEffect(spot.id, "splash", 1.5);
+    return hint("Plink! Make a wish.");
+  }
+  if (kind === "statue") return hint(plaqueLine(Math.random()));
+  if (kind === "windmill") {
+    setYardEffect(spot.id, "spin", 5);
+    return hint("Whirrr! The blades are really flying.");
+  }
+  if (kind === "scarecrow") {
+    setYardEffect(spot.id, "wobble", 1.5);
+    return hint("High five! He is all straw, but he tried.");
+  }
+  if (kind === "garden") return claimDaily("Fresh tomato! +$3", 3);
+  if (kind === "pumpkins") return claimDaily("Big orange pumpkin! +$4", 4);
+  if (kind === "coop") return claimDaily("Three fresh eggs! +$5", 5);
+  if (kind === "treehouse") {
+    if (useActivitiesSession.getState().perchId === spot.id) {
+      useActivitiesSession.setState({ perchId: null });
+      s.relocate({ x: spot.x, y: ground + 0.2, z: spot.z + 4 });
+      return hint("Climbed back down.");
+    }
+    useActivitiesSession.setState({ perchId: spot.id });
+    s.relocate({ x: spot.x, y: ground + 2.45, z: spot.z + 1.3 });
+    return hint("Up in the treehouse! Press again to climb down.");
+  }
+  return hint("Nothing happens. Try another toy!");
+}
 export function useActivitiesRuntime() {
   const { playerPos, playerQuat, playerSpeedRef } = useGameContext();
   const trailers = useRef(new Map<string, FleetVehicle>()),
-    mud = useRef(new Map<string, number>()),
     pending = useRef<ActivitiesProgress | null>(null);
   const timer = useRef(0),
     simulation = useRef(0),
     lastHour = useRef(-1),
-    trampolineCooldown = useRef(0);
+    toldAboutTallGrass = useRef(false),
+    trampolineCooldown = useRef(0),
+    mowerSeen = useRef<string | null>(null);
   const liveHeading = useRef(new THREE.Euler());
   const air = useRef({ time: 0, height: 0 });
   const flush = useRef(() => {});
+  // When the last hitch happened (performance.now ms), for isHitchEcho.
+  const hitchedAt = useRef(-Infinity);
   useEffect(() => {
     const persist = () => {
-      if (!pending.current && !trailers.current.size && !mud.current.size)
+      if (!pending.current && !trailers.current.size && !mudLedger.size)
         return;
       useFourWheeler3dStore.getState().updateProgress((p) => {
         const fleet = { ...p.adventure.fleet };
@@ -80,7 +219,7 @@ export function useActivitiesRuntime() {
               position: v.position,
               heading: v.heading,
             };
-        for (const [id, amount] of mud.current)
+        for (const [id, amount] of mudLedger.entries())
           if (fleet[id]) fleet[id] = { ...fleet[id], mud: amount };
         let feeders = p.adventure.feeders;
         for (const trailer of trailers.current.values()) {
@@ -111,13 +250,18 @@ export function useActivitiesRuntime() {
         };
       });
       pending.current = null;
-      mud.current.clear();
+      mudLedger.clear();
     };
     flush.current = persist;
+    // The car wash saves the clean ride right away when it finishes.
+    mudLedger.setFlusher(persist);
     const unactivity = useActivitiesSession.subscribe((s, p) => {
       if (s.generation !== p.generation) {
         trailers.current.clear();
-        mud.current.clear();
+        mudLedger.clear();
+        resetWash();
+        resetStuck();
+        resetHillWinch();
         pending.current = null;
         timer.current = 0;
         simulation.current = 0;
@@ -155,12 +299,16 @@ export function useActivitiesRuntime() {
         useActivitiesSession.setState({ liveActivities: next.activities });
         store.setHint(message);
       };
-      if (name === "hitch") {
+      // One tap that arrives twice must not hitch and then unhitch at once.
+      if (name === "hitch" && !isHitchEcho(Boolean(active?.hitch), performance.now() - hitchedAt.current)) {
+        // Hitch from where the ride really is (the saved spot lags behind).
         const result = toggleHitch(
-          a,
+          withLiveRide(a, store.mode === "vehicle" ? pos : null),
           store.mode === "vehicle" ? a.activeVehicleId : null,
         );
         update(result.adventure, result.message);
+        if (!active?.hitch && result.adventure.fleet[active?.id ?? ""]?.hitch)
+          hitchedAt.current = performance.now();
         trailers.current.clear();
         trailerTransforms.clear();
       }
@@ -180,16 +328,18 @@ export function useActivitiesRuntime() {
         }
       }
       if (name === "mower") {
-        if (!active?.hitch || a.fleet[active.hitch]?.type !== "mower")
+        if (!hitchedMower(a, store.mode))
           return store.setHint("Hitch the mower first.");
+        // "on"/"off" from the button says what it showed; a plain toggle otherwise.
+        const payload = s.action.payload,
+          want = payload === "on" ? true : payload === "off" ? false : !a.activities.mowerOn;
+        if (want === a.activities.mowerOn) return;
+        mowerSeen.current = hitchedMower(a, store.mode);
         update(
-          {
-            ...a,
-            activities: { ...a.activities, mowerOn: !a.activities.mowerOn },
-          },
-          a.activities.mowerOn
-            ? "Mower stopped."
-            : "Mower running. Drive across the grass.",
+          { ...a, activities: { ...a.activities, mowerOn: want } },
+          want
+            ? "🌱 Mower on! Drive across the grass to mow it."
+            : "🛑 Mower off. You aren't mowing anymore.",
         );
       }
       if (name === "plow") {
@@ -223,13 +373,36 @@ export function useActivitiesRuntime() {
       if (name === "spray-stop")
         useActivitiesSession.setState({ spraying: false });
       if (name === "wash") {
-        if (!active || dist(pos, LANDMARKS.carWash) > 5)
-          return store.setHint("Drive through the car wash.");
-        const fleet = { ...a.fleet, [active.id]: { ...active, mud: 0 } };
-        if (active.hitch && fleet[active.hitch])
-          fleet[active.hitch] = { ...fleet[active.hitch], mud: 0 };
-        update({ ...a, fleet }, "Vehicle and trailer washed.");
-        useActivitiesSession.setState({ sprayBurst: 1 });
+        if (!active || store.mode !== "vehicle")
+          return store.setHint("🫧 Drive your ride into the car wash.");
+        if (nearestWashDistance(pos.x, pos.z) > 12)
+          return store.setHint("🫧 Drive to the car wash first.");
+        // The wash runtime (components/CarWash.tsx) runs the real cycle.
+        washLive.request = true;
+      }
+      if (name === "hill-winch") {
+        // Mudfest's hill winch (lib/hillWinch.ts): hook on at the bottom
+        // post, or send the hook back down from the tower on top.
+        const end = winchEnd(s.action.payload ?? "");
+        if (end && end !== "post") {
+          // The tower on top: Drop to the end, Attach, then Winch up.
+          const said = pressTower(
+            end,
+            a.fleet,
+            a.activeVehicleId,
+            store.mode === "vehicle" ? a.activeVehicleId : null,
+          );
+          if (said) store.setHint(said);
+          return;
+        }
+        if (store.mode !== "vehicle" || !active)
+          return store.setHint(HILL_HINTS.needRide);
+        if (dist(pos, HILL_HOOK_POST) > 12)
+          return store.setHint(HILL_HINTS.hookSent);
+        // A ride bogged in the mud at the bottom comes free on the cable.
+        unstick(active.id);
+        hookUp(active.id);
+        store.setHint(HILL_HINTS.hooked);
       }
       if (name === "fill") {
         if (active?.type !== "firetruck" || dist(pos, LANDMARKS.hydrant) > 9.73)
@@ -301,13 +474,34 @@ export function useActivitiesRuntime() {
           store.setHint("Swinging! You will hop off in six seconds.");
         }
       }
+      if (name.startsWith("toy-")) {
+        const kind = name.slice(4),
+          toy = PLAY_TOYS[kind];
+        const spot =
+          PLAY_LOCATIONS.find(
+            (p) => p.id === s.action?.payload && p.kind === kind,
+          ) ??
+          PLAY_LOCATIONS.filter((p) => p.kind === kind).sort(
+            (l, r) => dist(l, pos) - dist(r, pos),
+          )[0];
+        if (
+          store.mode !== "foot" ||
+          !toy ||
+          !spot ||
+          dist(pos, spot) > toy.range
+        )
+          return store.setHint("Walk closer to play with this.");
+        s.openPanel(null);
+        playYardToy(kind, spot, store, s);
+      }
     });
     const key = (e: KeyboardEvent) => {
       if (
         e.code !== "KeyT" ||
         e.repeat ||
-        (e.target instanceof HTMLElement &&
-          e.target.closest("input,textarea,button,select,[contenteditable]"))
+        // Text boxes keep every key; a focused button keeps only Enter and
+        // Space. T still hitches right after tapping a HUD button.
+        keyBelongsToTarget(e)
       )
         return;
       if (
@@ -333,6 +527,7 @@ export function useActivitiesRuntime() {
       window.removeEventListener("keydown", key);
       document.removeEventListener("visibilitychange", hidden);
       persist();
+      mudLedger.setFlusher(null);
       resetActivitiesSession();
     };
   }, []);
@@ -388,6 +583,51 @@ export function useActivitiesRuntime() {
         store.setHint("That was fun! Back on your feet.");
       }
     }
+    if (local.seesawRemaining > 0) {
+      const remaining = Math.max(0, local.seesawRemaining - dt);
+      useActivitiesSession.setState({ seesawRemaining: remaining });
+      const spot = PLAY_LOCATIONS.find((p) => p.id === local.seesawId);
+      if (spot)
+        s.relocate({
+          x: spot.x - 1.6,
+          y: heightAt(spot.x, spot.z) + 1.15 - seesawTilt(remaining) * 1.6,
+          z: spot.z,
+        });
+      if (!remaining) {
+        useActivitiesSession.setState({ seesawId: null });
+        store.setHint("Weee! Time to hop off.");
+      }
+    }
+    if (local.sitRemaining > 0) {
+      const remaining = Math.max(0, local.sitRemaining - dt);
+      useActivitiesSession.setState({ sitRemaining: remaining });
+      const spot = PLAY_LOCATIONS.find((p) => p.id === local.sitId);
+      if (spot) {
+        const bench =
+          spot.kind === "picnic"
+            ? { x: 0, y: 0.62, z: 0.95 }
+            : { x: 1.2, y: 0.1, z: 0 };
+        s.relocate({
+          x: spot.x + bench.x,
+          y: heightAt(spot.x, spot.z) + bench.y,
+          z: spot.z + bench.z,
+        });
+      }
+      if (!remaining) {
+        useActivitiesSession.setState({ sitId: null });
+        store.setHint("Back on your feet.");
+      }
+    }
+    if (local.perchId) {
+      // Walking or falling off the treehouse deck ends the climb on its own.
+      const spot = PLAY_LOCATIONS.find((p) => p.id === local.perchId);
+      if (
+        !spot ||
+        dist(pos, spot) > 6 ||
+        pos.y < heightAt(spot.x, spot.z) + 1.2
+      )
+        useActivitiesSession.setState({ perchId: null });
+    }
     trampolineCooldown.current = Math.max(0, trampolineCooldown.current - dt);
     const tramp = YARD_PROPS.find((p) => p.kind === "trampoline")!;
     if (
@@ -417,7 +657,11 @@ export function useActivitiesRuntime() {
             heading,
             position: { x: pos.x, y: pos.y, z: pos.z },
           },
-          next = advanceTrailer(car, source, dt);
+          // Just righted: lined up behind the hitch at once (lib/activitiesSession.ts).
+          next = trailerSnap.pending
+            ? trailerBehind(car, source, heading)
+            : advanceTrailer(car, source, dt);
+        trailerSnap.pending = false;
         next.position.y = heightAt(next.position.x, next.position.z) + 0.6;
         trailers.current.set(next.id, next);
         trailerTransforms.set(next.id, {
@@ -433,6 +677,14 @@ export function useActivitiesRuntime() {
     simulation.current = 0;
     let act = pending.current ?? a.activities ?? createActivitiesProgress(),
       changed = false;
+    // The mower starts off when hitched and turns off when unhitched or you hop off.
+    const mowerNow = hitchedMower(a, store.mode);
+    const mowerOn = mowerSwitch(mowerSeen.current, mowerNow, act.mowerOn);
+    mowerSeen.current = mowerNow;
+    if (mowerOn !== act.mowerOn) {
+      act = { ...act, mowerOn };
+      changed = true;
+    }
     const hour = (store.progress.day - 1) * 24 + store.clock;
     if (Math.floor(hour) !== lastHour.current) {
       lastHour.current = Math.floor(hour);
@@ -442,27 +694,68 @@ export function useActivitiesRuntime() {
         changed = true;
       }
     }
-    const washing =
-      active && store.mode === "vehicle" && dist(pos, LANDMARKS.carWash) < 5;
+    // Mud builds up from what the tires are on (lib/mud.ts). The car wash
+    // owns the mud while it runs, so nothing piles back on mid-wash.
+    const washing = washLive.state.phase === "washing";
     if (active && store.mode === "vehicle") {
-      let amount = mud.current.get(active.id) ?? active.mud;
-      if (inMud(pos.x, pos.z) && Math.abs(speed) > 0.5)
-        amount = Math.min(1, amount + step * 1.5);
-      if (washing) amount = Math.max(0, amount - step * 2.1);
-      if (amount !== active.mud) mud.current.set(active.id, amount);
+      // Parked under an RV awning, the rain doesn't wash the ride (lib/rvExtras.ts).
+      const weather =
+        store.progress.weather === "rainy" &&
+        underShelter(liveShelters(store.progress.adventure.fleet, heightAt), pos.x, heightAt(pos.x, pos.z) + 0.5, pos.z)
+          ? "sunny"
+          : store.progress.weather;
+      if (!washing) {
+        const now = mudLedger.get(active.id) ?? active.mud;
+        const amount = stepMud(now, {
+          dt: step,
+          speed,
+          surface: driveSurfaceAt(pos.x, pos.z),
+          wheelspin: liveTraction.wheelspin,
+          waterDepth: waterDepthAt(pos.x, pos.z),
+          weather,
+          // Mud tires sling the goo off, so it cakes on at half speed.
+          cake: mudGrip(active),
+        });
+        mudLedger.set(active.id, amount, active.mud);
+      }
       const trailer = active.hitch ? trailers.current.get(active.hitch) : null;
       if (trailer) {
-        let dirt = mud.current.get(trailer.id) ?? trailer.mud;
-        if (
-          inMud(trailer.position.x, trailer.position.z) &&
-          Math.abs(speed) > 0.5
-        )
-          dirt = Math.min(1, dirt + step * 1.5);
-        if (washing) dirt = Math.max(0, dirt - step * 2.1);
-        if (dirt !== trailer.mud) mud.current.set(trailer.id, dirt);
-        if (trailer.type === "mower" && act.mowerOn && Math.abs(speed) > 0.3) {
+        if (!washing) {
+          const now = mudLedger.get(trailer.id) ?? trailer.mud;
+          const dirt = stepMud(now, {
+            dt: step,
+            speed,
+            surface: driveSurfaceAt(trailer.position.x, trailer.position.z),
+            waterDepth: waterDepthAt(trailer.position.x, trailer.position.z),
+            weather,
+          });
+          mudLedger.set(trailer.id, dirt, trailer.mud);
+        }
+        if (trailer.id === mowerNow && mowerCuts(mowerNow, act.mowerOn, speed)) {
           act = { ...act, cutGrass: mowSwath(act.cutGrass, trailer, hour) };
+          // A grass windrow behind the deck, FS25 style (lib/harvestFx.ts).
+          mowCut(trailer.position.x, trailer.position.z, trailer.heading);
           changed = true;
+          // The tall grass is per chunk, so this only writes once a chunk a day.
+          const live = useFourWheeler3dStore.getState();
+          const mowed = cutGrassChunk(
+            live.progress.adventure.grassCutDay,
+            trailer.position.x,
+            trailer.position.z,
+            live.progress.day,
+          );
+          if (mowed !== live.progress.adventure.grassCutDay) {
+            live.updateProgress((p) => ({
+              ...p,
+              adventure: { ...p.adventure, grassCutDay: mowed },
+            }));
+            if (!toldAboutTallGrass.current) {
+              toldAboutTallGrass.current = true;
+              live.setHint(
+                "You cut the tall grass! It grows back a little every day.",
+              );
+            }
+          }
         }
       }
       if (
@@ -480,13 +773,7 @@ export function useActivitiesRuntime() {
           );
       }
     }
-    if (local.nozzle && local.spraying)
-      for (const v of Object.values(a.fleet))
-        if (v.parked && dist(pos, v.position) < 6.12) {
-          const amount = mud.current.get(v.id) ?? v.mud;
-          if (amount > 0)
-            mud.current.set(v.id, Math.max(0, amount - step * 1.2));
-        }
+    // The hose rinses whatever it points at (components/CarWash.tsx).
     if (store.progress.weather !== "snowy" && act.snowPiles.length) {
       act = {
         ...act,
@@ -632,47 +919,68 @@ function PlayBall({ kind }: { kind: "goal" | "hoop" }) {
     </RigidBody>
   );
 }
+/**
+ * The hose stream (and the fire truck's burst): a steady arc of water out of
+ * the nozzle in the kid's hand that fans out, falls under gravity and breaks
+ * into spray where it lands.
+ */
+const STREAM = 96;
 function WaterSpray() {
   const ref = useRef<THREE.InstancedMesh>(null),
-    { playerPos, playerQuat } = useGameContext();
+    { playerPos, playerQuat } = useGameContext(),
+    dummy = useMemo(() => new THREE.Object3D(), []),
+    euler = useMemo(() => new THREE.Euler(), []);
   useFrame(({ clock }) => {
     const m = ref.current;
     if (!m) return;
-    const s = useActivitiesSession.getState(),
-      store = useFourWheeler3dStore.getState();
-    const wash =
-      store.mode === "vehicle" &&
-      dist(playerPos.current, LANDMARKS.carWash) < 5;
-    const on = s.spraying || s.sprayBurst > 0 || wash;
+    const s = useActivitiesSession.getState();
+    const on = s.spraying || s.sprayBurst > 0;
     m.visible = on;
     if (!on) return;
-    const heading = new THREE.Euler().setFromQuaternion(
-        playerQuat.current,
-        "YXZ",
-      ).y,
-      obj = new THREE.Object3D();
-    for (let i = 0; i < 32; i++) {
-      const t = (clock.elapsedTime * 1.8 + i / 32) % 1,
-        d = 1 + t * 6;
-      obj.position.set(
-        playerPos.current.x + Math.sin(heading) * d + Math.sin(i * 7) * t,
-        playerPos.current.y + 1 + t - t * t * 2,
-        playerPos.current.z + Math.cos(heading) * d + Math.cos(i * 7) * t,
-      );
-      obj.scale.setScalar(0.03 + t * 0.07);
-      obj.updateMatrix();
-      m.setMatrixAt(i, obj.matrix);
+    const heading = euler.setFromQuaternion(playerQuat.current, "YXZ").y,
+      fx = Math.sin(heading),
+      fz = Math.cos(heading),
+      // The nozzle sits in the right hand, a little ahead of the body.
+      ox = playerPos.current.x + fx * 0.6 - fz * 0.35,
+      oy = playerPos.current.y + 0.15,
+      oz = playerPos.current.z + fz * 0.6 + fx * 0.35,
+      ground = heightAt(ox, oz);
+    for (let i = 0; i < STREAM; i++) {
+      const seed = Math.sin(i * 91.7) * 0.5 + 0.5;
+      const t = ((clock.elapsedTime * 2.2 + i / STREAM) % 1) * 0.75;
+      // About 9 m/s out of the nozzle, angled a little up, then gravity.
+      const spread = t * t * 1.6,
+        side = Math.sin(i * 7.3) * spread,
+        lift = Math.cos(i * 5.1) * spread * 0.5;
+      const d = t * 9;
+      let y = oy + t * 1.6 - 4.9 * t * t + lift;
+      const x = ox + fx * d + -fz * side,
+        z = oz + fz * d + fx * side;
+      // Landed drops burst into a low splash instead of sinking in.
+      const landed = y < ground + 0.05;
+      if (landed) y = ground + 0.05 + seed * 0.25;
+      dummy.position.set(x, y, z);
+      dummy.lookAt(x + fx * 9, y + 1.6 - 9.8 * t, z + fz * 9);
+      const size = landed ? 0.05 + seed * 0.05 : 0.025 + t * 0.05;
+      dummy.scale.set(size, size, landed ? size : size * (3.5 - t * 2));
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
     }
     m.instanceMatrix.needsUpdate = true;
   });
   return (
     <instancedMesh
       ref={ref}
-      args={[undefined, undefined, 32]}
+      args={[undefined, undefined, STREAM]}
       frustumCulled={false}
     >
       <sphereGeometry args={[1, 6, 4]} />
-      <meshStandardMaterial color="#bedfdf" transparent opacity={0.65} />
+      <meshStandardMaterial
+        color="#d8eef6"
+        transparent
+        opacity={0.6}
+        roughness={0.05}
+      />
     </instancedMesh>
   );
 }
@@ -704,9 +1012,9 @@ export function Activities() {
       ))}
       <PlayBall kind="goal" />
       <PlayBall kind="hoop" />
-      {MUD_PATCHES.filter((p) => dist(p, cell) < 230).map((p, i) => (
-        <MudVisual key={i} patch={p} />
-      ))}
+      {/* The mud pits are painted into the ground itself by the terrain
+          shader (components/terrainMaterial.ts): soaked soil, ruts and
+          puddles that reflect the sky. */}
       {act?.snowPiles
         .filter((p) => dist(p, cell) < 180)
         .map((p, i) => (
@@ -719,18 +1027,13 @@ export function Activities() {
             <meshStandardMaterial color="#e0e8e4" roughness={1} />
           </mesh>
         ))}
-      <mesh
-        position={[
-          WONDERLAND.x,
-          heightAt(WONDERLAND.x, WONDERLAND.z) + 0.035,
-          WONDERLAND.z,
-        ]}
-        rotation={[-Math.PI / 2, 0, 0]}
-      >
-        <circleGeometry args={[WONDERLAND.r, 48]} />
-        <meshStandardMaterial color="#d3deda" roughness={1} />
-      </mesh>
+      <SnowField />
+      <DeepMud />
+      <Mudfest />
+      {/* RV Town rentals go back when their days run out (lib/rvTown.ts). */}
+      <RvRentals />
       <WaterSpray />
+      <CarWashRuntime />
       <GrassClippings />
       <EquipmentVisual />
       <WashNozzle />
@@ -842,46 +1145,6 @@ function DebrisBurst({
   );
 }
 
-function MudVisual({
-  patch: p,
-}: {
-  patch: { x: number; z: number; radius: number };
-}) {
-  const geometry = useMemo(() => {
-    const g = new THREE.PlaneGeometry(
-      p.radius * 2,
-      p.radius * 2,
-      16,
-      16,
-    ).rotateX(-Math.PI / 2);
-    const a = g.attributes.position;
-    for (let i = 0; i < a.count; i++) {
-      let x = a.getX(i),
-        z = a.getZ(i);
-      const d = Math.hypot(x, z);
-      if (d > p.radius) {
-        x *= p.radius / d;
-        z *= p.radius / d;
-      }
-      a.setXYZ(i, x, heightAt(x + p.x, z + p.z) + 0.035, z);
-    }
-    g.computeVertexNormals();
-    return g;
-  }, [p]);
-  return (
-    <mesh geometry={geometry} position={[p.x, 0, p.z]} receiveShadow>
-      <meshPhysicalMaterial
-        color="#493e28"
-        roughness={0.24}
-        clearcoat={0.6}
-        transparent
-        opacity={0.83}
-        depthWrite={false}
-      />
-    </mesh>
-  );
-}
-
 function WashNozzle() {
   const y = heightAt(NOZZLE.x, NOZZLE.z);
   return (
@@ -944,7 +1207,8 @@ function GrassClippings() {
       at = trailer ? trailerTransforms.get(trailer.id)?.position : undefined;
     m.visible = Boolean(
       at &&
-      trailer?.type === "mower" &&
+      trailer &&
+      hitchedMower(a, store.mode) === trailer.id &&
       act.mowerOn &&
       Math.abs(playerSpeedRef.current) > 0.3 &&
       !store.isPaused,

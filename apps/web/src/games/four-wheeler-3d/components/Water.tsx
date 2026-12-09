@@ -49,17 +49,19 @@ export function Water() {
   }, []);
   const resources = useMemo(() => {
     const normal = rippleNormals();
+    // Real lake water: no metal and no coat, just a smooth dielectric
+    // surface. Fresnel does the rest: you see down into it close by and the
+    // sky mirrored in it toward the horizon.
     const material = new THREE.MeshPhysicalMaterial({
-      color: "#2c6560",
-      roughness: 0.2,
-      metalness: 0.12,
-      clearcoat: 0.75,
-      clearcoatRoughness: 0.14,
+      color: "#ffffff",
+      roughness: 0.06,
+      metalness: 0,
       ior: 1.333,
+      specularIntensity: 1,
       normalMap: normal,
-      normalScale: new THREE.Vector2(0.48, 0.48),
+      normalScale: new THREE.Vector2(0.38, 0.38),
       transparent: true,
-      opacity: 0.91,
+      opacity: 1,
       depthWrite: false,
     });
     material.onBeforeCompile = (shader) => {
@@ -73,7 +75,10 @@ export function Water() {
           "#include <begin_vertex>",
           `#include <begin_vertex>
           vWaterPosition = position.xy;
-          transformed.z += sin(position.x * 0.07 + uWaterTime * 0.5) * cos(position.y * 0.09 - uWaterTime * 0.4) * 0.065;
+          // Gentle swell: two long waves crossing, calmer toward the shore.
+          float calm = 1.0 - smoothstep(${(SHORE_RADIUS - 60).toFixed(1)}, ${SHORE_RADIUS.toFixed(1)}, length(position.xy));
+          transformed.z += (sin(position.x * 0.07 + uWaterTime * 0.5) * cos(position.y * 0.09 - uWaterTime * 0.4) * 0.07
+            + sin(position.x * 0.021 - position.y * 0.017 + uWaterTime * 0.35) * 0.05) * calm;
         `,
         );
       shader.fragmentShader = shader.fragmentShader
@@ -86,23 +91,44 @@ export function Water() {
           `#include <color_fragment>
           float radius = length(vWaterPosition);
           if (radius > ${SHORE_RADIUS.toFixed(1)}) discard;
-          float shore = smoothstep(${(SHORE_RADIUS - 20).toFixed(1)}, ${SHORE_RADIUS.toFixed(1)}, radius);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.27, 0.21), shore * 0.55);
-          diffuseColor.a *= mix(1.0, 0.24, shore);
+          // Depth: the basin is a bowl, deepest in the middle.
+          float deep = 1.0 - smoothstep(${(SHORE_RADIUS * 0.35).toFixed(1)}, ${SHORE_RADIUS.toFixed(1)}, radius);
+          float shallow = smoothstep(${(SHORE_RADIUS - 45).toFixed(1)}, ${SHORE_RADIUS.toFixed(1)}, radius);
+          // Deep water is a dark blue-green; the shallows go olive and clear
+          // enough to see the sandy bottom through.
+          vec3 deepColor = vec3(0.012, 0.045, 0.055);
+          vec3 midColor = vec3(0.03, 0.085, 0.075);
+          vec3 shallowColor = vec3(0.05, 0.1, 0.085);
+          vec3 water = mix(midColor, deepColor, deep);
+          water = mix(water, shallowColor, shallow);
+          float alpha = mix(0.93, 0.58, shallow);
+          // Foam: a broken white line where the water laps the beach.
+          float edge = ${SHORE_RADIUS.toFixed(1)} - radius;
+          float angle = atan(vWaterPosition.y, vWaterPosition.x);
+          float lap = sin(uWaterTime * 0.9 + angle * 140.0) * 0.35 + sin(angle * 410.0 - uWaterTime * 0.6) * 0.25;
+          float foam = (1.0 - smoothstep(0.0, 1.6 + lap, edge)) * smoothstep(0.0, 0.25, edge);
+          foam *= 0.55 + 0.45 * sin(angle * 900.0 + edge * 4.0);
+          water = mix(water, vec3(0.85, 0.88, 0.86), clamp(foam, 0.0, 1.0));
+          alpha = mix(alpha, 0.9, clamp(foam, 0.0, 1.0));
+          // Fade out right at the waterline so there is no hard edge.
+          alpha *= smoothstep(0.0, 0.35, edge);
+          diffuseColor.rgb = water;
+          diffuseColor.a = alpha;
         `,
         )
         .replace(
           "#include <normal_fragment_maps>",
           `
-          vec2 waterUv = vWaterPosition / 18.0;
-          vec3 rippleA = texture2D(normalMap, waterUv + vec2(uWaterTime * 0.008, uWaterTime * 0.004)).xyz * 2.0 - 1.0;
-          vec3 rippleB = texture2D(normalMap, waterUv * 1.73 + vec2(-uWaterTime * 0.006, uWaterTime * 0.009)).xyz * 2.0 - 1.0;
-          vec3 waterNormal = normalize(vec3((rippleA.xy + rippleB.xy) * normalScale, 1.0));
+          vec2 waterUv = vWaterPosition / 14.0;
+          vec3 rippleA = texture2D(normalMap, waterUv + vec2(uWaterTime * 0.012, uWaterTime * 0.006)).xyz * 2.0 - 1.0;
+          vec3 rippleB = texture2D(normalMap, waterUv * 2.31 + vec2(-uWaterTime * 0.009, uWaterTime * 0.013)).xyz * 2.0 - 1.0;
+          vec3 rippleC = texture2D(normalMap, waterUv * 0.27 + vec2(uWaterTime * 0.003, -uWaterTime * 0.002)).xyz * 2.0 - 1.0;
+          vec3 waterNormal = normalize(vec3((rippleA.xy + rippleB.xy * 0.6 + rippleC.xy * 0.8) * normalScale, 1.0));
           normal = normalize(tbn * waterNormal);
         `,
         );
     };
-    material.customProgramCacheKey = () => "hanks-water-reflections-v2";
+    material.customProgramCacheKey = () => "hanks-water-reflections-v3";
     const geometry = new THREE.PlaneGeometry(
       SHORE_RADIUS * 2,
       SHORE_RADIUS * 2,

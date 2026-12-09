@@ -53,3 +53,21 @@ export function engineTargets(speed: number, throttle: number) {
     volume: 0.2 + load * 0.14 + normalized * 0.07,
   };
 }
+
+/**
+ * An electric motor: no exhaust at all, just a quiet whine that rises with
+ * speed (two tones a fifth apart, like a real inverter and gear set) and a
+ * little more voice under load.
+ */
+export function electricTargets(speed: number, throttle: number) {
+  const normalized = Number.isFinite(speed)
+    ? Math.min(1, Math.max(0, speed))
+    : 0;
+  const load = Number.isFinite(throttle) ? Math.min(1, Math.abs(throttle)) : 0;
+  const frequency = 180 + normalized * 1900 + load * 120;
+  return {
+    frequency,
+    harmonic: frequency * 1.5,
+    volume: 0.015 + normalized * 0.05 + load * 0.035,
+  };
+}

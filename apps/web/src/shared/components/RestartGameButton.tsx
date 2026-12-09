@@ -5,6 +5,11 @@ interface RestartGameButtonProps {
   className?: string;
   ref?: React.Ref<HTMLButtonElement>;
   /**
+   * Optional word shown beside the arrow on the "header" variant, so a
+   * kid can tell what it does.
+   */
+  label?: string;
+  /**
    * "header": the white glyph for the dark GameShell header. The glyph is
    * text, not a color emoji, so it needs its own color: without one it
    * took the dark page text color and almost disappeared on the header.
@@ -19,6 +24,7 @@ export function RestartGameButton({
   className = "",
   ref,
   variant = "header",
+  label,
 }: RestartGameButtonProps) {
   if (variant === "menu") {
     return (
@@ -48,6 +54,7 @@ export function RestartGameButton({
       title="Restart game"
     >
       ↻
+      {label && <span className="ml-1 text-base font-bold">{label}</span>}
     </button>
   );
 }

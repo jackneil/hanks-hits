@@ -7,6 +7,7 @@ import * as THREE from "three";
 
 import { RACE_LOOP, RACE_START, RUNWAY } from "../lib/landmarks";
 import { heightAt } from "../lib/terrain";
+import { Airport } from "./Airport";
 
 /** How many black and white squares make up the start line. */
 const CHECKS = 12;
@@ -33,6 +34,7 @@ export function Roads() {
   return (
     <group>
       <AirstripSurface />
+      <Airport />
       <group position={[0, startLine.y, 0]}>
         {startLine.squares.map((square) => (
           <mesh

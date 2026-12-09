@@ -13,18 +13,59 @@
  *   5. the hub compound, flat at 2 m with a 40 m skirt
  */
 
+import { MARINA, channelWeight } from "./marina";
+import {
+  HILL_HOOK_POST,
+  MUDFEST_CAR_WASH,
+  MUDFEST_CENTER,
+  MUDFEST_HILL,
+  MUDFEST_PADS,
+  MUDFEST_ROW_FRONTS,
+  MUDFEST_ROW_PADS,
+  mudfestHillHeight,
+} from "./mudfest";
+import { FIELDS } from "./fields";
+import { swampGround } from "./swamp";
+import { MUD_PATCHES } from "./activities";
+import {
+  BUILDING_RECTS,
+  DRIVEWAY_HALF,
+  armyTargets,
+  MOUNTAIN,
+  MOUNTAIN_SUMMIT_HALF,
+  connectTargets,
+  connectorBlocked,
+  connectorKind,
+  connectorPoints,
+  inMudfest,
+  inTown,
+  lineClear,
+  mountainHeight,
+  mudfestTrailLinks,
+  plannedRoads,
+  type ConnectTarget,
+  type RoadKind,
+} from "./roadNetwork";
+import { ARMY_BASE, ARMY_GATE_APRON, ROBOT_BASE } from "./armyBase";
 import { createNoise2D } from "simplex-noise";
 
 import { WORLD } from "./constants";
+import { STRIP_GROUND, STRIP_LENGTH, stripLevel, worldToStrip } from "./speedStrip";
+import { BUCKYS_GROUND, buckysPads, MINI_BUCKYS_SITES, miniPads, miniRoadPoint } from "./buckys";
+import { STUNT_GROUND, stuntPads } from "./stuntRamp";
+import { ROADSIDE_PAD, ROADSIDE_SPOTS } from "./roadside";
+import { inStuntClearing, PARK_GROUND, PARK_ROAD_END, parkHills, parkLevel } from "./stuntPark";
 import {
   CABINS,
   LAKE,
   LAND_PLOTS,
   PLOT_SIZE,
   RACE_LOOP,
+  RACE_START,
   RUNWAY,
   RUNWAY_ENDS,
   TRAIN_LOOP,
+  TRAIN_STATIONS,
   TREESTANDS,
   hubBounds,
   raceLoopPoints,
@@ -35,6 +76,15 @@ import {
 
 /** The lowest the lake bed ever goes. */
 export const LAKE_FLOOR = -6;
+/**
+ * The deep sea basin in the middle of the lake: room for King of the Sea
+ * and the sea Roadsters to dive as submarines (lib/seaCar.ts), with coral,
+ * fish and a shipwreck on the bottom (components/Underwater.tsx). It is
+ * 24 m deep in the middle and blends into the old 6 m bowl well before the
+ * shore, so docks, fishing spots and the marina channel are unchanged.
+ */
+export const SEA_FLOOR = -24;
+export const SEA_BASIN = { inner: 80, outer: 260 } as const;
 
 /** Land never drops under this, so the shore only happens at the lake. */
 const LAND_FLOOR = 1.2;
@@ -58,6 +108,9 @@ const HUB_HEIGHT = 2;
 
 /** How wide the skirt around the hub pad is. */
 const HUB_SKIRT = 40;
+
+/** Main Street, where the ring road runs through town (lib/roadNetwork.ts). */
+const MAIN_STREET_X = -417;
 
 /** The ring road that runs around the lake, well clear of the water. */
 const RING_RADIUS = 430;
@@ -139,15 +192,26 @@ function lakeDistance(x: number, z: number): number {
 
 /** The bowl under the water: -6 m in the middle, back to 0 at the shore. */
 function lakeBowl(radius: number): number {
-  return LAKE_FLOOR * (1 - smoothstep(0, SHORE_RADIUS, radius));
+  const deep = (SEA_FLOOR - LAKE_FLOOR) * (1 - smoothstep(SEA_BASIN.inner, SEA_BASIN.outer, radius));
+  return LAKE_FLOOR * (1 - smoothstep(0, SHORE_RADIUS, radius)) + deep;
 }
 
-/** Hills, then the lake carved into them. */
+/** Hills, then the lake carved into them, plus the Mudfest mud hill. */
 function landAndLake(x: number, z: number): number {
   const radius = lakeDistance(x, z);
   const basin = 1 - smoothstep(SHORE_RADIUS, 420, radius);
-  if (basin <= 0) return hills(x, z);
-  return lerp(hills(x, z), lakeBowl(radius), basin);
+  const hill = mudfestHillHeight(x, z) + mountainHeight(x, z);
+  // The Mudfest hill stands on level ground: under the hill the rolling
+  // country is evened out to its height at the middle, so the top is truly
+  // flat (a ride the winch sets down there stays put).
+  const level = mudfestHillHeight(x, z) / MUDFEST_HILL.height;
+  const land =
+    level > 0
+      ? lerp(hills(x, z), hills(MUDFEST_HILL.x, MUDFEST_HILL.z), level)
+      : hills(x, z);
+  // The Mudfest Swamp is carved into the park ground (lib/swamp.ts).
+  if (basin <= 0) return swampGround(x, z, land + hill);
+  return lerp(land, lakeBowl(radius), basin) + hill;
 }
 
 /** How far a point is outside the hub rectangle. Zero when it is inside. */
@@ -183,6 +247,8 @@ type RoadSegment = {
   h1: number;
   h2: number;
   halfWidth: number;
+  /** What the road is made of (lib/roadNetwork.ts). */
+  kind: RoadKind;
 };
 
 /** The grid cell used to find nearby road segments in one step. */
@@ -217,6 +283,7 @@ function buildRoad(
   points: Vec2[],
   halfWidth: number,
   closed: boolean,
+  kind: RoadKind | readonly RoadKind[] = "dirt",
 ): RoadSegment[] {
   const raw = points.map((p) => stageHeight(p.x, p.z));
   const window = 4;
@@ -246,6 +313,7 @@ function buildRoad(
       h1: smooth[i],
       h2: smooth[(i + 1) % points.length],
       halfWidth,
+      kind: typeof kind === "string" ? kind : (kind[i] ?? "dirt"),
     });
   }
   return segments;
@@ -256,10 +324,15 @@ function ringRoadPoints(count = 240): Vec2[] {
   const points: Vec2[] = [];
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2;
-    points.push({
-      x: LAKE.x + Math.cos(angle) * RING_RADIUS,
-      z: LAKE.z + Math.sin(angle) * RING_RADIUS,
-    });
+    const x = LAKE.x + Math.cos(angle) * RING_RADIUS;
+    const z = LAKE.z + Math.sin(angle) * RING_RADIUS;
+    // Through town the ring IS Main Street: it bends a few meters east so it
+    // runs between the shop rows instead of through the dealership.
+    const inTownBend =
+      x < -380
+        ? smoothstep(44, 14, z) * (1 - smoothstep(-102, -108, z))
+        : 0;
+    points.push({ x: lerp(x, Math.max(x, MAIN_STREET_X), inTownBend), z });
   }
   return points;
 }
@@ -299,7 +372,9 @@ function getNetwork(): RoadNetwork {
   segments.push(...buildRoad(raceLoopPoints(400), ROAD_HALF.race, true));
   segments.push(...buildRoad(trainLoopPoints(1200), ROAD_HALF.train, true));
   segments.push(...buildRoad(trainSpurPoints(320), ROAD_HALF.train, false));
-  segments.push(...buildRoad([...RUNWAY_ENDS], ROAD_HALF.runway, false));
+  segments.push(
+    ...buildRoad([...RUNWAY_ENDS], ROAD_HALF.runway, false, "asphalt"),
+  );
   // The taxi lane leaves the shop entrance and passes east of all farm buildings.
   segments.push(
     ...buildRoad(
@@ -316,6 +391,21 @@ function getNetwork(): RoadNetwork {
   );
   // Recreation lawn extends the compound without overlapping its shop entrances.
   pads.push({ x: -479, z: 39, half: 38, skirt: 12, height: HUB_HEIGHT });
+  // Bucky's travel center: one level lot beside the northwest road (lib/buckys.ts).
+  for (const pad of buckysPads())
+    pads.push({ ...pad, skirt: 12, height: BUCKYS_GROUND });
+  // The little roadside Bucky's: each lot level with the road out front.
+  for (const site of MINI_BUCKYS_SITES) {
+    const road = miniRoadPoint(site);
+    const height = stageHeight(road.x, road.z);
+    for (const pad of miniPads(site)) pads.push({ ...pad, skirt: 10, height });
+  }
+  // The Tesla Stunt Ramp's field: one level strip (lib/stuntRamp.ts).
+  for (const pad of stuntPads()) pads.push({ ...pad, skirt: 12, height: STUNT_GROUND });
+  // The roadside cool spots (lib/roadside.ts): a small flat pad each, which
+  // also keeps trees and rocks off them.
+  for (const spot of ROADSIDE_SPOTS)
+    pads.push({ x: spot.x, z: spot.z, half: ROADSIDE_PAD.half, skirt: ROADSIDE_PAD.skirt, height: stageHeight(spot.x, spot.z) });
 
   /** A spoke plus the flat pad it lands on, both at the same height. */
   const addSpoke = (target: Vec2, half: number, skirt: number) => {
@@ -329,6 +419,113 @@ function getNetwork(): RoadNetwork {
   for (const plot of LAND_PLOTS) addSpoke(plot, PLOT_HALF, PLOT_SKIRT);
   for (const stand of TREESTANDS) addSpoke(stand, SPOT_RADIUS, SPOT_SKIRT);
   for (const cabin of CABINS) addSpoke(cabin, SPOT_RADIUS, SPOT_SKIRT);
+  // Hank's Stunt Park: a road from the ring road to its east gate.
+  addSpoke(PARK_ROAD_END, 6, 6);
+  // Mudfest: a dirt road out to the entrance pad (sign and car wash), and
+  // the campground's own flat pad (lib/mudfest.ts).
+  addSpoke(
+    MUDFEST_PADS.entrance,
+    MUDFEST_PADS.entrance.half,
+    MUDFEST_PADS.entrance.skirt,
+  );
+  // Mudfest Row: Muddy's, the Mud Shop and Mud Trucks, each on a flat pad.
+  for (const pad of MUDFEST_ROW_PADS) {
+    const level = "levelAt" in pad ? pad.levelAt : pad;
+    pads.push({
+      x: pad.x,
+      z: pad.z,
+      half: pad.half,
+      skirt: pad.skirt,
+      height: stageHeight(level.x, level.z),
+    });
+  }
+  {
+    const camp = MUDFEST_PADS.campground;
+    pads.push({
+      x: camp.x,
+      z: camp.z,
+      half: camp.half,
+      skirt: camp.skirt,
+      height: stageHeight(camp.x, camp.z),
+    });
+  }
+  // The army base: a dirt road to the gate apron, and the whole base on one
+  // flat pad at the road's height (lib/armyBase.ts). The Robot Army field
+  // across the valley gets its own flat pad.
+  addSpoke(ARMY_GATE_APRON, ARMY_GATE_APRON.half, ARMY_GATE_APRON.skirt);
+  pads.push({
+    x: ARMY_BASE.x,
+    z: ARMY_BASE.z,
+    half: ARMY_BASE.half + 6,
+    skirt: ARMY_BASE.skirt,
+    height: pads[pads.length - 1].height,
+  });
+  pads.push({
+    x: ROBOT_BASE.x,
+    z: ROBOT_BASE.z,
+    half: ROBOT_BASE.half,
+    skirt: ROBOT_BASE.skirt,
+    height: stageHeight(ROBOT_BASE.x, ROBOT_BASE.z),
+  });
+
+  // Hank's roads (lib/roadNetwork.ts): town streets, the mountain road, and
+  // a driveway or spur to every place that is not on a road yet.
+  for (const plan of plannedRoads())
+    segments.push(...buildRoad(plan.points, plan.half, false, plan.kind));
+  {
+    const camp = MUDFEST_PADS.campground;
+    const extra: ConnectTarget[] = [
+      { id: "mudfestCamp", x: camp.x, z: camp.z },
+      { id: "mudfestCarWash", ...MUDFEST_CAR_WASH },
+      { id: "raceStart", ...RACE_START },
+      { id: "mountainTop", x: MOUNTAIN.x, z: MOUNTAIN.z },
+      { id: "mudfestHill", ...HILL_HOOK_POST },
+      { id: "muddys", ...MUDFEST_ROW_FRONTS.muddys },
+      { id: "mudShop", ...MUDFEST_ROW_FRONTS.mudShop },
+      { id: "mudDealer", ...MUDFEST_ROW_FRONTS.mudDealer },
+      ...armyTargets(),
+      // Deep mud pits: a track out to the rim of each one.
+      ...MUD_PATCHES.filter((pit) => pit.deep).map((pit, i) => ({
+        id: `deepMud-${i}`,
+        x: pit.x,
+        z: pit.z,
+        // The track stops short of the rim: a pit never sits on a road.
+        rect: {
+          minX: pit.x - pit.radius - 7,
+          maxX: pit.x + pit.radius + 7,
+          minZ: pit.z - pit.radius - 7,
+          maxZ: pit.z + pit.radius + 7,
+        },
+      })),
+      ...TRAIN_STATIONS.map((st) => ({ id: `station-${st.name}`, x: st.x, z: st.z })),
+    ];
+    for (const target of connectTargets(extra)) {
+      const spur = connectorFor(target, segments);
+      if (spur) segments.push(...buildRoad(spur.points, spur.half, false, spur.kind));
+    }
+    // The Mudfest trail loop: joined across its gaps and hooked to the park roads.
+    const roadPoints: Vec2[] = [];
+    for (const seg of segments)
+      if (
+        seg.halfWidth !== ROAD_HALF.train &&
+        Math.hypot(seg.x1 - MUDFEST_CENTER.x, seg.z1 - MUDFEST_CENTER.z) < 260
+      )
+        roadPoints.push({ x: seg.x1, z: seg.z1 }, { x: seg.x2, z: seg.z2 });
+    for (const link of mudfestTrailLinks({
+      roadPoints,
+      patches: MUD_PATCHES,
+      rects: FIELDS.map((f) => f.rect),
+      low: (p) => stageHeight(p.x, p.z) < 0.6,
+    }))
+      segments.push(...buildRoad(link.points, link.half, false, link.kind));
+  }
+  // Every road inside Mudfest is mud; every road in town is paved.
+  for (const seg of segments) {
+    const mx = (seg.x1 + seg.x2) / 2,
+      mz = (seg.z1 + seg.z2) / 2;
+    if (inMudfest(mx, mz)) seg.kind = "mud";
+    else if (inTown(mx, mz) && seg.halfWidth !== ROAD_HALF.train) seg.kind = "asphalt";
+  }
 
   const grid = new Map<number, number[]>();
   segments.forEach((segment, index) => {
@@ -355,8 +552,165 @@ function getNetwork(): RoadNetwork {
     }
   });
 
+  pads.push({
+    x: MOUNTAIN.x,
+    z: MOUNTAIN.z,
+    half: MOUNTAIN_SUMMIT_HALF,
+    skirt: 6,
+    height: stageHeight(MOUNTAIN.x, MOUNTAIN.z),
+  });
   network = { segments, grid, pads };
   return network;
+}
+
+/** Distance from a point to a segment's centreline, and the nearest point on it. */
+function toSegment(seg: RoadSegment, x: number, z: number) {
+  const dx = seg.x2 - seg.x1,
+    dz = seg.z2 - seg.z1;
+  const len2 = dx * dx + dz * dz;
+  const t =
+    len2 === 0
+      ? 0
+      : Math.min(1, Math.max(0, ((x - seg.x1) * dx + (z - seg.z1) * dz) / len2));
+  const px = seg.x1 + dx * t,
+    pz = seg.z1 + dz * t;
+  return { distance: Math.hypot(x - px, z - pz), x: px, z: pz };
+}
+
+/**
+ * A driveway or spur from one place to the nearest road it can reach in a
+ * straight line without crossing a building, a crop field, the lake or the
+ * Mudfest hill. Null when the place already sits on a road.
+ */
+function connectorFor(
+  target: ConnectTarget,
+  segments: readonly RoadSegment[],
+): { points: Vec2[]; half: number; kind: RoadKind[] } | null {
+  // Rail beds are not roads to drive up to.
+  const roads = segments.filter((s) => s.halfWidth !== ROAD_HALF.train);
+  const reach = target.rect
+    ? Math.max(target.rect.maxX - target.rect.minX, target.rect.maxZ - target.rect.minZ) / 2
+    : 0;
+  for (const seg of roads)
+    if (toSegment(seg, target.x, target.z).distance <= seg.halfWidth + reach + 2)
+      return null;
+  const obstacles = [
+    ...BUILDING_RECTS.filter((b) => b.id !== target.id).map((b) => b.rect),
+    ...FIELDS.map((f) => f.rect),
+    // Mud pits stay off every road (and a pit's own track stops at its edge).
+    // (The huge Mudfest hill patch is kept off by connectorBlocked's circle.)
+    ...MUD_PATCHES.filter(
+      (pit) =>
+        pit.radius <= 20 &&
+        Math.hypot(pit.x - target.x, pit.z - target.z) > 0.5,
+    ).map((pit) => ({
+      minX: pit.x - pit.radius - 3,
+      maxX: pit.x + pit.radius + 3,
+      minZ: pit.z - pit.radius - 3,
+      maxZ: pit.z + pit.radius + 3,
+    })),
+  ];
+  // Candidate hook-up points: the nearest spot on every road, nearest first.
+  const candidates = roads
+    .map((seg) => toSegment(seg, target.x, target.z))
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, 80);
+  for (const c of candidates) {
+    if (c.distance > 700) break;
+    let start: Vec2 = { x: target.x, z: target.z };
+    if (target.rect) {
+      // Leave from the building's wall that faces the road, a step outside.
+      const r = target.rect;
+      const dx = c.x - target.x,
+        dz = c.z - target.z;
+      const sx = dx === 0 ? Infinity : (dx > 0 ? r.maxX - target.x : target.x - r.minX) / Math.abs(dx);
+      const sz = dz === 0 ? Infinity : (dz > 0 ? r.maxZ - target.z : target.z - r.minZ) / Math.abs(dz);
+      const k = Math.min(sx, sz);
+      const len = Math.hypot(dx, dz) || 1;
+      start = {
+        x: target.x + dx * k + (dx / len) * 1.5,
+        z: target.z + dz * k + (dz / len) * 1.5,
+      };
+    }
+    if (!lineClear(start, c, obstacles, DRIVEWAY_HALF + 0.4)) continue;
+    const points = connectorPoints(start, c);
+    if (points.some((p) => connectorBlocked(p) || stageHeight(p.x, p.z) < 0.6))
+      continue;
+    return {
+      points,
+      half: c.distance > 40 ? 3 : DRIVEWAY_HALF,
+      kind: points.map(connectorKind),
+    };
+  }
+  // Boxed in that way: leave from another side and take the nearest road
+  // from there instead.
+  if (target.rect) {
+    const r = target.rect;
+    const half = Math.max(r.maxX - r.minX, r.maxZ - r.minZ) / 2 + 1.5;
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const start = { x: target.x + Math.cos(a) * half, z: target.z + Math.sin(a) * half };
+      const near = roads
+        .map((seg) => toSegment(seg, start.x, start.z))
+        .sort((p, q) => p.distance - q.distance)
+        .slice(0, 12);
+      for (const c of near) {
+        if (c.distance > 400) break;
+        if (!lineClear(start, c, obstacles, DRIVEWAY_HALF + 0.4)) continue;
+        const points = connectorPoints(start, c);
+        if (points.some((p) => connectorBlocked(p) || stageHeight(p.x, p.z) < 0.6))
+          continue;
+        return { points, half: DRIVEWAY_HALF, kind: points.map(connectorKind) };
+      }
+    }
+  }
+  return null;
+}
+
+/** Every road's centreline and surface, for the map and the GPS. */
+export function roadPolylines(): { kind: RoadKind; half: number; points: number[] }[] {
+  const out: { kind: RoadKind; half: number; points: number[] }[] = [];
+  let current: { kind: RoadKind; half: number; points: number[] } | null = null;
+  for (const seg of getNetwork().segments) {
+    if (seg.halfWidth === ROAD_HALF.train) continue;
+    const joins =
+      current &&
+      current.kind === seg.kind &&
+      current.half === seg.halfWidth &&
+      current.points[current.points.length - 2] === seg.x1 &&
+      current.points[current.points.length - 1] === seg.z1;
+    if (joins && current) current.points.push(seg.x2, seg.z2);
+    else {
+      current = { kind: seg.kind, half: seg.halfWidth, points: [seg.x1, seg.z1, seg.x2, seg.z2] };
+      out.push(current);
+    }
+  }
+  return out;
+}
+
+/** How far a point is from the nearest drivable road's edge (0 on the road). */
+export function distanceToRoad(x: number, z: number): number {
+  let best = Infinity;
+  for (const seg of getNetwork().segments) {
+    if (seg.halfWidth === ROAD_HALF.train) continue;
+    best = Math.min(best, Math.max(0, toSegment(seg, x, z).distance - seg.halfWidth));
+  }
+  return best;
+}
+
+/** Every drivable road segment (no train track), for the road graph behind the signs. */
+export function drivableSegments(): readonly RoadSegment[] {
+  return getNetwork().segments.filter((seg) => seg.halfWidth !== ROAD_HALF.train);
+}
+
+/** Tests: the connector a place would get against today's roads. */
+export function connectorForTests(target: ConnectTarget) {
+  return connectorFor(target, getNetwork().segments);
+}
+
+/** Every road segment (for tests that check roads keep off buildings and fields). */
+export function roadSegmentsForTests(): readonly RoadSegment[] {
+  return getNetwork().segments;
 }
 
 /** What a road does to the ground at one point. */
@@ -365,6 +719,8 @@ export type RoadInfluence = {
   t: number;
   /** The height the ribbon wants the ground to be. */
   height: number;
+  /** What the strongest road here is made of. */
+  kind?: RoadKind;
 };
 
 const NO_ROAD: RoadInfluence = { t: 0, height: 0 };
@@ -382,6 +738,7 @@ export function roadInfluence(x: number, z: number): RoadInfluence {
 
   let bestT = 0;
   let bestHeight = 0;
+  let bestKind: RoadKind = "dirt";
   for (const index of bucket) {
     const segment = segments[index];
     const dx = segment.x2 - segment.x1;
@@ -406,10 +763,13 @@ export function roadInfluence(x: number, z: number): RoadInfluence {
     if (t > bestT) {
       bestT = t;
       bestHeight = lerp(segment.h1, segment.h2, along);
+      bestKind = segment.kind;
     }
   }
 
-  return bestT > 0 ? { t: bestT, height: bestHeight } : NO_ROAD;
+  return bestT > 0
+    ? { t: bestT, height: bestHeight, kind: bestKind }
+    : NO_ROAD;
 }
 
 /** True on the dirt of a road ribbon, rather than out on the grass. */
@@ -431,7 +791,27 @@ function padInfluence(x: number, z: number): RoadInfluence {
       bestHeight = pad.height;
     }
   }
+  // Hank's Stunt Park and its Long Launch: level ground (lib/stuntPark.ts).
+  const park = parkLevel(x, z);
+  if (park > bestT) {
+    bestT = park;
+    bestHeight = PARK_GROUND;
+  }
+  // The Tesla Speed Strip: one long level rectangle (lib/speedStrip.ts).
+  const strip = stripLevel(x, z);
+  if (strip > bestT) {
+    bestT = strip;
+    bestHeight = STRIP_GROUND;
+  }
   return bestT > 0 ? { t: bestT, height: bestHeight } : NO_ROAD;
+}
+
+/**
+ * How much a point sits on a flat building pad (plots, treestands, cabins,
+ * the hub), 0 to 1. Read only by visuals that must keep off floors.
+ */
+export function padWeight(x: number, z: number): number {
+  return padInfluence(x, z).t;
 }
 
 // ============================================================================
@@ -445,13 +825,23 @@ export function heightAt(x: number, z: number): number {
   const road = roadInfluence(x, z);
   if (road.t > 0) height = lerp(height, road.height, road.t);
 
-  const pad = padInfluence(x, z);
-  if (pad.t > 0) height = lerp(height, pad.height, pad.t);
-
   const hub = hubWeight(x, z);
   if (hub > 0) height = lerp(height, HUB_HEIGHT, hub);
 
-  return Math.max(LAKE_FLOOR, height);
+  // Pads last, so a lot inside the hub's skirt (Bucky's) still comes out
+  // level. Every other pad near the hub is already at the hub height.
+  const pad = padInfluence(x, z);
+  if (pad.t > 0) height = lerp(height, pad.height, pad.t);
+  // The stunt park's dirt hills, on top of its level ground.
+  const hill = parkHills(x, z);
+  if (hill > 0) height += hill;
+
+  // The Marina's boat channel: dug deep enough for the Mega Yacht along the
+  // whole dock (lib/marina.ts). Never raises the lake bed.
+  const dig = channelWeight(x, z);
+  if (dig > 0) height = Math.min(height, lerp(height, -MARINA.bedDepth, dig));
+
+  return Math.max(SEA_FLOOR, height);
 }
 
 /** What the ground is made of. Snow is added at runtime, never returned here. */
@@ -500,6 +890,43 @@ export function chunkCoordsFor(
 }
 
 /**
+ * A small least-recently-used cache for the pure per-chunk builds.
+ *
+ * Riding back over ground the player already saw used to rebuild the same
+ * heights, mesh and tree layout from scratch, which is what the frame hitch
+ * at a chunk boundary was made of. 96 entries is about twice the 7 x 7
+ * streaming window, so a there-and-back trip is always a cache hit.
+ */
+const CHUNK_CACHE_LIMIT = 96;
+
+export function chunkCache<T>(): (key: string, build: () => T) => T {
+  const entries = new Map<string, T>();
+  return (key, build) => {
+    const hit = entries.get(key);
+    if (hit !== undefined) {
+      // Re-insert so ground the player keeps circling is never the one evicted.
+      entries.delete(key);
+      entries.set(key, hit);
+      return hit;
+    }
+    const made = build();
+    entries.set(key, made);
+    if (entries.size > CHUNK_CACHE_LIMIT) {
+      const oldest = entries.keys().next().value;
+      if (oldest !== undefined) entries.delete(oldest);
+    }
+    return made;
+  };
+}
+
+const heightsCache = chunkCache<{
+  heights: Float32Array;
+  scale: { x: number; y: number; z: number };
+}>();
+const geometryCache = chunkCache<ChunkGeometryData>();
+const propsCache = chunkCache<ChunkProps>();
+
+/**
  * The heights for one chunk's Rapier HeightfieldCollider.
  *
  * Rapier reads the array in column-major order and wants the TOTAL size as
@@ -511,6 +938,16 @@ export function buildChunkHeights(
   cx: number,
   cz: number,
   segments = 32,
+): { heights: Float32Array; scale: { x: number; y: number; z: number } } {
+  return heightsCache(`${cx},${cz},${segments}`, () =>
+    buildChunkHeightsUncached(cx, cz, segments),
+  );
+}
+
+function buildChunkHeightsUncached(
+  cx: number,
+  cz: number,
+  segments: number,
 ): { heights: Float32Array; scale: { x: number; y: number; z: number } } {
   const size = WORLD.CHUNK;
   const origin = chunkOrigin(cx, cz);
@@ -529,14 +966,23 @@ export function buildChunkHeights(
   return { heights, scale: { x: size, y: 1, z: size } };
 }
 
-/** The palette the ground is painted with. */
+/**
+ * The palette the ground is painted with.
+ *
+ * Vertex colours are read by the renderer as LINEAR light, not as the sRGB
+ * numbers a colour picker shows. The old palette was written as if it were
+ * sRGB, which is why the field looked pale mint and washed out. These are the
+ * real linear albedos of each ground (meadow grass reflects only about a
+ * tenth of the light that hits it), so the photo textures in the terrain
+ * shader can sit on top without bleaching.
+ */
 const COLORS = {
-  grassLow: [0.24, 0.42, 0.18],
-  grassHigh: [0.42, 0.58, 0.28],
-  dirt: [0.48, 0.35, 0.2],
-  sand: [0.76, 0.7, 0.5],
-  rock: [0.42, 0.42, 0.44],
-  snow: [0.92, 0.94, 0.97],
+  grassLow: [0.075, 0.15, 0.03],
+  grassHigh: [0.13, 0.19, 0.045],
+  dirt: [0.16, 0.1, 0.045],
+  sand: [0.36, 0.3, 0.19],
+  rock: [0.17, 0.165, 0.155],
+  snow: [0.85, 0.88, 0.93],
 } as const;
 
 function mixInto(
@@ -555,6 +1001,12 @@ function mixInto(
 export type ChunkGeometryData = {
   positions: Float32Array;
   colors: Float32Array;
+  /**
+   * Two numbers per vertex for the terrain shader, visual only: x is how much
+   * of the vertex is open meadow (1) rather than sand, rock, snow or road (0);
+   * y is how high and dry it sits (0 low and lush, 1 up on the hills).
+   */
+  ground: Float32Array;
   indices: Uint32Array;
   segments: number;
 };
@@ -569,6 +1021,16 @@ export function buildChunkGeometryData(
   cz: number,
   segments = 32,
 ): ChunkGeometryData {
+  return geometryCache(`${cx},${cz},${segments}`, () =>
+    buildChunkGeometryDataUncached(cx, cz, segments),
+  );
+}
+
+function buildChunkGeometryDataUncached(
+  cx: number,
+  cz: number,
+  segments: number,
+): ChunkGeometryData {
   const size = WORLD.CHUNK;
   const origin = chunkOrigin(cx, cz);
   const half = size / 2;
@@ -577,6 +1039,7 @@ export function buildChunkGeometryData(
 
   const positions = new Float32Array(side * side * 3);
   const colors = new Float32Array(side * side * 3);
+  const ground = new Float32Array(side * side * 2);
   const indices = new Uint32Array(segments * segments * 6);
 
   for (let ix = 0; ix < side; ix++) {
@@ -602,13 +1065,9 @@ export function buildChunkGeometryData(
           lakeDistance(worldX, worldZ),
         );
 
-      mixInto(
-        colors,
-        at,
-        COLORS.grassLow,
-        COLORS.grassHigh,
-        smoothstep(2, 20, height),
-      );
+      const altitude = smoothstep(2, 20, height);
+      mixInto(colors, at, COLORS.grassLow, COLORS.grassHigh, altitude);
+      let meadow = 1;
       if (beach > 0)
         mixInto(
           colors,
@@ -617,6 +1076,7 @@ export function buildChunkGeometryData(
           COLORS.sand,
           beach,
         );
+      meadow *= 1 - beach;
       if (slope > 0.5) {
         const rocky = smoothstep(0.5, 1.1, slope);
         mixInto(
@@ -626,6 +1086,7 @@ export function buildChunkGeometryData(
           COLORS.rock,
           rocky,
         );
+        meadow *= 1 - rocky;
       }
       if (height > SNOW_LINE) {
         const snowy = smoothstep(SNOW_LINE, SNOW_LINE + 6, height);
@@ -636,6 +1097,7 @@ export function buildChunkGeometryData(
           COLORS.snow,
           snowy,
         );
+        meadow *= 1 - snowy;
       }
       if (road > 0)
         mixInto(
@@ -645,6 +1107,11 @@ export function buildChunkGeometryData(
           COLORS.dirt,
           road,
         );
+      // The road itself is painted by the shader's own dirt layer, so the
+      // meadow weight only steps aside for beach, rock and snow here.
+      const g = (ix * side + iz) * 2;
+      ground[g] = meadow;
+      ground[g + 1] = altitude;
     }
   }
 
@@ -665,7 +1132,7 @@ export function buildChunkGeometryData(
     }
   }
 
-  return { positions, colors, indices, segments };
+  return { positions, colors, ground, indices, segments };
 }
 
 // ============================================================================
@@ -730,6 +1197,10 @@ function blocksProps(x: number, z: number): boolean {
   if (lakeDistance(x, z) < SHORE_RADIUS + 4) return true;
   if (hubDistance(x, z) < 8) return true;
   if (padInfluence(x, z).t > 0) return true;
+  // Mudfest is open, churned-up mud land: no trees or rocks inside the park.
+  if (inMudfest(x, z)) return true;
+  // Hank's Stunt Park, a wide open band round it, and its two long corridors.
+  if (inStuntClearing(x, z, worldToStrip, STRIP_LENGTH)) return true;
   for (const spot of [...TREESTANDS, ...CABINS]) {
     if (Math.hypot(x - spot.x, z - spot.z) < 6) return true;
   }
@@ -742,6 +1213,10 @@ function blocksProps(x: number, z: number): boolean {
  * exactly the same when it returns.
  */
 export function propsForChunk(cx: number, cz: number): ChunkProps {
+  return propsCache(chunkKey(cx, cz), () => propsForChunkUncached(cx, cz));
+}
+
+function propsForChunkUncached(cx: number, cz: number): ChunkProps {
   const size = WORLD.CHUNK;
   const origin = chunkOrigin(cx, cz);
   const half = size / 2;

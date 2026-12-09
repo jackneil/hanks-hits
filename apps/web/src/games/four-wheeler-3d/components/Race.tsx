@@ -9,7 +9,7 @@ import { useGameContext } from "../lib/gameContext";
 import { isLandVehicle } from "../lib/catalog";
 import { heightAt } from "../lib/terrain";
 import { RACE_LOOP } from "../lib/landmarks";
-import { tuningFor } from "../lib/vehicles";
+import { tuningFor, wheelRadiusAt } from "../lib/vehicles";
 import {
   advanceRace,
   createRace,
@@ -20,7 +20,7 @@ import {
   type RaceRun,
 } from "../lib/race";
 import { VehicleModel } from "./models";
-import { WheelModel } from "./models/WheelModel";
+import { WheelModel, treadFor } from "./models/WheelModel";
 
 export function Race() {
   const { playerPos } = useGameContext();
@@ -196,7 +196,7 @@ export function Race() {
         <VehicleModel id={tuning.id} tuning={tuning} paint="#427ca0" />
         {tuning.wheelPositions.map(([x, y, z], i) => (
           <group key={i} position={[x, y - tuning.suspension.restLength, z]}>
-            <WheelModel radius={tuning.wheelRadius} />
+            <WheelModel radius={wheelRadiusAt(tuning, i)} tread={treadFor(tuning.id)} />
           </group>
         ))}
       </group>

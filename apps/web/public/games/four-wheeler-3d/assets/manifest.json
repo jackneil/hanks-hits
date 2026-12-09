@@ -2,7 +2,7 @@
   "title": "Hank\u2019s Four-Wheeler world asset credits",
   "downloadedAt": "2026-09-08",
   "runtimePolicy": "Local files only. No external decoders or asset requests at runtime.",
-  "totalBytes": 33808226,
+  "totalBytes": 46336994,
   "assets": [
     {
       "id": "rock_moss_set_01",
@@ -592,6 +592,434 @@
           "source": "https://media.githubusercontent.com/media/dgreenheck/ez-tree/main/src/app/public/textures/leaves/pine.png",
           "bytes": 303684,
           "sha256": "88be36a2387554ac4b7c7d1549eae454a37ad896e8e33a7d6ae5956bd169ab08"
+        }
+      ]
+    },
+    {
+      "id": "grass_004",
+      "source": "https://ambientcg.com/view?id=Grass004",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Lennart Demes (ambientCG)": "All"
+      },
+      "changes": "From Grass004_1K-JPG.zip (Color and NormalGL). Re-encoded locally with macOS sips at JPEG quality 80 (color) and 85 (normal) to cut download size; pixels otherwise unmodified. Shader blends it as the meadow ground with two-scale anti-tiling.",
+      "files": [
+        {
+          "path": "grass_004/grass_004_diff_1k.jpg",
+          "source": "https://ambientcg.com/get?file=Grass004_1K-JPG.zip#Grass004_1K-JPG_Color.jpg",
+          "bytes": 836994,
+          "sha256": "697ba1b24b5d73f0bb2ab48d93e90778e81653eacd9bb06b9ed3b6c0ac572841"
+        },
+        {
+          "path": "grass_004/grass_004_nor_gl_1k.jpg",
+          "source": "https://ambientcg.com/get?file=Grass004_1K-JPG.zip#Grass004_1K-JPG_NormalGL.jpg",
+          "bytes": 1381961,
+          "sha256": "076fc452a729b31a82a4b8a4e510a5ece326efca7e8bd2f331538450a66d1ec7"
+        }
+      ]
+    },
+    {
+      "id": "muddy_tracks",
+      "source": "https://polyhaven.com/a/muddy_tracks",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Amal Kumar": "All"
+      },
+      "changes": "Original 1K diffuse, OpenGL normal and roughness maps, unmodified. Shader paints them into the mud pits with wet darkening and standing puddles.",
+      "files": [
+        {
+          "path": "muddy_tracks/muddy_tracks_diff_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/muddy_tracks/muddy_tracks_diff_1k.jpg",
+          "bytes": 717431,
+          "sha256": "7867c9bfc6f6e85d51debddda3974ed68225e96b2cdb385a5518616102710730"
+        },
+        {
+          "path": "muddy_tracks/muddy_tracks_nor_gl_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/muddy_tracks/muddy_tracks_nor_gl_1k.jpg",
+          "bytes": 1311155,
+          "sha256": "ebb1916209e64efac44ac5f74316ee27a960fc483ed242ac0a8b565495ce4997"
+        },
+        {
+          "path": "muddy_tracks/muddy_tracks_rough_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/muddy_tracks/muddy_tracks_rough_1k.jpg",
+          "bytes": 741337,
+          "sha256": "5bb7c249f17492e44206ba82b8157a04c93812b8a49eb309d6e76049f6c64be2"
+        }
+      ]
+    },
+    {
+      "id": "grey_roof_01",
+      "source": "https://polyhaven.com/a/grey_roof_01",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "changes": "Original 1K diffuse, unmodified. 1K OpenGL normal downscaled to 512 px with macOS sips (JPEG quality 85) to keep phone GPU memory low. Used on shingle roofs with UVs at real-world scale.",
+      "files": [
+        {
+          "path": "grey_roof_01/grey_roof_01_diff_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grey_roof_01/grey_roof_01_diff_1k.jpg",
+          "bytes": 419760,
+          "sha256": "d988fc8e8dcf3d817d15d84e1cb1d9131095184c74c5f7b18b6491103489c2bd"
+        },
+        {
+          "path": "grey_roof_01/grey_roof_01_nor_gl_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grey_roof_01/grey_roof_01_nor_gl_1k.jpg",
+          "bytes": 125399,
+          "sha256": "c93803931db630204b2b75be2503d92bc202e661a3cdc9a84775ad44897ba8d3"
+        }
+      ]
+    },
+    {
+      "id": "red_brick_03",
+      "source": "https://polyhaven.com/a/red_brick_03",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "changes": "Original 1K diffuse, unmodified. 1K OpenGL normal downscaled to 512 px with macOS sips (JPEG quality 85) to keep phone GPU memory low. Used on brick storefronts and chimneys with UVs at real-world scale.",
+      "files": [
+        {
+          "path": "red_brick_03/red_brick_03_diff_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/red_brick_03/red_brick_03_diff_1k.jpg",
+          "bytes": 694500,
+          "sha256": "9c58254c099b2d211478f50a427fcdde622af24249ff2e94da41fb836f8c857f"
+        },
+        {
+          "path": "red_brick_03/red_brick_03_nor_gl_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/red_brick_03/red_brick_03_nor_gl_1k.jpg",
+          "bytes": 125037,
+          "sha256": "bc2843edae253e1972a4ef90cc28e76a9ae76fac7ce0f45b4865919e8dfdaa56"
+        }
+      ]
+    },
+    {
+      "id": "white_planks_clean",
+      "source": "https://polyhaven.com/a/white_planks_clean",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "changes": "Original 1K diffuse, unmodified. 1K OpenGL normal downscaled to 512 px with macOS sips (JPEG quality 85) to keep phone GPU memory low. Used on painted barn and shed board siding, tinted per building with UVs at real-world scale.",
+      "files": [
+        {
+          "path": "white_planks_clean/white_planks_clean_diff_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_planks_clean/white_planks_clean_diff_1k.jpg",
+          "bytes": 473124,
+          "sha256": "1be65e3940b59a4e7eb902f47da5d00ddb2b427b5ef18e7959fd82f17a3afb2c"
+        },
+        {
+          "path": "white_planks_clean/white_planks_clean_nor_gl_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_planks_clean/white_planks_clean_nor_gl_1k.jpg",
+          "bytes": 44120,
+          "sha256": "f307d0858c624a6f0103e8580e5c97342030ebdf44730c8644a69f984692a0f5"
+        }
+      ]
+    },
+    {
+      "id": "concrete_floor_02",
+      "source": "https://polyhaven.com/a/concrete_floor_02",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Rob Tuytel": "All"
+      },
+      "changes": "1K diffuse downscaled to 512 px with macOS sips (JPEG quality 85). 1K OpenGL normal downscaled to 512 px with macOS sips (JPEG quality 85) to keep phone GPU memory low. Used on foundations, sidewalks, floors and platforms with UVs at real-world scale.",
+      "files": [
+        {
+          "path": "concrete_floor_02/concrete_floor_02_diff_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_floor_02/concrete_floor_02_diff_1k.jpg",
+          "bytes": 159096,
+          "sha256": "8241c30ca413e4a338b57b0335a8ba303ea5c91590f24ebd5b5df401df44a9fc"
+        },
+        {
+          "path": "concrete_floor_02/concrete_floor_02_nor_gl_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_floor_02/concrete_floor_02_nor_gl_1k.jpg",
+          "bytes": 79447,
+          "sha256": "146d033a85530e5340e2b16e12bc68b04810dbf0fc9f8315ebc3ca1c650b1746"
+        }
+      ]
+    },
+    {
+      "id": "wood_floor",
+      "source": "https://polyhaven.com/a/wood_floor",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Dimitrios Savva": "All"
+      },
+      "changes": "1K diffuse downscaled to 512 px with macOS sips (JPEG quality 85). 1K OpenGL normal downscaled to 512 px with macOS sips (JPEG quality 85) to keep phone GPU memory low. Used on interior plank floors, fence boards, posts and furniture with UVs at real-world scale.",
+      "files": [
+        {
+          "path": "wood_floor/wood_floor_diff_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/wood_floor/wood_floor_diff_1k.jpg",
+          "bytes": 84527,
+          "sha256": "a9c8af02f41aaa9d82dd164512000d311704f1cbdee203abdd162d4048d155e5"
+        },
+        {
+          "path": "wood_floor/wood_floor_nor_gl_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/wood_floor/wood_floor_nor_gl_1k.jpg",
+          "bytes": 24692,
+          "sha256": "21f38f8c2ffab31ad64c1ca9239d1be1c7769dab959f3a58b24a23950bbe3463"
+        }
+      ]
+    },
+    {
+      "id": "wood_siding_009",
+      "source": "https://ambientcg.com/view?id=WoodSiding009",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Lennart Demes (ambientCG)": "All"
+      },
+      "changes": "From WoodSiding009_1K-JPG.zip (Color and NormalGL). Color re-encoded with macOS sips at JPEG quality 80; normal downscaled to 512 px (quality 85) to keep phone GPU memory low. Used on painted lap siding on houses and shops, tinted per building.",
+      "files": [
+        {
+          "path": "wood_siding_009/wood_siding_009_diff_1k.jpg",
+          "source": "https://ambientcg.com/get?file=WoodSiding009_1K-JPG.zip#WoodSiding009_1K-JPG_Color.jpg",
+          "bytes": 223387,
+          "sha256": "bfd745442dab75ee6f9b486761a17205e8c004d9728174e814d59b295a120bc7"
+        },
+        {
+          "path": "wood_siding_009/wood_siding_009_nor_gl_512.jpg",
+          "source": "https://ambientcg.com/get?file=WoodSiding009_1K-JPG.zip#WoodSiding009_1K-JPG_NormalGL.jpg",
+          "bytes": 39283,
+          "sha256": "883cf39386b72abbe92949f030ec7b17c3a19b2b48b66a6c8a3637f3b391b818"
+        }
+      ]
+    },
+    {
+      "id": "corrugated_steel_005",
+      "source": "https://ambientcg.com/view?id=CorrugatedSteel005",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Lennart Demes (ambientCG)": "All"
+      },
+      "changes": "From CorrugatedSteel005_1K-JPG.zip (Color and NormalGL). Color re-encoded with macOS sips at JPEG quality 80; normal downscaled to 512 px (quality 85) to keep phone GPU memory low. Used on ribbed steel walls and roofs on sheds, the barn and station canopies.",
+      "files": [
+        {
+          "path": "corrugated_steel_005/corrugated_steel_005_diff_1k.jpg",
+          "source": "https://ambientcg.com/get?file=CorrugatedSteel005_1K-JPG.zip#CorrugatedSteel005_1K-JPG_Color.jpg",
+          "bytes": 316778,
+          "sha256": "e2d912aafce5bd6b89c4cf84ecfbf95c7c38447e67f1d4f30d5f90c86f1ac33c"
+        },
+        {
+          "path": "corrugated_steel_005/corrugated_steel_005_nor_gl_512.jpg",
+          "source": "https://ambientcg.com/get?file=CorrugatedSteel005_1K-JPG.zip#CorrugatedSteel005_1K-JPG_NormalGL.jpg",
+          "bytes": 60293,
+          "sha256": "8a0928e8a461d486cc8b864458a829ae91c83e984b71ba79920b7b428f6627bb"
+        }
+      ]
+    },
+    {
+      "id": "thatched_roof_001a",
+      "source": "https://ambientcg.com/view?id=ThatchedRoof001A",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Lennart Demes (ambientCG)": "All"
+      },
+      "changes": "From ThatchedRoof001A_1K-JPG.zip (Color and NormalGL). Color downscaled to 512 px with macOS sips (JPEG quality 80); normal downscaled to 512 px (quality 85) to keep phone GPU memory low. Used on straw on round and square hay bales.",
+      "files": [
+        {
+          "path": "thatched_roof_001a/thatched_roof_001a_diff_512.jpg",
+          "source": "https://ambientcg.com/get?file=ThatchedRoof001A_1K-JPG.zip#ThatchedRoof001A_1K-JPG_Color.jpg",
+          "bytes": 101856,
+          "sha256": "c8b391b6dfb83989c81d1b5ae9ed5c4b4190b7eac54869f3a1cd061189439095"
+        },
+        {
+          "path": "thatched_roof_001a/thatched_roof_001a_nor_gl_512.jpg",
+          "source": "https://ambientcg.com/get?file=ThatchedRoof001A_1K-JPG.zip#ThatchedRoof001A_1K-JPG_NormalGL.jpg",
+          "bytes": 126108,
+          "sha256": "fcd1c3a165fce43b859da48776d53a8c4b0d7c4109c321f763885366a1657ed2"
+        }
+      ]
+    },
+    {
+      "id": "box_profile_metal_sheet",
+      "source": "https://polyhaven.com/a/box_profile_metal_sheet",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Amal Kumar": "All"
+      },
+      "changes": "Original 1K diffuse, unmodified. 1K OpenGL normal and 1K ARM (ambient occlusion, roughness, metal) downscaled to 512 px with macOS sips to keep phone GPU memory low. Used on the trapezoid-rib steel walls and roofs of the pole barns, machine sheds, farm dealer and porch roofs, with UVs at real-world scale.",
+      "files": [
+        {
+          "path": "box_profile_metal_sheet/box_profile_metal_sheet_diff_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/box_profile_metal_sheet/box_profile_metal_sheet_diff_1k.jpg",
+          "bytes": 346711,
+          "sha256": "c2c3643bb2e07554f805f56525ec2ffbc23117be95e324af46ac98f56fa7961f"
+        },
+        {
+          "path": "box_profile_metal_sheet/box_profile_metal_sheet_nor_gl_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/box_profile_metal_sheet/box_profile_metal_sheet_nor_gl_1k.jpg",
+          "bytes": 52255,
+          "sha256": "ddfed5695727f3e36a35805970b1e0c128e0863b9b07521240c761546ee65731"
+        },
+        {
+          "path": "box_profile_metal_sheet/box_profile_metal_sheet_arm_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/box_profile_metal_sheet/box_profile_metal_sheet_arm_1k.jpg",
+          "bytes": 49155,
+          "sha256": "d3e0546b2bc4103d500e29dfa808f011da2097f6aa003fb6f209aa541902fd1c"
+        }
+      ]
+    },
+    {
+      "id": "concrete_block_wall",
+      "source": "https://polyhaven.com/a/concrete_block_wall",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Charlotte Baglioni": "All"
+      },
+      "changes": "Original 1K diffuse, unmodified. 1K OpenGL normal and 1K ARM (ambient occlusion, roughness, metal) downscaled to 512 px with macOS sips to keep phone GPU memory low. Used on painted concrete block (propane tank blocks and block walls), with UVs at real-world scale.",
+      "files": [
+        {
+          "path": "concrete_block_wall/concrete_block_wall_diff_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_block_wall/concrete_block_wall_diff_1k.jpg",
+          "bytes": 848947,
+          "sha256": "cf80ccec877fc8d18e81b03479a8cd60763a51975de1735fb429af52d8e82421"
+        },
+        {
+          "path": "concrete_block_wall/concrete_block_wall_nor_gl_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_block_wall/concrete_block_wall_nor_gl_1k.jpg",
+          "bytes": 115703,
+          "sha256": "68c2153116d272c3e2460345c7a58144917c08099573082e0022d4277344ac8e"
+        },
+        {
+          "path": "concrete_block_wall/concrete_block_wall_arm_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_block_wall/concrete_block_wall_arm_1k.jpg",
+          "bytes": 45160,
+          "sha256": "fc21ff21e71e95e7f843f7c8cae96a5875a53bb953bc9606fc18cd3ab5178626"
+        }
+      ]
+    },
+    {
+      "id": "stone_wall",
+      "source": "https://polyhaven.com/a/stone_wall",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Dario Barresi": "Processing",
+        "Charlotte Baglioni": "Photography"
+      },
+      "changes": "Original 1K diffuse, unmodified. 1K OpenGL normal and 1K ARM (ambient occlusion, roughness, metal) downscaled to 512 px with macOS sips to keep phone GPU memory low. Used on fieldstone foundations, wainscots, porch edges and the lodge chimney, with UVs at real-world scale.",
+      "files": [
+        {
+          "path": "stone_wall/stone_wall_diff_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/stone_wall/stone_wall_diff_1k.jpg",
+          "bytes": 836975,
+          "sha256": "390969aead48d9a10ac731a5e0af8761cc4ed89faa02ba775b913930b4398d87"
+        },
+        {
+          "path": "stone_wall/stone_wall_nor_gl_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/stone_wall/stone_wall_nor_gl_1k.jpg",
+          "bytes": 146738,
+          "sha256": "5d64d456aa92b93f1e289a2ba8ca3bae13830bc4334a362e8fe368d631d7ced0"
+        },
+        {
+          "path": "stone_wall/stone_wall_arm_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/stone_wall/stone_wall_arm_1k.jpg",
+          "bytes": 60634,
+          "sha256": "dba939ca3c8d606c099f41a57e44d6f380c689c078d9927d772d48260b7dbe25"
+        }
+      ]
+    },
+    {
+      "id": "wood_trunk_wall",
+      "source": "https://polyhaven.com/a/wood_trunk_wall",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Amal Kumar": "All"
+      },
+      "changes": "Original 1K diffuse, unmodified. 1K OpenGL normal and 1K ARM (ambient occlusion, roughness, metal) downscaled to 512 px with macOS sips to keep phone GPU memory low. Used on the round log walls of the trophy lodge, turned so the logs run level, with UVs at real-world scale.",
+      "files": [
+        {
+          "path": "wood_trunk_wall/wood_trunk_wall_diff_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/wood_trunk_wall/wood_trunk_wall_diff_1k.jpg",
+          "bytes": 553436,
+          "sha256": "44c7885fd4370e2a89ca3d910c798d836df580c23df750982ca44cd874dcca6b"
+        },
+        {
+          "path": "wood_trunk_wall/wood_trunk_wall_nor_gl_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/wood_trunk_wall/wood_trunk_wall_nor_gl_1k.jpg",
+          "bytes": 61070,
+          "sha256": "3188c0b70b39585b87e9732b0b9be041fcef6e56d4b6fdfd5076d9a3f33d4347"
+        },
+        {
+          "path": "wood_trunk_wall/wood_trunk_wall_arm_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/wood_trunk_wall/wood_trunk_wall_arm_1k.jpg",
+          "bytes": 48211,
+          "sha256": "f53df604641881aa4e056532976ac4c0d88695fecdb1174df12e40012f01b9dd"
+        }
+      ]
+    },
+    {
+      "id": "weathered_planks",
+      "source": "https://polyhaven.com/a/weathered_planks",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Dario Barresi": "Processing",
+        "Dimitrios Savva": "Photography"
+      },
+      "changes": "Original 1K diffuse, unmodified. 1K OpenGL normal and 1K ARM (ambient occlusion, roughness, metal) downscaled to 512 px with macOS sips to keep phone GPU memory low. Used on rough-sawn barn boards on the red barn and the rustic stores, with UVs at real-world scale.",
+      "files": [
+        {
+          "path": "weathered_planks/weathered_planks_diff_1k.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/weathered_planks/weathered_planks_diff_1k.jpg",
+          "bytes": 599581,
+          "sha256": "01c9a372cfd7a7bf471b59c2458ed3ccecc93448aebf7ba0cc5b3b5b6ed24349"
+        },
+        {
+          "path": "weathered_planks/weathered_planks_nor_gl_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/weathered_planks/weathered_planks_nor_gl_1k.jpg",
+          "bytes": 44364,
+          "sha256": "297859bfedfcb0385b949d62513b27657e2e2e4167ad703545d90dc6d4eaec39"
+        },
+        {
+          "path": "weathered_planks/weathered_planks_arm_512.jpg",
+          "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/weathered_planks/weathered_planks_arm_1k.jpg",
+          "bytes": 39200,
+          "sha256": "223d4fdd0b5759acd1b1bcf3a89be327bae6b9797cd0d71ee9febf6e92a397ce"
+        }
+      ]
+    },
+    {
+      "id": "roofing_tiles_003",
+      "source": "https://ambientcg.com/view?id=RoofingTiles003",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "authors": {
+        "Lennart Demes (ambientCG)": "All"
+      },
+      "changes": "From RoofingTiles003_1K-JPG.zip (Color, NormalGL and Roughness). Color re-encoded with macOS sips at JPEG quality 75; normal and roughness downscaled to 512 px to keep phone GPU memory low. Used on the three-tab asphalt shingle roofs of the farmhouse and the gable-front shops.",
+      "files": [
+        {
+          "path": "roofing_tiles_003/roofing_tiles_003_diff_1k.jpg",
+          "source": "https://ambientcg.com/get?file=RoofingTiles003_1K-JPG.zip#RoofingTiles003_1K-JPG_Color.jpg",
+          "bytes": 333941,
+          "sha256": "992e511fd564900083af4386f98563e5e4544a56c8e7d69bf43cb31f1424d06e"
+        },
+        {
+          "path": "roofing_tiles_003/roofing_tiles_003_nor_gl_512.jpg",
+          "source": "https://ambientcg.com/get?file=RoofingTiles003_1K-JPG.zip#RoofingTiles003_1K-JPG_NormalGL.jpg",
+          "bytes": 118715,
+          "sha256": "2e7ee42c569d0c5f80f4783214bc9c5808bb03401d8df396ccb02d5e0420595e"
+        },
+        {
+          "path": "roofing_tiles_003/roofing_tiles_003_rough_512.jpg",
+          "source": "https://ambientcg.com/get?file=RoofingTiles003_1K-JPG.zip#RoofingTiles003_1K-JPG_Roughness.jpg",
+          "bytes": 141687,
+          "sha256": "f6cd1f3492ece97b66020fc3ed5077d186f878507dbb2818776be7b47f3f2f1a"
         }
       ]
     }

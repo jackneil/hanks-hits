@@ -148,6 +148,15 @@
   align-items: center;
   background: #17201dde;
 }
+.fw-toolbelt .fw-tools-toggle {
+  min-width: 30px;
+  padding: 0 8px;
+  font-size: 16px;
+  opacity: 0.8;
+}
+.fw-toolbelt.is-hidden {
+  gap: 0;
+}
 .fw-toolbelt button > span {
   font-size: 22px;
   font-weight: 400;
@@ -158,6 +167,17 @@
   bottom: 78px;
   width: 226px;
   filter: drop-shadow(0 4px 10px #0005);
+}
+/* A big touchscreen (an iPad is wider than the 900px phone rules) still has
+   the steering arrows and TILT in the bottom-left corner, so lift the map
+   above them. The phone media rules below override this. */
+.fw-mobile .fw-navigation {
+  bottom: 150px;
+}
+/* Finger-sized tool buttons on any touchscreen. */
+.fw-mobile .fw-toolbelt button {
+  min-width: 44px;
+  justify-content: center;
 }
 .fw-map-mini {
   height: 154px;
@@ -536,6 +556,28 @@
 }
 .fw-word-grid button {
   font-size: 12px;
+}
+/* Farm Equipment store tabs (lib/farmShop.ts): big, wrapping, finger-sized. */
+.fw-farm-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+.fw-farm-tabs button {
+  min-height: 48px;
+  padding: 8px 14px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.fw-ui .fw-farm-tabs button[aria-pressed="true"] {
+  background: var(--fw-gold, #f2c230);
+  color: #1b1b1b;
+  outline: 3px solid #ffffff;
+}
+.fw-farm-tabs button small {
+  opacity: 0.75;
+  font-weight: 600;
 }
 .fw-build-list {
   display: grid;
@@ -1216,30 +1258,132 @@
   max-width: 300px;
   margin-bottom: 12px;
 }
-.fw-food-warning {
+/* The "time to eat" card: top center, under the tool belt, tappable on a phone. */
+.fw-hunger-card {
   pointer-events: auto;
   position: absolute;
   top: 210px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(340px, 60vw);
-  padding: 10px;
-  border: 1px solid #dcba70;
-  border-radius: 8px;
+  width: min(340px, 84vw);
+  padding: 12px 44px 12px 12px;
+  border: 2px solid #dcba70;
+  border-radius: 12px;
   background: #28372cf5;
+  color: #fff5de;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  font-size: 12px;
+  gap: 8px;
+  font-size: 13px;
 }
-.fw-food-warning > span {
+.fw-hunger-card > strong {
   width: 100%;
+  font-size: 15px;
+}
+.fw-hunger-card > button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: none;
+  background: #e9cc91;
+  color: #20301f;
+  font: 800 14px system-ui;
+  cursor: pointer;
+}
+.fw-hunger-card > button:active {
+  transform: translateY(1px);
+}
+.fw-hunger-x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #fff5de;
+  font: 800 18px system-ui;
+  cursor: pointer;
+}
+.fw-hunger-red {
+  border-color: #ff9a8a;
+  background: #5c1a17f7;
+}
+.fw-hunger-red > button {
+  background: #ffd4a1;
+}
+
+/* Empty meter. One big button, and it restarts on its own after six seconds. */
+.fw-starve {
+  position: fixed;
+  inset: 0;
+  z-index: 60; /* The game tier tops out at 60 (design/ARCHITECTURE.md). */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: #06100cf2;
+  pointer-events: auto;
+}
+.fw-starve-card {
+  width: min(420px, 100%);
+  padding: 26px 22px;
+  border: 2px solid #dcba70;
+  border-radius: 18px;
+  background: #17251c;
+  color: #fff5de;
+  text-align: center;
+  font-family: Arial, Helvetica, sans-serif;
+}
+.fw-starve-card h2 {
+  margin: 0 0 10px;
+  font-size: clamp(26px, 7vw, 38px);
+  font-weight: 900;
+}
+.fw-starve-card p {
+  margin: 0 0 20px;
+  font-size: 15px;
+}
+.fw-starve-card > button {
+  width: 100%;
+  min-height: 56px;
+  border: none;
+  border-radius: 14px;
+  background: #e9cc91;
+  color: #1b2a1e;
+  font: 900 20px system-ui;
+  cursor: pointer;
+}
+.fw-starve-card > button:active {
+  transform: translateY(1px);
+}
+.fw-starve-card > button + button {
+  margin-top: 10px;
+  background: #2f3b33;
+  color: #fff5de;
+}
+.fw-starve-card > button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+/* After the dog has died, its meter turns into a big "new puppy" button. */
+.fw-adopt-dog {
+  min-height: 44px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 10px;
+  background: #e9cc91;
+  color: #1b2a1e;
+  font: 800 13px system-ui;
+  cursor: pointer;
+  pointer-events: auto;
 }
 @media (max-height: 540px) and (orientation: landscape) {
-  .fw-food-warning {
+  .fw-hunger-card {
     top: 165px;
-    width: 240px;
-    padding: 6px;
+    width: min(300px, 78vw);
+    padding: 8px 44px 8px 8px;
     font-size: 11px;
   }
   .fw-start-narration {
@@ -1255,6 +1399,1068 @@
     max-width: min(400px, calc(100vw - 350px));
     font-size: 12px;
   }
+}
+
+/* ---- Gear shifter and BRAKE button ---- */
+
+/*
+ * The shifter sits on top of the mini map, laid out like a real stick:
+ * HIGH up top, LOW left, DRIVE in the middle, NEUTRAL right, REVERSE down.
+ * The grid is three by three so the empty corners keep the cross shape.
+ */
+.fw-shifter {
+  display: grid;
+  grid-template-columns: repeat(3, 56px);
+  grid-template-rows: repeat(3, 52px);
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.fw-ui .fw-shifter .fw-gear {
+  min-height: 0;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: 10px;
+  background: #17201dee;
+  border: 2px solid #ffffff2e;
+  line-height: 1.05;
+  text-align: center;
+}
+.fw-shifter .fw-gear strong {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+.fw-shifter .fw-gear small {
+  font-size: 8px;
+  color: var(--fw-muted);
+}
+.fw-ui .fw-shifter .fw-gear-on {
+  background: #2f7a45;
+  border-color: #a8f0bd;
+  box-shadow: 0 0 12px #49e07a99;
+}
+.fw-ui .fw-shifter .fw-gear-on small {
+  color: #e8ffee;
+}
+.fw-gear-high {
+  grid-column: 2;
+  grid-row: 1;
+}
+.fw-gear-low {
+  grid-column: 1;
+  grid-row: 2;
+}
+.fw-gear-drive {
+  grid-column: 2;
+  grid-row: 2;
+}
+.fw-gear-neutral {
+  grid-column: 3;
+  grid-row: 2;
+}
+.fw-gear-reverse {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+/* The BRAKE button, right side, above the speedometer. */
+.fw-ui .fw-brake {
+  position: absolute;
+  right: 16px;
+  bottom: 160px;
+  width: 128px;
+  height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px;
+  border-radius: 14px;
+  border: 2px solid #ffd7cf;
+  background: #b3241d;
+  box-shadow: 0 4px 0 #6d130f;
+  touch-action: none;
+  line-height: 1.1;
+}
+.fw-brake strong {
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.fw-brake small {
+  font-size: 9px;
+  color: #ffe3de;
+}
+.fw-ui .fw-brake-on {
+  background: #e0453a;
+  box-shadow: 0 1px 0 #6d130f;
+  transform: translateY(3px);
+}
+
+/* On a phone it is a hand brake lever: a tall grip you pull. */
+.fw-ui .fw-brake-lever {
+  right: 12px;
+  bottom: 288px;
+  width: 66px;
+  height: 108px;
+  justify-content: flex-end;
+  gap: 5px;
+  border-radius: 18px;
+}
+.fw-brake-lever i {
+  display: block;
+  width: 14px;
+  flex: 1;
+  min-height: 34px;
+  margin-top: 4px;
+  border-radius: 7px;
+  background: linear-gradient(#f4f0e5, #9aa09a);
+  box-shadow: 0 0 0 3px #6d130f inset;
+}
+.fw-brake-lever strong {
+  font-size: 13px;
+}
+.fw-ui .fw-brake-lever.fw-brake-on i {
+  transform: rotate(-14deg);
+}
+
+/* A short landscape phone has no room for the tall lever or the full cross. */
+@media (max-height: 540px) and (orientation: landscape) {
+  .fw-ui .fw-brake-lever {
+    bottom: 200px;
+    height: 76px;
+  }
+  .fw-shifter {
+    grid-template-columns: repeat(3, 48px);
+    grid-template-rows: repeat(3, 42px);
+  }
+  .fw-shifter .fw-gear small {
+    display: none;
+  }
+}
+
+/* A phone's mini map column is narrower, so the cross shrinks to match. */
+.fw-mobile .fw-shifter {
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(3, 46px);
+  gap: 4px;
+}
+.fw-mobile .fw-shifter .fw-gear strong {
+  font-size: 10px;
+}
+.fw-mobile .fw-shifter .fw-gear small {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * Looking at one thing in a shop, and buying it.
+ *
+ * The window sits in the middle, the "do you want to buy it?" question sits at
+ * the bottom beside the store name, and the "are you sure?" card lands on top
+ * of both. Every button is finger sized.
+ * ------------------------------------------------------------------------ */
+.fw-item-viewer {
+  position: fixed;
+  inset: 0;
+  /* Under the hint toast (60), so "it's in your gear!" still reads. */
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0b120ecc;
+  padding: 12px;
+  pointer-events: auto;
+}
+.fw-item-viewer > section {
+  width: min(520px, 100%);
+  /* Room at the bottom for the buy question, which sits under the window. */
+  max-height: 78vh;
+  overflow-y: auto;
+  background: #1d2a24;
+  border: 1px solid #7f8f78;
+  border-radius: 20px;
+  padding: 16px;
+  color: #f6f1e2;
+  font: 500 15px system-ui;
+}
+.fw-item-viewer header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.fw-item-viewer header small {
+  letter-spacing: 0.16em;
+  color: #d8c28e;
+}
+.fw-item-viewer header h3 {
+  margin: 6px 0;
+  font: 800 22px system-ui;
+}
+.fw-item-viewer h4 {
+  margin: 12px 0 6px;
+  font: 800 15px system-ui;
+  letter-spacing: 0.04em;
+  color: #d8c28e;
+}
+.fw-item-stage {
+  height: 220px;
+  border-radius: 14px;
+  overflow: hidden;
+  touch-action: none;
+}
+.fw-item-price {
+  margin: 10px 0 0;
+  font: 800 22px system-ui;
+  color: #9fd6a5;
+}
+.fw-item-does {
+  margin: 0;
+  color: #e6e0cd;
+}
+.fw-item-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.fw-item-bars li {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) 2fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.fw-item-bars i {
+  display: block;
+  height: 12px;
+  border-radius: 999px;
+  background: #10180f;
+  overflow: hidden;
+}
+.fw-item-bars b {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4fae6a, #9fd6a5);
+}
+.fw-item-note {
+  margin: 12px 0 0;
+  color: #a9b5a3;
+  font-size: 13px;
+}
+.fw-buy-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  /* Above the look-at window, so the question is never hidden behind it. */
+  z-index: 58;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 94vw;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: #17201df2;
+  border: 1px solid #7f8f78;
+  pointer-events: auto;
+}
+.fw-buy-prompt strong {
+  color: #d8c28e;
+  font: 800 15px system-ui;
+  white-space: nowrap;
+}
+.fw-buy-prompt button {
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid #9fd6a5;
+  background: #2f7a3f;
+  color: #f6f1e2;
+  font: 800 16px system-ui;
+  cursor: pointer;
+}
+.fw-buy-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #07100db8;
+  padding: 16px;
+  pointer-events: auto;
+}
+.fw-buy-confirm > div {
+  width: min(420px, 100%);
+  background: #1d2a24;
+  border: 1px solid #9fd6a5;
+  border-radius: 20px;
+  padding: 20px;
+  text-align: center;
+  color: #f6f1e2;
+}
+.fw-buy-confirm h3 {
+  margin: 0 0 8px;
+  font: 800 21px system-ui;
+}
+.fw-buy-confirm p {
+  margin: 0 0 16px;
+  font: 700 17px system-ui;
+  color: #e6e0cd;
+}
+.fw-buy-confirm div.fw-buy-choices {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.fw-buy-confirm button {
+  flex: 1 1 140px;
+  min-height: 56px;
+  min-width: 56px;
+  border-radius: 16px;
+  border: 1px solid #7f8f78;
+  background: #33473a;
+  color: #f6f1e2;
+  font: 800 18px system-ui;
+  cursor: pointer;
+}
+.fw-buy-confirm button.fw-buy-yes {
+  background: #2f7a3f;
+  border-color: #9fd6a5;
+}
+
+
+/* ---- The money-code party ---- */
+.fw-party {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  pointer-events: none;
+  overflow: hidden;
+}
+.fw-party-leds {
+  position: absolute;
+  inset: 6px;
+  padding: 12px;
+  border-radius: 18px;
+  background: repeating-linear-gradient(
+    90deg,
+    #ff3b3b 0 22px,
+    #ffd400 22px 44px,
+    #31d158 44px 66px,
+    #3b8bff 66px 88px,
+    #ff5cf0 88px 110px
+  );
+  /* Only the 12px ring shows: the mask punches out the middle. */
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: fw-led-chase 0.5s linear infinite;
+  filter: drop-shadow(0 0 8px #fff8);
+}
+@keyframes fw-led-chase {
+  to {
+    background-position: 110px 0;
+  }
+}
+.fw-party-rope {
+  position: absolute;
+  left: 50%;
+  top: -10px;
+  width: 4px;
+  height: 0;
+  background: #cfd6d2;
+  transform: translateX(-50%);
+  animation: fw-rope-drop 1.2s ease-out forwards;
+}
+@keyframes fw-rope-drop {
+  to {
+    height: 22vh;
+  }
+}
+.fw-party-ball {
+  position: absolute;
+  left: 50%;
+  top: -160px;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background:
+    radial-gradient(circle at 35% 30%, #ffffffee 0 10%, #0000 30%),
+    repeating-conic-gradient(#e8f0ff 0 8deg, #9fb3c8 8deg 16deg, #ffffff 16deg 24deg);
+  box-shadow:
+    0 0 40px #ffffffaa,
+    0 0 120px #ffd400aa,
+    inset -20px -20px 40px #0006;
+  animation:
+    fw-ball-drop 1.2s ease-out forwards,
+    fw-ball-spin 2.4s linear infinite;
+}
+@keyframes fw-ball-drop {
+  to {
+    top: calc(22vh - 70px);
+  }
+}
+@keyframes fw-ball-spin {
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+.fw-party-confetti span {
+  position: absolute;
+  top: -20px;
+  width: 12px;
+  height: 18px;
+  border-radius: 3px;
+  opacity: 0.95;
+  animation: fw-confetti-fall linear infinite;
+}
+@keyframes fw-confetti-fall {
+  0% {
+    transform: translateY(-5vh) rotate(0deg);
+  }
+  100% {
+    transform: translateY(110vh) rotate(720deg);
+  }
+}
+.fw-party-message {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  background: #10201bee;
+  border: 3px solid #ffd400;
+  border-radius: 22px;
+  padding: 22px 28px;
+  color: #fff;
+  max-width: min(92vw, 560px);
+  box-shadow: 0 0 60px #ffd40088;
+  animation: fw-party-pop 0.6s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.fw-party-message strong {
+  display: block;
+  font-size: clamp(24px, 5vw, 40px);
+  color: #ffd400;
+}
+.fw-party-message span {
+  display: block;
+  font-size: clamp(16px, 3vw, 22px);
+  margin-top: 8px;
+}
+.fw-party-message em {
+  display: block;
+  font-style: normal;
+  font-weight: 800;
+  font-size: clamp(26px, 6vw, 46px);
+  color: #7bd400;
+  margin-top: 10px;
+}
+@keyframes fw-party-pop {
+  from {
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0;
+  }
+}
+.fw-party-dancers {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4vh;
+  display: flex;
+  justify-content: space-evenly;
+  font-size: clamp(34px, 7vw, 72px);
+}
+.fw-party-dancers span {
+  display: inline-block;
+  animation: fw-dance 0.6s ease-in-out infinite alternate;
+}
+@keyframes fw-dance {
+  from {
+    transform: translateY(0) rotate(-12deg) scale(1);
+  }
+  to {
+    transform: translateY(-22px) rotate(12deg) scale(1.1);
+  }
+}
+
+/* Raining money bills with a cartoon face on them. */
+.fw-party-bills div.fw-bill {
+  position: absolute;
+  top: -80px;
+  width: 92px;
+  height: 44px;
+  border-radius: 6px;
+  background: #2f8f4e;
+  border: 2px solid #d9f2c2;
+  box-shadow:
+    inset 0 0 0 3px #1f6a38,
+    0 2px 6px #0006;
+  color: #f3ffe8;
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  padding: 2px 6px;
+  animation: fw-bill-fall linear infinite;
+}
+.fw-bill b {
+  font-size: 15px;
+  font-weight: 900;
+  text-align: right;
+  letter-spacing: 0.5px;
+}
+.fw-bill small {
+  grid-column: 1 / -1;
+  font-size: 7px;
+  letter-spacing: 1.5px;
+  text-align: center;
+  opacity: 0.9;
+}
+/* A tiny cartoon face: round head, two eyes, a big smile, a cap. */
+.fw-bill-face {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #f5cba7;
+  border: 2px solid #1f6a38;
+  overflow: hidden;
+}
+.fw-bill-face::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 8px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #222;
+  box-shadow: 8px 0 0 #222;
+}
+.fw-bill-face::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 12px;
+  width: 10px;
+  height: 6px;
+  border: 2px solid #222;
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+}
+.fw-bill-face i {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 28px;
+  height: 9px;
+  /* The rider's green cap, so the face is the guy on the four-wheeler. */
+  background: #2f6b3a;
+  border-radius: 0 0 4px 4px;
+}
+@keyframes fw-bill-fall {
+  0% {
+    transform: translateY(-10vh) rotate(-8deg);
+  }
+  50% {
+    transform: translateY(50vh) rotate(10deg) translateX(18px);
+  }
+  100% {
+    transform: translateY(115vh) rotate(-6deg);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Touchscreens with little room (a phone turned sideways, or a narrow phone).
+ *
+ * Finger players don't need the P / M / I key letters, and hiding them keeps
+ * the top tool row clear of the hand brake lever. A phone turned sideways has
+ * no room for both the gear shifter and the mini map, so while driving the
+ * map steps aside (the Map button still opens the full map).
+ * ------------------------------------------------------------------------ */
+@media (max-height: 540px) and (orientation: landscape), (max-width: 520px) {
+  .fw-mobile .fw-toolbelt kbd {
+    display: none;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .fw-mobile .fw-navigation:has(.fw-shifter) .fw-map-mini,
+  .fw-mobile .fw-navigation:has(.fw-shifter) .fw-status-bars {
+    display: none;
+  }
+  /* Too many tools for one row here: wrap into two, between the gear
+     shifter on the left and the hand brake lever on the right. Row two is
+     short and left-aligned, so it stays clear of Hop off / NOS. */
+  .fw-mobile .fw-toolbelt {
+    left: 180px;
+    right: 96px;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .fw-mobile .fw-toolbelt button {
+    min-height: 44px;
+  }
+}
+
+/* ---- Help: the big gold button on the top tool row, and the Help window ---- */
+.fw-ui .fw-toolbelt .fw-help-button {
+  background: var(--fw-gold);
+  color: #263122;
+  border-color: #fff3c4;
+  font-size: 15px;
+  font-weight: 800;
+  min-height: 44px;
+  min-width: 84px;
+  justify-content: center;
+  gap: 6px;
+}
+.fw-ui .fw-toolbelt .fw-help-button > span {
+  font-size: 18px;
+}
+.fw-ui .fw-ask-question {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  min-height: 48px;
+  background: #2a5f8a;
+  border-color: #9fcbea;
+  color: #fff;
+  font-weight: 800;
+  font-size: 15px;
+  border-radius: 14px;
+}
+.fw-help-ask {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.fw-help-ask input {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  font-size: 18px;
+  border-radius: 14px;
+  border: 2px solid #9fd6a5;
+  background: #f6f1e2;
+  color: #1d2a24;
+  padding: 0 14px;
+}
+.fw-ui .fw-help-ask button {
+  min-width: 84px;
+  min-height: 52px;
+  font-size: 18px;
+  font-weight: 800;
+  border-radius: 14px;
+}
+.fw-help-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 14px;
+}
+.fw-ui .fw-help-chips button {
+  border-radius: 999px;
+  background: #33473a;
+  border-color: #9fd6a5;
+  font-weight: 700;
+}
+.fw-help-unknown {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--fw-gold);
+}
+.fw-help-answer {
+  background: #1d2a24;
+  border: 1px solid #9fd6a5;
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+}
+.fw-help-answer h3 {
+  margin: 0 0 10px;
+  font-size: 21px;
+}
+.fw-help-answer ol {
+  margin: 12px 0 0;
+  padding-left: 22px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.fw-help-answer li + li {
+  margin-top: 6px;
+}
+.fw-help-picture svg,
+.fw-help-picture img {
+  display: block;
+  width: 100%;
+  max-width: 460px;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 14px;
+}
+.fw-help-all {
+  margin-top: 22px;
+}
+.fw-help-section {
+  border-top: 1px solid #ffffff20;
+}
+.fw-help-section summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.fw-help-topic {
+  padding: 4px 0 12px 8px;
+}
+.fw-help-topic h4 {
+  margin: 8px 0 4px;
+  color: var(--fw-gold);
+}
+.fw-help-topic ul {
+  margin: 0 0 8px;
+  padding-left: 20px;
+  color: var(--fw-muted);
+}
+.fw-aircraft-ready > div {
+  position: relative;
+  width: min(460px, 100%);
+  max-height: calc(100% - 8px);
+  overflow: auto;
+}
+.fw-aircraft-ready .fw-ready-where {
+  font-size: 16px;
+}
+.fw-aircraft-ready .fw-ready-steps {
+  text-align: left;
+  margin: 0 0 14px;
+  padding-left: 24px;
+  font: 600 15px system-ui;
+  line-height: 1.45;
+}
+.fw-aircraft-ready .fw-ready-steps li + li {
+  margin-top: 4px;
+}
+.fw-aircraft-ready > div > button:first-child {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.fw-help-photo {
+  width: 100%;
+  max-width: 460px;
+  aspect-ratio: 16 / 10;
+  margin: 0 auto;
+  border-radius: 14px;
+  background: #1d2a24 center / cover no-repeat;
+}
+
+/* ---- The buy card at a locked starter plane or helicopter ---- */
+.fw-aircraft-offer > div {
+  position: relative;
+  width: min(480px, 100%);
+  max-height: calc(100% - 8px);
+  overflow: auto;
+}
+.fw-aircraft-offer > div > button:first-child {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.fw-aircraft-offer h3 {
+  padding: 0 40px;
+}
+.fw-buy-confirm.fw-aircraft-offer button.fw-offer-main {
+  width: 100%;
+  background: #2f7a3f;
+  border-color: #9fd6a5;
+  min-height: 60px;
+  font-size: 19px;
+}
+.fw-offer-single {
+  margin: 14px 0 4px;
+  padding: 12px;
+  border: 1px dashed #9fd6a5;
+  border-radius: 16px;
+}
+.fw-offer-single p {
+  margin: 0 0 10px;
+}
+.fw-buy-confirm.fw-aircraft-offer .fw-offer-single button {
+  width: 100%;
+  background: #2a5f8a;
+  border-color: #9fcbea;
+}
+.fw-buy-confirm.fw-aircraft-offer button.fw-offer-back {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 48px;
+  font-size: 16px;
+}
+.fw-buy-confirm.fw-aircraft-offer .fw-offer-note {
+  font-weight: 700;
+  font-size: 16px;
+}
+.fw-buy-confirm.fw-aircraft-offer button.fw-offer-no {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 48px;
+  font-size: 16px;
+}
+.fw-buy-confirm.fw-aircraft-offer button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ---- Keep the 3D world's floating labels under the HUD ----
+ * drei <Html> labels sit beside the canvas with huge z-indexes, so field
+ * signs and store names drew over open panels, cards and the scope. Isolating
+ * the canvas box keeps every world label below the HUD layer. */
+div:has(> canvas[data-engine]) {
+  isolation: isolate;
+}
+
+/* ---- Phone layouts ---- */
+@media (max-width: 520px) {
+  /* Finger-sized tool buttons, never shorter than 44px. */
+  .fw-ui .fw-toolbelt button {
+    min-height: 44px;
+  }
+}
+/* On a phone the context buttons live in the one context slot (PHONE HUD
+   below, lib/hudLayout.ts), so there is no phone override for .fw-context
+   here. */
+
+
+/* ---------- King of the Sea and the sea Roadsters (lib/seaCar.ts) ---------- */
+.fw-ui .fw-context .fw-sea-button {
+  min-height: 48px;
+  background: linear-gradient(180deg, #1aa0d8, #0d6fa8);
+  color: #fff;
+  border-color: #7fdcff;
+  font-weight: 800;
+  touch-action: none;
+}
+.fw-ui .fw-sea-depth {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: rgba(8, 40, 60, 0.85);
+  color: #bff1ff;
+  font-weight: 800;
+}
+.fw-ui .fw-version-pick {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.fw-ui .fw-version-pick button {
+  display: grid;
+  gap: 2px;
+  min-height: 84px;
+  padding: 8px;
+  border-radius: 14px;
+  text-align: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* "Boat/Submarine" is long: let it break at the slash instead of overflowing. */
+.fw-ui .fw-version-pick button strong {
+  font-size: clamp(13px, 3.6vw, 17px);
+  line-height: 1.15;
+}
+.fw-ui .fw-version-pick button[aria-pressed="true"] {
+  outline: 3px solid #2ad4ff;
+  background: #0d4f73;
+  color: #fff;
+}
+.fw-ui .fw-version-pick small {
+  font-size: 12px;
+  opacity: 0.9;
+}
+/* Under the water: blue tint plus slow dancing light (caustics). */
+.fw-underwater {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(140, 230, 255, 0.22), transparent 60%),
+    linear-gradient(180deg, rgba(20, 120, 160, 0.12), rgba(5, 40, 70, 0.22));
+}
+.fw-underwater::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background:
+    radial-gradient(ellipse 30% 8% at 20% 30%, rgba(200, 250, 255, 0.07), transparent 70%),
+    radial-gradient(ellipse 22% 6% at 70% 20%, rgba(200, 250, 255, 0.06), transparent 70%),
+    radial-gradient(ellipse 26% 7% at 45% 60%, rgba(200, 250, 255, 0.05), transparent 70%),
+    radial-gradient(ellipse 20% 6% at 85% 75%, rgba(200, 250, 255, 0.06), transparent 70%);
+  background-size: 420px 260px;
+  animation: fw-caustics 9s linear infinite;
+  mix-blend-mode: screen;
+}
+@keyframes fw-caustics {
+  from { transform: translate(0, 0); }
+  to { transform: translate(260px, 130px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fw-underwater::after { animation: none; }
+}
+
+/* An electric ride at the gas pumps (components/hud/ChargerPointer.tsx). */
+.fw-ui .fw-charger-pointer {
+  position: absolute;
+  left: 50%;
+  /* Under the top button row, never over it. */
+  top: 212px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 16px;
+  border-radius: 16px;
+  background: rgba(10, 60, 30, 0.92);
+  border: 2px solid #4ade80;
+  color: #eafff1;
+  font-weight: 800;
+  z-index: 6;
+  max-width: calc(100vw - 24px);
+}
+.fw-ui .fw-charger-pointer button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: #22c55e;
+  color: #052e12;
+  font-weight: 900;
+  border: none;
+}
+
+/* Climb / Level / Descend: the latched one stays lit (lib/flightHold.ts). */
+.fw-adventure button.fw-latch-on,
+button.fw-latch-on {
+  background: #2f9e44;
+  border-color: #b2f2bb;
+  color: #fff;
+  box-shadow: 0 0 0 3px rgba(178, 242, 187, 0.55);
+}
+
+/* Hank's Stunt Park (components/ui/StuntParkHud.tsx). */
+.fw-stunt-pop {
+  position: fixed;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  z-index: 60;
+  max-width: min(92vw, 640px);
+  padding: 14px 22px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #ff7a18, #ffb800);
+  color: #1b1200;
+  font: 900 clamp(20px, 4.4vw, 34px) / 1.15 "Arial Black", Arial, sans-serif;
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 0 4px rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+  animation: fw-stunt-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.fw-stunt-pop.is-star { background: linear-gradient(135deg, #ffd400, #ff4fd8); }
+.fw-stunt-pop.is-hint { background: #ffffff; color: #1b2a6b; }
+.fw-stunt-pop.is-boost { background: linear-gradient(135deg, #2ee6ff, #3c7bff); color: #ffffff; }
+@keyframes fw-stunt-pop {
+  from { opacity: 0; transform: translateX(-50%) scale(0.6); }
+  to { opacity: 1; transform: translateX(-50%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fw-stunt-pop { animation: none; }
+}
+.fw-boost-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(120, 250, 255, 0) 30%, rgba(120, 250, 255, 0.55) 100%);
+}
+.fw-lap-timer {
+  position: fixed;
+  top: 120px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 8px 16px;
+  border-radius: 14px;
+  background: rgba(17, 20, 24, 0.82);
+  color: #ffffff;
+  font: 800 22px / 1.2 Arial, sans-serif;
+  pointer-events: none;
+}
+.fw-lap-timer small { font-size: 15px; color: #ffd86b; }
+.fw-stunt-button {
+  position: fixed;
+  right: 16px;
+  top: 220px;
+  z-index: 41;
+  min-width: 96px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 3px solid #ffffff;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #ffb800, #ff7a18);
+  color: #1b1200;
+  font: 900 18px / 1 Arial, sans-serif;
+  cursor: pointer;
+}
+.fw-stunt-board > div { max-width: 560px; }
+.fw-stunt-stars { font-weight: 800; font-size: 18px; }
+.fw-stunt-list { list-style: none; margin: 8px 0; padding: 0; max-height: 46vh; overflow: auto; }
+.fw-stunt-list li {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+.fw-stunt-list li:nth-child(odd) { background: rgba(255, 255, 255, 0.06); }
+.fw-stunt-list li.is-done { color: #ffe27a; }
+.fw-stunt-star { font-size: 24px; }
+.fw-stunt-prize { font-weight: 800; }
+.fw-stunt-bests { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 8px 0; font-size: 14px; }
+.fw-stunt-bests div { display: flex; justify-content: space-between; gap: 6px; }
+.fw-stunt-bests dt { opacity: 0.85; }
+.fw-stunt-bests dd { margin: 0; font-weight: 800; }
+/* Phones: the toolbar wraps to three rows, so the Stunts button and the lap
+   timer move down to the free space between Hop off and the brake pedal. */
+@media (max-width: 600px) {
+  .fw-stunt-button { top: 330px; }
+  .fw-lap-timer { top: 384px; left: auto; right: 16px; transform: none; font-size: 18px; }
+  .fw-stunt-bests { grid-template-columns: 1fr; }
 }
 
 /* A phone held sideways (a short screen): the title on the left, and Read
@@ -1443,5 +2649,55 @@
   }
   .fw-speedo-touch.fw-speedo-racing {
     display: none;
+  }
+}
+
+/* Our context buttons on a phone (AdventureHUD puts them in the one context
+   slot): the mower switch, the harvester bar, the toy hauler bar and the
+   Stunts button sit in the slot's rows instead of floating over the thumb
+   controls. */
+.fw-mobile .fw-context .fw-mower-button,
+.fw-mobile .fw-context .fw-stunt-button,
+.fw-mobile .fw-context .fw-harvest-bar,
+.fw-mobile .fw-context .fw-hauler-bar {
+  position: static;
+  transform: none;
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+}
+.fw-mobile .fw-context .fw-mower-button:active,
+.fw-mobile .fw-context .fw-stunt-button:active {
+  transform: scale(0.96);
+}
+.fw-mobile .fw-context .fw-harvest-bar,
+.fw-mobile .fw-context .fw-hauler-bar {
+  width: 100%;
+  max-width: none;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.fw-mobile .fw-context .fw-harvest-buttons {
+  justify-content: flex-end;
+  gap: 6px;
+}
+.fw-mobile .fw-context .fw-harvest-tank {
+  width: 100%;
+  height: 26px;
+}
+.fw-mobile .fw-context .fw-harvest-text {
+  line-height: 22px;
+  font-size: 13px;
+}
+.fw-mobile .fw-context .fw-hauler-count {
+  min-height: 44px;
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fw-mobile .fw-context .fw-mower-button:active,
+  .fw-mobile .fw-context .fw-stunt-button:active {
+    transform: none;
   }
 }

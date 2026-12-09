@@ -182,6 +182,20 @@ describe("leaderboard extractors", () => {
   });
 });
 
+describe("four-wheeler-3d stunt park stats", () => {
+  it("adds the Stunt Park bests beside the lap time (0 when none)", () => {
+    const plain = extractLeaderboardScore("four-wheeler-3d", { bestRaceTimeMs: 92500, money: 1, trophies: 0 });
+    expect(plain?.stats).toMatchObject({ bestStunt: 0, longestLaunch: 0 });
+    const withPark = extractLeaderboardScore("four-wheeler-3d", {
+      bestRaceTimeMs: 92500,
+      money: 1,
+      trophies: 0,
+      adventure: { stuntPark: { bestScore: 4200, bestLaunch: 312 } },
+    });
+    expect(withPark?.stats).toMatchObject({ bestStunt: 4200, longestLaunch: 312 });
+  });
+});
+
 /** Add a fraction to every positive number in a sample blob. */
 function withFractions(value: unknown): unknown {
   if (typeof value === "number") return value > 0 ? value + 0.37 : value;

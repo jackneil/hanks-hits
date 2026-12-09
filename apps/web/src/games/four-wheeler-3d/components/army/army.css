@@ -1,0 +1,375 @@
+/* Army Base panels and the World War III HUD (components/army). */
+.fw-army-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.fw-army-chips button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.fw-army-chips button[aria-pressed="true"] {
+  background: #4b5a2f;
+  color: #fff;
+  border-color: #c9b16a;
+}
+.fw-army-art.is-camo {
+  background:
+    radial-gradient(circle at 20% 30%, #5b4430 0 18%, transparent 19%),
+    radial-gradient(circle at 70% 60%, #1f2219 0 14%, transparent 15%),
+    radial-gradient(circle at 45% 80%, #8a7f55 0 16%, transparent 17%),
+    radial-gradient(circle at 85% 20%, #8a7f55 0 12%, transparent 13%),
+    #4b5a2f;
+}
+.fw-army-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.fw-army-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid #ffffff1f;
+  border-radius: 10px;
+  background: #ffffff08;
+}
+.fw-army-list button {
+  min-height: 44px;
+  padding: 6px 14px;
+}
+.fw-army-name {
+  flex: 1;
+  font-weight: 700;
+}
+.fw-army-name small {
+  display: block;
+  font-weight: 400;
+  opacity: 0.7;
+  font-size: 12px;
+}
+.fw-army-big {
+  width: 100%;
+  min-height: 64px;
+  font-size: 22px !important;
+  margin-top: 10px;
+}
+.fw-army-radio {
+  font-size: 20px;
+  font-weight: 800;
+}
+.fw-army-hud {
+  position: absolute;
+  /* Below the top toolbar row, one line wide (shrink-to-fit at left: 50%
+     would squeeze it into a tall column over the toolbar). */
+  top: calc(env(safe-area-inset-top) + 206px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: #11160dcc;
+  border: 1px solid #c9b16a66;
+  color: #fff;
+  font-weight: 800;
+  font-size: 14px;
+  pointer-events: auto;
+  z-index: 30;
+  max-width: calc(100vw - 20px);
+}
+.fw-army-hud .fw-army-stat {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #ffffff14;
+  white-space: nowrap;
+}
+.fw-army-hud button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  font-weight: 800;
+}
+.fw-army-pips {
+  display: inline-flex;
+  gap: 4px;
+  vertical-align: middle;
+}
+.fw-army-pips i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #3fa9ff;
+  box-shadow: 0 0 8px #3fa9ff;
+}
+.fw-army-pips i.off {
+  background: #2a3440;
+  box-shadow: none;
+}
+.fw-army-ticker {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 276px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: #00000088;
+  color: #ffe9a8;
+  font-weight: 700;
+  font-size: 14px;
+  pointer-events: none;
+  z-index: 29;
+  text-align: center;
+  max-width: calc(100vw - 30px);
+}
+.fw-army-fire {
+  position: absolute;
+  right: calc(env(safe-area-inset-right) + 18px);
+  bottom: calc(env(safe-area-inset-bottom) + 210px);
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  border: 4px solid #ffd27a;
+  background: radial-gradient(circle at 40% 35%, #e0442b, #8f1d10);
+  color: #fff;
+  font-weight: 900;
+  font-size: 18px;
+  z-index: 31;
+  pointer-events: auto;
+  touch-action: none;
+  box-shadow: 0 4px 14px #0008;
+}
+.fw-army-aim {
+  position: absolute;
+  right: calc(env(safe-area-inset-right) + 22px);
+  bottom: calc(env(safe-area-inset-bottom) + 312px);
+  min-width: 84px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 3px solid #ffd27a;
+  background: #26301f;
+  color: #fff;
+  font-weight: 900;
+  font-size: 16px;
+  z-index: 31;
+}
+.fw-army-aim:active {
+  transform: scale(0.95);
+}
+.fw-army-fire:active {
+  transform: scale(0.94);
+}
+.fw-army-reload {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 10px;
+  height: 6px;
+  border-radius: 3px;
+  background: #0006;
+  overflow: hidden;
+}
+.fw-army-reload > i {
+  display: block;
+  height: 100%;
+  background: #ffd27a;
+}
+.fw-army-fly {
+  position: absolute;
+  right: calc(env(safe-area-inset-right) + 120px);
+  bottom: calc(env(safe-area-inset-bottom) + 210px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 31;
+  pointer-events: auto;
+}
+.fw-army-fly button {
+  min-width: 88px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-weight: 800;
+}
+.fw-army-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  pointer-events: none;
+  z-index: 28;
+}
+.fw-army-cross::before,
+.fw-army-cross::after {
+  content: "";
+  position: absolute;
+  background: #fffd;
+  box-shadow: 0 0 3px #000;
+}
+.fw-army-cross::before {
+  left: 16px;
+  top: 0;
+  width: 2px;
+  height: 34px;
+}
+.fw-army-cross::after {
+  top: 16px;
+  left: 0;
+  width: 34px;
+  height: 2px;
+}
+.fw-army-ko {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, #0000 20%, #000c 90%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 26px;
+  font-weight: 900;
+  text-shadow: 0 2px 6px #000;
+  pointer-events: none;
+  z-index: 40;
+  text-align: center;
+  padding: 20px;
+}
+.fw-army-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100vw - 30px));
+  padding: 20px;
+  border-radius: 16px;
+  background: #1a2214f2;
+  border: 2px solid #c9b16a;
+  color: #fff;
+  text-align: center;
+  z-index: 45;
+  pointer-events: auto;
+}
+.fw-army-card h2 {
+  font-size: 24px;
+  margin: 0 0 8px;
+}
+.fw-army-card .row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 14px;
+}
+.fw-army-card button {
+  min-height: 52px;
+  padding: 8px 18px;
+  font-size: 17px;
+  font-weight: 800;
+  border-radius: 12px;
+}
+.fw-army-roster {
+  max-height: 60vh;
+  overflow: auto;
+  text-align: left;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 4px 10px;
+  font-size: 14px;
+}
+.fw-army-roster span {
+  white-space: nowrap;
+}
+.fw-army-roster b {
+  text-shadow: 0 0 6px currentColor;
+}
+@media (max-width: 600px) {
+  .fw-army-hud {
+    font-size: 12px;
+  }
+  .fw-army-fire {
+    width: 84px;
+    height: 84px;
+    bottom: calc(env(safe-area-inset-bottom) + 190px);
+  }
+}
+
+/* Phones (short screens): the toolbar sits higher, and the bar drops its
+   words so it fits between the map and the FIRE button. */
+@media (max-height: 520px) {
+  .fw-army-hud {
+    top: calc(env(safe-area-inset-top) + 156px);
+    font-size: 13px;
+    gap: 4px;
+    padding: 4px 6px;
+  }
+  .fw-army-word {
+    display: none;
+  }
+  /* Left of the game's own brake and speedometer on the right edge. */
+  .fw-army-fire {
+    width: 76px;
+    height: 76px;
+    font-size: 15px;
+    right: calc(env(safe-area-inset-right) + 150px);
+    bottom: calc(env(safe-area-inset-bottom) + 128px);
+  }
+  .fw-army-aim {
+    min-width: 76px;
+    min-height: 44px;
+    right: calc(env(safe-area-inset-right) + 150px);
+    bottom: calc(env(safe-area-inset-bottom) + 212px);
+  }
+  .fw-army-fly {
+    flex-direction: row;
+    right: calc(env(safe-area-inset-right) + 236px);
+    bottom: calc(env(safe-area-inset-bottom) + 140px);
+  }
+  .fw-army-fly button {
+    min-width: 76px;
+  }
+  .fw-army-ticker {
+    top: calc(env(safe-area-inset-top) + 214px);
+  }
+}
+
+/* The buy-the-base card at the closed gate: off to the side so you can still
+   see the gate and the guards behind it. */
+.fw-army-gate {
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom) + 120px);
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 30px));
+}
+.fw-army-gate p {
+  margin: 6px 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.fw-army-short {
+  color: #ffd27a;
+  font-weight: 800;
+}
+@media (max-height: 520px) {
+  .fw-army-gate {
+    bottom: 8px;
+    padding: 10px 14px;
+  }
+  .fw-army-gate h2 {
+    font-size: 18px;
+  }
+  .fw-army-gate p:not(.fw-army-short) {
+    display: none;
+  }
+}

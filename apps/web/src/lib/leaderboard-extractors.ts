@@ -30,6 +30,13 @@ type LeaderboardExtractor = (data: ProgressData) => LeaderboardScore | null;
  * - wins: Number of wins (board games)
  * - fastest_time: Lower is better (time-based games)
  */
+/** Stunt Park bests from a four-wheeler save (0 when it has none). */
+function stuntStats(d: Record<string, unknown>): { bestStunt: number; longestLaunch: number } {
+  const park = (d.adventure as { stuntPark?: { bestScore?: unknown; bestLaunch?: unknown } } | undefined)?.stuntPark;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+  return { bestStunt: num(park?.bestScore), longestLaunch: num(park?.bestLaunch) };
+}
+
 export const LEADERBOARD_EXTRACTORS: Partial<
   Record<ValidAppId, LeaderboardExtractor>
 > = {
@@ -279,6 +286,8 @@ export const LEADERBOARD_EXTRACTORS: Partial<
       stats: {
         money: (d.money as number) || 0,
         trophies: (d.trophies as number) || 0,
+        // Hank's Stunt Park bests (adventure.stuntPark), shown beside the lap.
+        ...stuntStats(d),
       },
     };
   },

@@ -59,6 +59,24 @@ const PATTERN_SAMPLES: Record<string, string> = {
   "^#[0-9a-fA-F]{6}$": "#ABCDEF",
 };
 
+/**
+ * Patterns that accept a run of one character up to the string's maximum
+ * length, by the pattern's source: the string is that character, repeated.
+ */
+const PATTERN_FILLS: Record<string, string> = {
+  // Base64 (Four-Wheeler farm field grids, lib/adventureSchema.ts).
+  "^[A-Za-z0-9+/]*={0,2}$": "A",
+};
+
+/**
+ * Record keys that only a pattern bounds, by the pattern's source: key i,
+ * every one distinct and at the longest length that the pattern accepts.
+ */
+const PATTERN_KEYS: Record<string, (i: number) => string> = {
+  // Four-Wheeler sown grass: a 4 m cell "cx,cz" (lib/grassSeed.ts).
+  "^-?\\d{1,5},-?\\d{1,5}$": (i) => `-${90000 + (i % 10000)},-${90000 + Math.floor(i / 10000)}`,
+};
+
 /** The most keys that the search tries before it calls a record unbounded. */
 const RECORD_KEY_CEILING = 1 << 16;
 
@@ -116,6 +134,8 @@ export function largestSave(
       case "string": {
         if (bag.patterns && bag.patterns.size > 0) {
           const sources = [...bag.patterns].map((pattern) => pattern.source);
+          const fill = sources.map((source) => PATTERN_FILLS[source]).find((f) => f !== undefined);
+          if (fill !== undefined && bag.maximum !== undefined) return fill.repeat(bag.maximum);
           const sample = sources.map((source) => PATTERN_SAMPLES[source]).find((s) => s !== undefined);
           if (sample === undefined) throw new Error(`largestSave: add a sample for the pattern ${sources.join(", ")} at ${at}`);
           return sample;
@@ -167,11 +187,16 @@ export function largestSave(
           keys = Object.values(keyDef.entries!).map(String);
         } else {
           const keyLength = keyType._zod.bag.maximum;
-          if (keyLength === undefined) throw new Error(`largestSave: a record key with no maximum at ${at}`);
-          const keyAt = (i: number) => {
-            const suffix = String(i);
-            return TEXT_CHAR.repeat(Math.max(0, keyLength - suffix.length)) + suffix;
-          };
+          const patternKey = [...(keyType._zod.bag.patterns ?? [])]
+            .map((pattern) => PATTERN_KEYS[pattern.source])
+            .find((make) => make !== undefined);
+          if (keyLength === undefined && !patternKey) throw new Error(`largestSave: a record key with no maximum at ${at}`);
+          const keyAt =
+            patternKey ??
+            ((i: number) => {
+              const suffix = String(i);
+              return TEXT_CHAR.repeat(Math.max(0, keyLength! - suffix.length)) + suffix;
+            });
           const recordOf = (count: number) =>
             Object.fromEntries(Array.from({ length: count }, (_, i) => [keyAt(i), element]));
           // The checks of a record (a refine on the key count) are not in its bag: ask the schema.

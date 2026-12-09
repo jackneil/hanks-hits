@@ -6,7 +6,102 @@ import {
   TRAIN_SPUR_END,
   TREESTANDS,
 } from "./landmarks";
+import { STUNT_START_WORLD } from "./stuntRamp";
+import { STRIP_START_WORLD } from "./speedStrip";
+import { LAUNCH, corridorPoint, PARK_ENTRY } from "./stuntPark";
+import { MINI_BUCKYS_SITES, storeWorld } from "./buckys";
 import { STORE_LABELS, type StoreId } from "./catalog";
+import { RUNWAY, TRAIN_STATIONS } from "./landmarks";
+import { AIRCRAFT_PADS } from "./airport";
+import { DELIVERY_SPOT } from "./carry";
+import { MUD_PATCHES } from "./activities";
+import {
+  HILL_HOOK_POST,
+  MUDFEST_CAR_WASH,
+  MUDFEST_PADS,
+  MUD_SHOP,
+} from "./mudfest";
+import { MUDFEST_SWAMP } from "./swamp";
+import { ARMY_DESTINATIONS } from "./armyBase";
+import { MOUNTAIN } from "./roadNetwork";
+import { MARINA_PIN } from "./marina";
+import { ROADSIDE_SPOTS } from "./roadside";
+
+/**
+ * Every other place worth finding on the GPS, as plain data: one line per
+ * place. A new landmark only needs a row here (or a store in STORE_LABELS).
+ * `kind: "place"` pins are GPS only; "wash" pins also work the wash button.
+ */
+type PlaceRow = Omit<Destination, "kind"> & { kind?: Destination["kind"] };
+const PLACE_ROWS: readonly PlaceRow[] = [
+  // The army base (lib/armyBase.ts): the gate, the store, the garage kiosk,
+  // the briefing hut and the Army House.
+  ...ARMY_DESTINATIONS,
+  // Mudfest, Hank's mud park.
+  { id: "mudfest", label: "Mudfest", ...MUDFEST_PADS.entrance, icon: "🏁", radius: 22 },
+  { id: "mudfestHill", label: "Mudfest Hill Winch", ...HILL_HOOK_POST, icon: "🪝", radius: 8 },
+  { id: "mudfestCarWash", label: "Mudfest Car Wash", ...MUDFEST_CAR_WASH, kind: "wash", icon: "✦", radius: 10 },
+  { id: "mudfestCamp", label: "Mudfest Campground", ...MUDFEST_PADS.campground, icon: "⛺", radius: 26 },
+  // Hank's swamp: you are there once you reach the shore (lib/swamp.ts).
+  { id: "mudfestSwamp", label: "Mudfest Swamp", x: MUDFEST_SWAMP.x, z: MUDFEST_SWAMP.z, icon: "🐸", radius: 34 },
+  // Mudfest Row: the Mud Shop opens the mud-only customization garage.
+  { id: "mudShop", label: "Mudfest Mud Shop", x: MUD_SHOP.x - 3, z: MUD_SHOP.z, kind: "garage", icon: "🔧", radius: 12 },
+  // Hank's mountain: the lookout on the summit, up the switchback road.
+  { id: "mountain", label: "Mountain Lookout", x: MOUNTAIN.x, z: MOUNTAIN.z, icon: "▲", radius: 14 },
+  // Farm and yard.
+  { id: "grainElevator", label: "Grain Elevator", ...LANDMARKS.grainElevator, icon: "▥", radius: 8 },
+  { id: "farmSilo", label: "Farm Silo", ...LANDMARKS.farmSilo, icon: "◍", radius: 6 },
+  { id: "deliveryPallet", label: "Farm Delivery Pallet", ...DELIVERY_SPOT, icon: "▦", radius: 4 },
+  { id: "hydrant", label: "Fire Hydrant", ...LANDMARKS.hydrant, icon: "♦", radius: 4 },
+  // The Marina dock (lib/marina.ts): every bought boat waits in its slip.
+  { id: "marina", label: "Marina", ...MARINA_PIN, icon: "⚓", radius: 10 },
+  // Roadside cool spots (lib/roadside.ts): ⭐ on the map, one tap for the GPS.
+  ...ROADSIDE_SPOTS.map((spot) => ({ id: `spot-${spot.id}`, label: `Cool spot: ${spot.name}`, x: spot.x, z: spot.z, icon: "⭐", radius: 14 })),
+  // Air.
+  { id: "airfield", label: "Airport Runway", x: RUNWAY.x, z: RUNWAY.z, icon: "✈", radius: 20 },
+  ...Object.entries(AIRCRAFT_PADS)
+    .filter(([, pad]) => pad.kind === "helipad")
+    .map(([id, pad], i) => ({
+      id: `helipad-${id}`,
+      label: `Helipad ${i + 1}`,
+      x: pad.x,
+      z: pad.z,
+      icon: "H",
+      radius: 5,
+    })),
+  // The train stations around the edge of the world.
+  ...TRAIN_STATIONS.map((st) => ({
+    id: `station-${st.name}`,
+    label: `${st.name[0].toUpperCase()}${st.name.slice(1)} Station`,
+    x: st.x,
+    z: st.z,
+    icon: "▥",
+    radius: 15,
+  })),
+  // The really, really muddy pits where you get stuck.
+  ...MUD_PATCHES.filter((p) => p.deep).map((p, i) => ({
+    id: `deepMud-${i}`,
+    label: `Deep Mud Pit ${i + 1}`,
+    x: p.x,
+    z: p.z,
+    icon: "◉",
+    radius: p.radius,
+  })),
+];
+const EXTRA_PLACES: Destination[] = PLACE_ROWS.map((row) => ({
+  ...row,
+  kind: row.kind ?? "place",
+}));
+
+/**
+ * Landmarks that share one GPS pin with another place (the dock is the
+ * "Lake & Fishing" pin, the launch tower stands on the helipad apron).
+ */
+export const LANDMARK_ALIASES: Record<string, string> = {
+  dockLand: "lake",
+  dockWater: "lake",
+  helipad: "helipad-heli",
+};
 
 export type Destination = {
   id: string;
@@ -27,7 +122,11 @@ export type Destination = {
     | "wash"
     | "sell"
     | "launch"
-    | "activities";
+    | "activities"
+    /** The army base: opens the army panel (store, garage, hut). */
+    | "army"
+    /** Just a place on the GPS: no button, no panel. */
+    | "place";
   icon: string;
   radius: number;
 };
@@ -47,11 +146,12 @@ export const DESTINATIONS: readonly Destination[] = [
     ...LANDMARKS[id as StoreId],
     kind: "shop" as const,
     icon: "▦",
-    radius: 10,
+    // Bucky's is huge: the checkout answers anywhere in the middle of the store.
+    radius: id === "buckys" ? 12 : id === "buckysArmy" || id === "muddys" ? 9 : 10,
   })),
   {
     id: "house",
-    label: "Home",
+    label: "Home (Farmhouse)",
     ...LANDMARKS.house,
     kind: "home",
     icon: "⌂",
@@ -67,7 +167,7 @@ export const DESTINATIONS: readonly Destination[] = [
   },
   {
     id: "customGarage",
-    label: "Paint & Performance",
+    label: "Customization Shop",
     ...LANDMARKS.customGarage,
     kind: "garage",
     icon: "◈",
@@ -99,7 +199,7 @@ export const DESTINATIONS: readonly Destination[] = [
   },
   {
     id: "train",
-    label: "Home Station",
+    label: "Fence Station (home)",
     ...TRAIN_SPUR_END,
     kind: "train",
     icon: "▥",
@@ -160,6 +260,55 @@ export const DESTINATIONS: readonly Destination[] = [
     icon: "⌂",
     radius: 10,
   })),
+  ...EXTRA_PLACES,
+  // The little roadside Bucky's (lib/buckys.ts MINI_BUCKYS_SITES). The id
+  // starts "buckys:" so the counter opens the Bucky's shelves.
+  ...MINI_BUCKYS_SITES.map((site) => ({
+    id: site.id,
+    label: `${site.label}, toward ${site.toward}`,
+    ...storeWorld(site),
+    kind: "shop" as const,
+    icon: "\u26FD",
+    radius: 8,
+  })),
+  // Hank's Tesla Roadster stunt ramp (lib/stuntRamp.ts): the start of the run-up.
+  {
+    id: "stuntRamp",
+    label: "Tesla Stunt Ramp",
+    ...STUNT_START_WORLD,
+    kind: "place" as const,
+    icon: "🚀",
+    radius: 10,
+  },
+  // Hank's Stunt Park (lib/stuntPark.ts): just inside the east gate.
+  {
+    id: "stuntPark",
+    label: "Hank's Stunt Park",
+    x: PARK_ENTRY.x,
+    z: PARK_ENTRY.z,
+    kind: "place" as const,
+    icon: "🤸",
+    radius: 12,
+  },
+  // The Long Launch (lib/stuntPark.ts): the start of its run-up.
+  {
+    id: "longLaunch",
+    label: "The Long Launch",
+    ...corridorPoint(LAUNCH, 8),
+    kind: "place" as const,
+    icon: "🎯",
+    radius: 10,
+  },
+  // The drag strip for 250 mph runs (lib/speedStrip.ts), starting at the
+  // stunt park: behind the start line.
+  {
+    id: "speedStrip",
+    label: "Tesla Speed Strip",
+    ...STRIP_START_WORLD,
+    kind: "place" as const,
+    icon: "🏁",
+    radius: 10,
+  },
 ];
 
 export function distanceTo(
@@ -172,7 +321,9 @@ export function nearbyDestination(position: {
   x: number;
   z: number;
 }): Destination | undefined {
-  return DESTINATIONS.filter((d) => distanceTo(position, d) <= d.radius).sort(
+  return DESTINATIONS.filter(
+    (d) => d.kind !== "place" && distanceTo(position, d) <= d.radius,
+  ).sort(
     (a, b) => distanceTo(position, a) - distanceTo(position, b),
   )[0];
 }

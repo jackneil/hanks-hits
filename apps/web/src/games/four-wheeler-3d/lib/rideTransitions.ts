@@ -1,4 +1,5 @@
 import type { AdventureProgress, AdventurePosition } from "./adventureTypes";
+import { hasRvRoom } from "./rvTownData";
 import type { InteriorState, TravelMode } from "./adventureSession";
 import { isAirVehicle, isWaterVehicle, isLandVehicle } from "./catalog";
 import { canBoardFleetVehicle } from "./economy";
@@ -179,7 +180,8 @@ export function nearbyCamper(
   return Object.values(a.fleet)
     .filter(
       (v) =>
-        (v.type === "camper" || v.type === "rv") &&
+        // Campers and motorhomes with a walk-in room (lib/rvTownData.ts).
+        hasRvRoom(v.type) &&
         canBoardPropertyVehicle(a, v.id) &&
         Math.hypot(v.position.x - p.x, v.position.z - p.z) < 8.4 &&
         !Object.values(a.fleet).some((parent) => parent.cargo.includes(v.id)),

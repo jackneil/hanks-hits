@@ -6,7 +6,7 @@ import { calculatorKey, emptyCalculator } from "../lib/calculator";
 import { routeTo } from "../lib/destinations";
 import { buyOffer } from "../lib/economy";
 import { defaultProgress } from "../lib/store";
-import { eatMeal, hungerReset, saddleHorse } from "../lib/life";
+import { eatMeal, saddleHorse } from "../lib/life";
 
 describe("complete adventure migration", () => {
   it("loads pre-adventure saves with a complete valid starter world", () => {
@@ -103,7 +103,7 @@ describe("phone and world interactions", () => {
   it("keeps a direct route for short trips in town", () => {
     expect(routeTo({ x: -400, z: 0 }, { x: -450, z: -40 })).toHaveLength(2);
   });
-  it("requires money for food and preserves land on starvation", () => {
+  it("requires money for a meal and fills you up", () => {
     expect(eatMeal({ ...defaultProgress, money: 99 })).toBeNull();
     const p = {
       ...defaultProgress,
@@ -114,8 +114,6 @@ describe("phone and world interactions", () => {
     p.adventure.plots["plot-1"].owned = true;
     expect(eatMeal(p)?.hunger).toBe(0);
     expect(eatMeal(p)?.money).toBe(0);
-    expect(hungerReset(p).adventure.plots["plot-1"].owned).toBe(true);
-    expect(hungerReset(p).money).toBe(20000);
   });
   it("consumes a saddle once and retains it on the same horse", () => {
     const a = createAdventureProgress();

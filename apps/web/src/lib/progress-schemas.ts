@@ -9,7 +9,7 @@
  */
 
 import { z } from "zod";
-import { adventureSchema } from "@/games/four-wheeler-3d/lib/adventureSchema";
+import { adventureSaveSchema } from "@/games/four-wheeler-3d/lib/adventureSchema";
 import {
   DIFFICULTY_SETTINGS as MATH_ATTACK_SETTINGS,
   type Difficulty as MathAttackDifficulty,
@@ -803,7 +803,7 @@ const achievementsSchema = z.object({
 // million seconds (about 11 days), which no real lap can reach and still
 // bounds a hostile payload.
 const fourWheeler3dSchema = z.object({
-  adventure: adventureSchema.optional(),
+  adventure: adventureSaveSchema.optional(),
   money: z.number().min(0).max(MAX_CURRENCY),
   totalEarned: z.number().min(0).max(MAX_CURRENCY),
   ownedVehicles: z.array(boundedString).max(100),
@@ -830,6 +830,7 @@ const fourWheeler3dSchema = z.object({
     tiltEnabled: z.boolean(),
     helmetCam: z.boolean(),
   }).strict(),
+  unlimitedMoney: z.boolean().optional(),
   lastModified: timestampSchema,
 }).strict();
 

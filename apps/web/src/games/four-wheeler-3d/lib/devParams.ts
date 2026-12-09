@@ -81,6 +81,11 @@ export type DevHandle = {
   helmetCam: () => boolean;
   flip: () => void;
   teleport: (x: number, z: number) => void;
+  /** Times the ride was set back on its wheels, and its live velocities. */
+  rightings?: () => number;
+  linvel?: () => [number, number, number];
+  angvel?: () => [number, number, number];
+  tipOver?: () => void;
 };
 
 /** True when the development handle is allowed to exist. */

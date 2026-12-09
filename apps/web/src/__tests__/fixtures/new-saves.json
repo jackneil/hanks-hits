@@ -474,7 +474,7 @@
       "version": 0,
       "saves": {
         "untouched": {
-          "raw": "{\"state\":{\"progress\":{\"adventure\":{\"rider\":null,\"version\":1,\"nextId\":1,\"fleet\":{\"starter-atv\":{\"id\":\"starter-atv\",\"type\":\"atv\",\"position\":{\"x\":-400,\"y\":0,\"z\":14},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":false,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0},\"starter-utv-0\":{\"id\":\"starter-utv-0\",\"type\":\"utv\",\"position\":{\"x\":-414,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0},\"starter-truck-1\":{\"id\":\"starter-truck-1\",\"type\":\"truck\",\"position\":{\"x\":-408.45,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0},\"starter-moto-2\":{\"id\":\"starter-moto-2\",\"type\":\"moto\",\"position\":{\"x\":-402.9,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0},\"starter-lambo-3\":{\"id\":\"starter-lambo-3\",\"type\":\"lambo\",\"position\":{\"x\":-397.35,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":50000,\"capacity\":0,\"cornLoad\":0},\"starter-truck-4\":{\"id\":\"starter-truck-4\",\"type\":\"truck\",\"position\":{\"x\":-391.8,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0},\"starter-lambo-5\":{\"id\":\"starter-lambo-5\",\"type\":\"lambo\",\"position\":{\"x\":-386.25,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":50000,\"capacity\":0,\"cornLoad\":0},\"starter-utv-6\":{\"id\":\"starter-utv-6\",\"type\":\"utv\",\"position\":{\"x\":-380.7,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0},\"starter-boat\":{\"id\":\"starter-boat\",\"type\":\"boat\",\"position\":{\"x\":-355,\"y\":0,\"z\":0},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"capacity\":0,\"cornLoad\":0},\"starter-plane\":{\"id\":\"starter-plane\",\"type\":\"plane\",\"position\":{\"x\":-407,\"y\":0,\"z\":-125},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":60000,\"capacity\":0,\"cornLoad\":0},\"starter-heli\":{\"id\":\"starter-heli\",\"type\":\"heli\",\"position\":{\"x\":-384,\"y\":0,\"z\":-59},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":80000,\"capacity\":0,\"cornLoad\":0},\"starter-trailer\":{\"id\":\"starter-trailer\",\"type\":\"trailer\",\"position\":{\"x\":-416,\"y\":0,\"z\":9},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"capacity\":1,\"cornLoad\":0},\"starter-boattrailer\":{\"id\":\"starter-boattrailer\",\"type\":\"boattrailer\",\"position\":{\"x\":-384,\"y\":0,\"z\":9},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"capacity\":1,\"cornLoad\":0}},\"activeVehicleId\":\"starter-atv\",\"inventory\":{\"rifle\":1},\"plots\":{\"plot-1\":{\"id\":\"plot-1\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-2\":{\"id\":\"plot-2\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-3\":{\"id\":\"plot-3\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-4\":{\"id\":\"plot-4\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-5\":{\"id\":\"plot-5\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-6\":{\"id\":\"plot-6\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]}},\"dog\":{\"hungerHours\":0,\"alive\":true},\"collectedBones\":[],\"feeders\":[{\"id\":\"feeder-1\",\"position\":{\"x\":421.44444444444446,\"y\":0,\"z\":-418.1111111111111},\"label\":\"Feeder 1\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-2\",\"position\":{\"x\":476.44444444444446,\"y\":0,\"z\":220.88888888888889},\"label\":\"Feeder 2\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-3\",\"position\":{\"x\":226.44444444444446,\"y\":0,\"z\":470.8888888888889},\"label\":\"Feeder 3\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-4\",\"position\":{\"x\":-106.55555555555556,\"y\":0,\"z\":498.8888888888889},\"label\":\"Feeder 4\",\"corn\":18,\"scented\":false}],\"stands\":[{\"id\":\"stand-1\",\"position\":{\"x\":417,\"z\":-417,\"y\":0},\"type\":\"tree\"},{\"id\":\"stand-2\",\"position\":{\"x\":472,\"z\":222,\"y\":0},\"type\":\"tree\"},{\"id\":\"stand-3\",\"position\":{\"x\":222,\"z\":472,\"y\":0},\"type\":\"tree\"},{\"id\":\"stand-4\",\"position\":{\"x\":-111,\"z\":500,\"y\":0},\"type\":\"tree\"}],\"heldKills\":{},\"trophyCounts\":{},\"collectedSkulls\":0,\"outfit\":{\"color\":\"#d3c6a3\",\"text\":\"HANK\"},\"horses\":[{\"id\":\"horse-1\",\"position\":{\"x\":-485,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#966342\",\"saddle\":null},{\"id\":\"horse-2\",\"position\":{\"x\":-480,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#292522\",\"saddle\":null},{\"id\":\"horse-3\",\"position\":{\"x\":-475,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#eee0c7\",\"saddle\":null},{\"id\":\"horse-4\",\"position\":{\"x\":-485,\"y\":0,\"z\":-63},\"heading\":0,\"color\":\"#c9a36c\",\"saddle\":null},{\"id\":\"horse-5\",\"position\":{\"x\":-480,\"y\":0,\"z\":-63},\"heading\":0,\"color\":\"#a24c32\",\"saddle\":null}],\"bucket\":null,\"activities\":{\"mowerOn\":false,\"cutGrass\":{},\"plowVehicleId\":null,\"plowDown\":false,\"plowLoad\":0,\"snowPiles\":[],\"brokenProps\":[],\"goals\":0},\"hunting\":{\"worldSeed\":1987,\"removedAnimalIds\":[],\"carcasses\":[],\"looseSkulls\":[],\"cornHours\":0,\"camoOn\":false,\"useBow\":false,\"gruntUses\":0,\"activeBait\":null,\"rainbowBaitUses\":0,\"carryingCorn\":false},\"aircraftOwned\":false,\"trainOwned\":false,\"rocketOwned\":false,\"space\":{\"visited\":[],\"gems\":{}},\"delivery\":null,\"helperTask\":null,\"fireWater\":100,\"ladderRaised\":false,\"garageDoorOpen\":false},\"money\":20000,\"totalEarned\":0,\"ownedVehicles\":[\"atv\"],\"currentVehicle\":\"atv\",\"paint\":\"#e63946\",\"trophies\":0,\"fishCaught\":{\"little\":0,\"middle\":0,\"big\":0,\"huge\":0,\"rainbow\":0},\"biggestFish\":\"\",\"bestRaceTimeMs\":0,\"racesWon\":0,\"airPoints\":0,\"land\":{},\"hunger\":0,\"day\":1,\"timeOfDay\":8,\"weather\":\"sunny\",\"settings\":{\"soundEnabled\":true,\"tiltEnabled\":false,\"helmetCam\":false},\"lastModified\":0},\"progressTimeV\":1},\"version\":0}",
+          "raw": "{\"state\":{\"progress\":{\"adventure\":{\"rider\":null,\"version\":1,\"nextId\":1,\"fleet\":{\"starter-atv\":{\"id\":\"starter-atv\",\"type\":\"atv\",\"position\":{\"x\":-473,\"y\":0,\"z\":3},\"heading\":1.5707963267948966,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":false,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-utv-0\":{\"id\":\"starter-utv-0\",\"type\":\"utv\",\"position\":{\"x\":-405.4,\"y\":0,\"z\":3.5},\"heading\":0,\"paint\":\"#ff7a1a\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-truck-1\":{\"id\":\"starter-truck-1\",\"type\":\"truck\",\"position\":{\"x\":-406.4,\"y\":0,\"z\":-2.2},\"heading\":0,\"paint\":\"#1d4e89\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-moto-2\":{\"id\":\"starter-moto-2\",\"type\":\"moto\",\"position\":{\"x\":-400,\"y\":0,\"z\":3.5},\"heading\":0,\"paint\":\"#1b1d22\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-lambo-3\":{\"id\":\"starter-lambo-3\",\"type\":\"lambo\",\"position\":{\"x\":-402.1,\"y\":0,\"z\":-2.2},\"heading\":0,\"paint\":\"#ffd400\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":50000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-truck-4\":{\"id\":\"starter-truck-4\",\"type\":\"truck\",\"position\":{\"x\":-397.9,\"y\":0,\"z\":-2.2},\"heading\":0,\"paint\":\"#f4f6f8\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-lambo-5\":{\"id\":\"starter-lambo-5\",\"type\":\"lambo\",\"position\":{\"x\":-393.6,\"y\":0,\"z\":-2.2},\"heading\":0,\"paint\":\"#7bd400\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":50000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-utv-6\":{\"id\":\"starter-utv-6\",\"type\":\"utv\",\"position\":{\"x\":-394.6,\"y\":0,\"z\":3.5},\"heading\":0,\"paint\":\"#00c2a0\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-boat\":{\"id\":\"starter-boat\",\"type\":\"boat\",\"position\":{\"x\":-355,\"y\":0,\"z\":0},\"heading\":0,\"paint\":\"#1aa3d6\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-plane\":{\"id\":\"starter-plane\",\"type\":\"plane\",\"position\":{\"x\":-407,\"y\":0,\"z\":-125},\"heading\":0,\"paint\":\"#f1f4f8\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":60000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-heli\":{\"id\":\"starter-heli\",\"type\":\"heli\",\"position\":{\"x\":-384,\"y\":0,\"z\":-59},\"heading\":0,\"paint\":\"#1d6fb8\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":80000,\"capacity\":0,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-trailer\":{\"id\":\"starter-trailer\",\"type\":\"trailer\",\"position\":{\"x\":-416,\"y\":0,\"z\":9},\"heading\":0,\"paint\":\"#6b7280\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"capacity\":1,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-boattrailer\":{\"id\":\"starter-boattrailer\",\"type\":\"boattrailer\",\"position\":{\"x\":-384,\"y\":0,\"z\":9},\"heading\":0,\"paint\":\"#55606b\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"capacity\":1,\"cornLoad\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null}},\"activeVehicleId\":\"starter-atv\",\"inventory\":{\"rifle\":1},\"plots\":{\"plot-1\":{\"id\":\"plot-1\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-2\":{\"id\":\"plot-2\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-3\":{\"id\":\"plot-3\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-4\":{\"id\":\"plot-4\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-5\":{\"id\":\"plot-5\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-6\":{\"id\":\"plot-6\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]}},\"dog\":{\"hungerHours\":0,\"alive\":true},\"collectedBones\":[],\"feeders\":[{\"id\":\"feeder-1\",\"position\":{\"x\":421.44444444444446,\"y\":0,\"z\":-418.1111111111111},\"label\":\"Feeder 1\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-2\",\"position\":{\"x\":476.44444444444446,\"y\":0,\"z\":220.88888888888889},\"label\":\"Feeder 2\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-3\",\"position\":{\"x\":226.44444444444446,\"y\":0,\"z\":470.8888888888889},\"label\":\"Feeder 3\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-4\",\"position\":{\"x\":-106.55555555555556,\"y\":0,\"z\":498.8888888888889},\"label\":\"Feeder 4\",\"corn\":18,\"scented\":false}],\"stands\":[{\"id\":\"stand-1\",\"position\":{\"x\":417,\"z\":-417,\"y\":0},\"type\":\"tree\"},{\"id\":\"stand-2\",\"position\":{\"x\":472,\"z\":222,\"y\":0},\"type\":\"tree\"},{\"id\":\"stand-3\",\"position\":{\"x\":222,\"z\":472,\"y\":0},\"type\":\"tree\"},{\"id\":\"stand-4\",\"position\":{\"x\":-111,\"z\":500,\"y\":0},\"type\":\"tree\"}],\"heldKills\":{},\"trophyCounts\":{},\"collectedSkulls\":0,\"outfit\":{\"color\":\"#d3c6a3\",\"text\":\"HANK\"},\"horses\":[{\"id\":\"horse-1\",\"position\":{\"x\":-485,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#966342\",\"saddle\":null},{\"id\":\"horse-2\",\"position\":{\"x\":-480,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#292522\",\"saddle\":null},{\"id\":\"horse-3\",\"position\":{\"x\":-475,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#eee0c7\",\"saddle\":null},{\"id\":\"horse-4\",\"position\":{\"x\":-485,\"y\":0,\"z\":-63},\"heading\":0,\"color\":\"#c9a36c\",\"saddle\":null},{\"id\":\"horse-5\",\"position\":{\"x\":-480,\"y\":0,\"z\":-63},\"heading\":0,\"color\":\"#a24c32\",\"saddle\":null}],\"bucket\":null,\"activities\":{\"mowerOn\":false,\"cutGrass\":{},\"plowVehicleId\":null,\"plowDown\":false,\"plowLoad\":0,\"snowPiles\":[],\"brokenProps\":[],\"goals\":0},\"hunting\":{\"worldSeed\":1987,\"removedAnimalIds\":[],\"carcasses\":[],\"looseSkulls\":[],\"cornHours\":0,\"wounded\":[],\"targets\":[],\"targetHits\":0,\"targetBullseyes\":0,\"camoOn\":false,\"useBow\":false,\"gruntUses\":0,\"activeBait\":null,\"rainbowBaitUses\":0,\"carryingCorn\":false},\"aircraftOwned\":false,\"trainOwned\":false,\"rocketOwned\":false,\"space\":{\"visited\":[],\"gems\":{}},\"delivery\":null,\"helperTask\":null,\"fireWater\":100,\"ladderRaised\":false,\"garageDoorOpen\":false,\"grassCutDay\":{},\"seededGrass\":{},\"lastRainDay\":-1,\"setDown\":[],\"logs\":[],\"stacks\":[],\"fields\":{},\"silo\":{}},\"money\":20000,\"totalEarned\":0,\"ownedVehicles\":[\"atv\"],\"currentVehicle\":\"atv\",\"paint\":\"#e63946\",\"trophies\":0,\"fishCaught\":{\"little\":0,\"middle\":0,\"big\":0,\"huge\":0,\"rainbow\":0},\"biggestFish\":\"\",\"bestRaceTimeMs\":0,\"racesWon\":0,\"airPoints\":0,\"land\":{},\"hunger\":0,\"day\":1,\"timeOfDay\":8,\"weather\":\"sunny\",\"settings\":{\"soundEnabled\":true,\"tiltEnabled\":false,\"helmetCam\":false},\"unlimitedMoney\":false,\"lastModified\":0},\"progressTimeV\":1},\"version\":0}",
           "progress": {
             "adventure": {
               "rider": null,
@@ -485,11 +485,11 @@
                   "id": "starter-atv",
                   "type": "atv",
                   "position": {
-                    "x": -400,
+                    "x": -473,
                     "y": 0,
-                    "z": 14
+                    "z": 3
                   },
-                  "heading": 0,
+                  "heading": 1.5707963267948966,
                   "paint": "#e63946",
                   "speedUpgrade": 0,
                   "mud": 0,
@@ -498,18 +498,26 @@
                   "parked": false,
                   "purchasePrice": 20000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-utv-0": {
                   "id": "starter-utv-0",
                   "type": "utv",
                   "position": {
-                    "x": -414,
+                    "x": -405.4,
                     "y": 0,
-                    "z": -1
+                    "z": 3.5
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#ff7a1a",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -517,18 +525,26 @@
                   "parked": true,
                   "purchasePrice": 20000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-truck-1": {
                   "id": "starter-truck-1",
                   "type": "truck",
                   "position": {
-                    "x": -408.45,
+                    "x": -406.4,
                     "y": 0,
-                    "z": -1
+                    "z": -2.2
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#1d4e89",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -536,18 +552,26 @@
                   "parked": true,
                   "purchasePrice": 20000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-moto-2": {
                   "id": "starter-moto-2",
                   "type": "moto",
                   "position": {
-                    "x": -402.9,
+                    "x": -400,
                     "y": 0,
-                    "z": -1
+                    "z": 3.5
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#1b1d22",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -555,18 +579,26 @@
                   "parked": true,
                   "purchasePrice": 20000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-lambo-3": {
                   "id": "starter-lambo-3",
                   "type": "lambo",
                   "position": {
-                    "x": -397.35,
+                    "x": -402.1,
                     "y": 0,
-                    "z": -1
+                    "z": -2.2
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#ffd400",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -574,18 +606,26 @@
                   "parked": true,
                   "purchasePrice": 50000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-truck-4": {
                   "id": "starter-truck-4",
                   "type": "truck",
                   "position": {
-                    "x": -391.8,
+                    "x": -397.9,
                     "y": 0,
-                    "z": -1
+                    "z": -2.2
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#f4f6f8",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -593,18 +633,26 @@
                   "parked": true,
                   "purchasePrice": 20000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-lambo-5": {
                   "id": "starter-lambo-5",
                   "type": "lambo",
                   "position": {
-                    "x": -386.25,
+                    "x": -393.6,
                     "y": 0,
-                    "z": -1
+                    "z": -2.2
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#7bd400",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -612,18 +660,26 @@
                   "parked": true,
                   "purchasePrice": 50000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-utv-6": {
                   "id": "starter-utv-6",
                   "type": "utv",
                   "position": {
-                    "x": -380.7,
+                    "x": -394.6,
                     "y": 0,
-                    "z": -1
+                    "z": 3.5
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#00c2a0",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -631,7 +687,15 @@
                   "parked": true,
                   "purchasePrice": 20000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-boat": {
                   "id": "starter-boat",
@@ -642,7 +706,7 @@
                     "z": 0
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#1aa3d6",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -650,7 +714,15 @@
                   "parked": true,
                   "purchasePrice": 5000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-plane": {
                   "id": "starter-plane",
@@ -661,7 +733,7 @@
                     "z": -125
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#f1f4f8",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -669,7 +741,15 @@
                   "parked": true,
                   "purchasePrice": 60000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-heli": {
                   "id": "starter-heli",
@@ -680,7 +760,7 @@
                     "z": -59
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#1d6fb8",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -688,7 +768,15 @@
                   "parked": true,
                   "purchasePrice": 80000,
                   "capacity": 0,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-trailer": {
                   "id": "starter-trailer",
@@ -699,7 +787,7 @@
                     "z": 9
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#6b7280",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -707,7 +795,15 @@
                   "parked": true,
                   "purchasePrice": 5000,
                   "capacity": 1,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-boattrailer": {
                   "id": "starter-boattrailer",
@@ -718,7 +814,7 @@
                     "z": 9
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#55606b",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -726,7 +822,15 @@
                   "parked": true,
                   "purchasePrice": 5000,
                   "capacity": 1,
-                  "cornLoad": 0
+                  "cornLoad": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 }
               },
               "activeVehicleId": "starter-atv",
@@ -941,6 +1045,10 @@
                 "carcasses": [],
                 "looseSkulls": [],
                 "cornHours": 0,
+                "wounded": [],
+                "targets": [],
+                "targetHits": 0,
+                "targetBullseyes": 0,
                 "camoOn": false,
                 "useBow": false,
                 "gruntUses": 0,
@@ -959,7 +1067,15 @@
               "helperTask": null,
               "fireWater": 100,
               "ladderRaised": false,
-              "garageDoorOpen": false
+              "garageDoorOpen": false,
+              "grassCutDay": {},
+              "seededGrass": {},
+              "lastRainDay": -1,
+              "setDown": [],
+              "logs": [],
+              "stacks": [],
+              "fields": {},
+              "silo": {}
             },
             "money": 20000,
             "totalEarned": 0,
@@ -990,11 +1106,12 @@
               "tiltEnabled": false,
               "helmetCam": false
             },
+            "unlimitedMoney": false,
             "lastModified": 0
           }
         },
         "played": {
-          "raw": "{\"state\":{\"progress\":{\"adventure\":{\"rider\":null,\"activities\":{\"mowerOn\":false,\"cutGrass\":{},\"plowVehicleId\":null,\"plowDown\":false,\"plowLoad\":0,\"snowPiles\":[],\"brokenProps\":[],\"goals\":0},\"version\":1,\"nextId\":1,\"fleet\":{\"starter-atv\":{\"id\":\"starter-atv\",\"type\":\"atv\",\"position\":{\"x\":-400,\"y\":0,\"z\":14},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":false,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0},\"starter-utv-0\":{\"id\":\"starter-utv-0\",\"type\":\"utv\",\"position\":{\"x\":-414,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0},\"starter-truck-1\":{\"id\":\"starter-truck-1\",\"type\":\"truck\",\"position\":{\"x\":-408.45,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0},\"starter-moto-2\":{\"id\":\"starter-moto-2\",\"type\":\"moto\",\"position\":{\"x\":-402.9,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0},\"starter-lambo-3\":{\"id\":\"starter-lambo-3\",\"type\":\"lambo\",\"position\":{\"x\":-397.35,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":50000,\"cornLoad\":0,\"capacity\":0},\"starter-truck-4\":{\"id\":\"starter-truck-4\",\"type\":\"truck\",\"position\":{\"x\":-391.8,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0},\"starter-lambo-5\":{\"id\":\"starter-lambo-5\",\"type\":\"lambo\",\"position\":{\"x\":-386.25,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":50000,\"cornLoad\":0,\"capacity\":0},\"starter-utv-6\":{\"id\":\"starter-utv-6\",\"type\":\"utv\",\"position\":{\"x\":-380.7,\"y\":0,\"z\":-1},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0},\"starter-boat\":{\"id\":\"starter-boat\",\"type\":\"boat\",\"position\":{\"x\":-355,\"y\":0,\"z\":0},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"cornLoad\":0,\"capacity\":0},\"starter-plane\":{\"id\":\"starter-plane\",\"type\":\"plane\",\"position\":{\"x\":-407,\"y\":0,\"z\":-125},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":60000,\"cornLoad\":0,\"capacity\":0},\"starter-heli\":{\"id\":\"starter-heli\",\"type\":\"heli\",\"position\":{\"x\":-384,\"y\":0,\"z\":-59},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":80000,\"cornLoad\":0,\"capacity\":0},\"starter-trailer\":{\"id\":\"starter-trailer\",\"type\":\"trailer\",\"position\":{\"x\":-416,\"y\":0,\"z\":9},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"cornLoad\":0,\"capacity\":1},\"starter-boattrailer\":{\"id\":\"starter-boattrailer\",\"type\":\"boattrailer\",\"position\":{\"x\":-384,\"y\":0,\"z\":9},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"cornLoad\":0,\"capacity\":1}},\"activeVehicleId\":\"starter-atv\",\"inventory\":{\"rifle\":1},\"plots\":{\"plot-1\":{\"id\":\"plot-1\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-2\":{\"id\":\"plot-2\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-3\":{\"id\":\"plot-3\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-4\":{\"id\":\"plot-4\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-5\":{\"id\":\"plot-5\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-6\":{\"id\":\"plot-6\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]}},\"dog\":{\"hungerHours\":0,\"alive\":true},\"collectedBones\":[],\"feeders\":[{\"id\":\"feeder-1\",\"position\":{\"x\":421.44444444444446,\"y\":0,\"z\":-418.1111111111111},\"label\":\"Feeder 1\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-2\",\"position\":{\"x\":476.44444444444446,\"y\":0,\"z\":220.88888888888889},\"label\":\"Feeder 2\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-3\",\"position\":{\"x\":226.44444444444446,\"y\":0,\"z\":470.8888888888889},\"label\":\"Feeder 3\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-4\",\"position\":{\"x\":-106.55555555555556,\"y\":0,\"z\":498.8888888888889},\"label\":\"Feeder 4\",\"corn\":18,\"scented\":false}],\"stands\":[{\"id\":\"stand-1\",\"position\":{\"x\":417,\"y\":0,\"z\":-417},\"type\":\"tree\"},{\"id\":\"stand-2\",\"position\":{\"x\":472,\"y\":0,\"z\":222},\"type\":\"tree\"},{\"id\":\"stand-3\",\"position\":{\"x\":222,\"y\":0,\"z\":472},\"type\":\"tree\"},{\"id\":\"stand-4\",\"position\":{\"x\":-111,\"y\":0,\"z\":500},\"type\":\"tree\"}],\"heldKills\":{},\"trophyCounts\":{},\"collectedSkulls\":0,\"outfit\":{\"color\":\"#d3c6a3\",\"text\":\"HANK\"},\"horses\":[{\"id\":\"horse-1\",\"position\":{\"x\":-485,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#966342\",\"saddle\":null},{\"id\":\"horse-2\",\"position\":{\"x\":-480,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#292522\",\"saddle\":null},{\"id\":\"horse-3\",\"position\":{\"x\":-475,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#eee0c7\",\"saddle\":null},{\"id\":\"horse-4\",\"position\":{\"x\":-485,\"y\":0,\"z\":-63},\"heading\":0,\"color\":\"#c9a36c\",\"saddle\":null},{\"id\":\"horse-5\",\"position\":{\"x\":-480,\"y\":0,\"z\":-63},\"heading\":0,\"color\":\"#a24c32\",\"saddle\":null}],\"bucket\":null,\"hunting\":{\"worldSeed\":1987,\"removedAnimalIds\":[],\"carcasses\":[],\"looseSkulls\":[],\"cornHours\":0,\"camoOn\":false,\"useBow\":false,\"gruntUses\":0,\"activeBait\":null,\"rainbowBaitUses\":0,\"carryingCorn\":false},\"aircraftOwned\":false,\"trainOwned\":false,\"rocketOwned\":false,\"space\":{\"visited\":[],\"gems\":{}},\"delivery\":null,\"helperTask\":null,\"fireWater\":100,\"ladderRaised\":false,\"garageDoorOpen\":false},\"money\":20250,\"totalEarned\":250,\"ownedVehicles\":[\"atv\"],\"currentVehicle\":\"atv\",\"paint\":\"#e63946\",\"trophies\":0,\"fishCaught\":{\"little\":0,\"middle\":0,\"big\":0,\"huge\":0,\"rainbow\":0},\"biggestFish\":\"\",\"bestRaceTimeMs\":0,\"racesWon\":0,\"airPoints\":0,\"land\":{},\"hunger\":0,\"day\":1,\"timeOfDay\":8,\"weather\":\"sunny\",\"settings\":{\"soundEnabled\":true,\"tiltEnabled\":false,\"helmetCam\":false},\"lastModified\":1791028800000},\"progressTimeV\":1},\"version\":0}",
+          "raw": "{\"state\":{\"progress\":{\"adventure\":{\"rider\":null,\"activities\":{\"mowerOn\":false,\"cutGrass\":{},\"plowVehicleId\":null,\"plowDown\":false,\"plowLoad\":0,\"snowPiles\":[],\"brokenProps\":[],\"goals\":0},\"version\":1,\"nextId\":1,\"fleet\":{\"starter-atv\":{\"id\":\"starter-atv\",\"type\":\"atv\",\"position\":{\"x\":-400,\"y\":0,\"z\":14},\"heading\":0,\"paint\":\"#e63946\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":false,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-utv-0\":{\"id\":\"starter-utv-0\",\"type\":\"utv\",\"position\":{\"x\":-405.4,\"y\":0,\"z\":3.5},\"heading\":0,\"paint\":\"#ff7a1a\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-truck-1\":{\"id\":\"starter-truck-1\",\"type\":\"truck\",\"position\":{\"x\":-406.4,\"y\":0,\"z\":-2.2},\"heading\":0,\"paint\":\"#1d4e89\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-moto-2\":{\"id\":\"starter-moto-2\",\"type\":\"moto\",\"position\":{\"x\":-400,\"y\":0,\"z\":3.5},\"heading\":0,\"paint\":\"#1b1d22\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-lambo-3\":{\"id\":\"starter-lambo-3\",\"type\":\"lambo\",\"position\":{\"x\":-402.1,\"y\":0,\"z\":-2.2},\"heading\":0,\"paint\":\"#ffd400\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":50000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-truck-4\":{\"id\":\"starter-truck-4\",\"type\":\"truck\",\"position\":{\"x\":-397.9,\"y\":0,\"z\":-2.2},\"heading\":0,\"paint\":\"#f4f6f8\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-lambo-5\":{\"id\":\"starter-lambo-5\",\"type\":\"lambo\",\"position\":{\"x\":-393.6,\"y\":0,\"z\":-2.2},\"heading\":0,\"paint\":\"#7bd400\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":50000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-utv-6\":{\"id\":\"starter-utv-6\",\"type\":\"utv\",\"position\":{\"x\":-394.6,\"y\":0,\"z\":3.5},\"heading\":0,\"paint\":\"#00c2a0\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":20000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-boat\":{\"id\":\"starter-boat\",\"type\":\"boat\",\"position\":{\"x\":-355,\"y\":0,\"z\":0},\"heading\":0,\"paint\":\"#1aa3d6\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-plane\":{\"id\":\"starter-plane\",\"type\":\"plane\",\"position\":{\"x\":-407,\"y\":0,\"z\":-125},\"heading\":0,\"paint\":\"#f1f4f8\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":60000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-heli\":{\"id\":\"starter-heli\",\"type\":\"heli\",\"position\":{\"x\":-384,\"y\":0,\"z\":-59},\"heading\":0,\"paint\":\"#1d6fb8\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":80000,\"cornLoad\":0,\"capacity\":0,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-trailer\":{\"id\":\"starter-trailer\",\"type\":\"trailer\",\"position\":{\"x\":-416,\"y\":0,\"z\":9},\"heading\":0,\"paint\":\"#6b7280\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"cornLoad\":0,\"capacity\":1,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null},\"starter-boattrailer\":{\"id\":\"starter-boattrailer\",\"type\":\"boattrailer\",\"position\":{\"x\":-384,\"y\":0,\"z\":9},\"heading\":0,\"paint\":\"#55606b\",\"speedUpgrade\":0,\"mud\":0,\"cargo\":[],\"hitch\":null,\"parked\":true,\"purchasePrice\":5000,\"cornLoad\":0,\"capacity\":1,\"parts\":[],\"logLoad\":0,\"rackChainsaw\":false,\"damage\":0,\"wear\":0,\"hours\":0,\"grainLoad\":0,\"grainType\":null}},\"activeVehicleId\":\"starter-atv\",\"inventory\":{\"rifle\":1},\"plots\":{\"plot-1\":{\"id\":\"plot-1\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-2\":{\"id\":\"plot-2\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-3\":{\"id\":\"plot-3\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-4\":{\"id\":\"plot-4\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-5\":{\"id\":\"plot-5\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]},\"plot-6\":{\"id\":\"plot-6\",\"owned\":false,\"sizeLevel\":0,\"buildings\":[]}},\"dog\":{\"hungerHours\":0,\"alive\":true},\"collectedBones\":[],\"feeders\":[{\"id\":\"feeder-1\",\"position\":{\"x\":421.44444444444446,\"y\":0,\"z\":-418.1111111111111},\"label\":\"Feeder 1\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-2\",\"position\":{\"x\":476.44444444444446,\"y\":0,\"z\":220.88888888888889},\"label\":\"Feeder 2\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-3\",\"position\":{\"x\":226.44444444444446,\"y\":0,\"z\":470.8888888888889},\"label\":\"Feeder 3\",\"corn\":18,\"scented\":false},{\"id\":\"feeder-4\",\"position\":{\"x\":-106.55555555555556,\"y\":0,\"z\":498.8888888888889},\"label\":\"Feeder 4\",\"corn\":18,\"scented\":false}],\"stands\":[{\"id\":\"stand-1\",\"position\":{\"x\":417,\"y\":0,\"z\":-417},\"type\":\"tree\"},{\"id\":\"stand-2\",\"position\":{\"x\":472,\"y\":0,\"z\":222},\"type\":\"tree\"},{\"id\":\"stand-3\",\"position\":{\"x\":222,\"y\":0,\"z\":472},\"type\":\"tree\"},{\"id\":\"stand-4\",\"position\":{\"x\":-111,\"y\":0,\"z\":500},\"type\":\"tree\"}],\"heldKills\":{},\"trophyCounts\":{},\"collectedSkulls\":0,\"outfit\":{\"color\":\"#d3c6a3\",\"text\":\"HANK\"},\"horses\":[{\"id\":\"horse-1\",\"position\":{\"x\":-485,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#966342\",\"saddle\":null},{\"id\":\"horse-2\",\"position\":{\"x\":-480,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#292522\",\"saddle\":null},{\"id\":\"horse-3\",\"position\":{\"x\":-475,\"y\":0,\"z\":-68},\"heading\":0,\"color\":\"#eee0c7\",\"saddle\":null},{\"id\":\"horse-4\",\"position\":{\"x\":-485,\"y\":0,\"z\":-63},\"heading\":0,\"color\":\"#c9a36c\",\"saddle\":null},{\"id\":\"horse-5\",\"position\":{\"x\":-480,\"y\":0,\"z\":-63},\"heading\":0,\"color\":\"#a24c32\",\"saddle\":null}],\"bucket\":null,\"hunting\":{\"worldSeed\":1987,\"removedAnimalIds\":[],\"carcasses\":[],\"looseSkulls\":[],\"cornHours\":0,\"wounded\":[],\"targets\":[],\"targetHits\":0,\"targetBullseyes\":0,\"camoOn\":false,\"useBow\":false,\"gruntUses\":0,\"activeBait\":null,\"rainbowBaitUses\":0,\"carryingCorn\":false},\"aircraftOwned\":false,\"trainOwned\":false,\"rocketOwned\":false,\"space\":{\"visited\":[],\"gems\":{}},\"delivery\":null,\"helperTask\":null,\"fireWater\":100,\"ladderRaised\":false,\"garageDoorOpen\":false,\"grassCutDay\":{},\"lastRainDay\":-1,\"seededGrass\":{},\"setDown\":[],\"logs\":[],\"stacks\":[],\"fields\":{},\"silo\":{}},\"money\":20250,\"totalEarned\":250,\"ownedVehicles\":[\"atv\"],\"currentVehicle\":\"atv\",\"paint\":\"#e63946\",\"trophies\":0,\"fishCaught\":{\"little\":0,\"middle\":0,\"big\":0,\"huge\":0,\"rainbow\":0},\"biggestFish\":\"\",\"bestRaceTimeMs\":0,\"racesWon\":0,\"airPoints\":0,\"land\":{},\"hunger\":0,\"day\":1,\"timeOfDay\":8,\"weather\":\"sunny\",\"settings\":{\"soundEnabled\":true,\"tiltEnabled\":false,\"helmetCam\":false},\"unlimitedMoney\":false,\"lastModified\":1791028800000},\"progressTimeV\":1},\"version\":0}",
           "progress": {
             "adventure": {
               "rider": null,
@@ -1028,18 +1145,26 @@
                   "parked": false,
                   "purchasePrice": 20000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-utv-0": {
                   "id": "starter-utv-0",
                   "type": "utv",
                   "position": {
-                    "x": -414,
+                    "x": -405.4,
                     "y": 0,
-                    "z": -1
+                    "z": 3.5
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#ff7a1a",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1047,18 +1172,26 @@
                   "parked": true,
                   "purchasePrice": 20000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-truck-1": {
                   "id": "starter-truck-1",
                   "type": "truck",
                   "position": {
-                    "x": -408.45,
+                    "x": -406.4,
                     "y": 0,
-                    "z": -1
+                    "z": -2.2
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#1d4e89",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1066,18 +1199,26 @@
                   "parked": true,
                   "purchasePrice": 20000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-moto-2": {
                   "id": "starter-moto-2",
                   "type": "moto",
                   "position": {
-                    "x": -402.9,
+                    "x": -400,
                     "y": 0,
-                    "z": -1
+                    "z": 3.5
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#1b1d22",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1085,18 +1226,26 @@
                   "parked": true,
                   "purchasePrice": 20000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-lambo-3": {
                   "id": "starter-lambo-3",
                   "type": "lambo",
                   "position": {
-                    "x": -397.35,
+                    "x": -402.1,
                     "y": 0,
-                    "z": -1
+                    "z": -2.2
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#ffd400",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1104,18 +1253,26 @@
                   "parked": true,
                   "purchasePrice": 50000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-truck-4": {
                   "id": "starter-truck-4",
                   "type": "truck",
                   "position": {
-                    "x": -391.8,
+                    "x": -397.9,
                     "y": 0,
-                    "z": -1
+                    "z": -2.2
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#f4f6f8",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1123,18 +1280,26 @@
                   "parked": true,
                   "purchasePrice": 20000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-lambo-5": {
                   "id": "starter-lambo-5",
                   "type": "lambo",
                   "position": {
-                    "x": -386.25,
+                    "x": -393.6,
                     "y": 0,
-                    "z": -1
+                    "z": -2.2
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#7bd400",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1142,18 +1307,26 @@
                   "parked": true,
                   "purchasePrice": 50000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-utv-6": {
                   "id": "starter-utv-6",
                   "type": "utv",
                   "position": {
-                    "x": -380.7,
+                    "x": -394.6,
                     "y": 0,
-                    "z": -1
+                    "z": 3.5
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#00c2a0",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1161,7 +1334,15 @@
                   "parked": true,
                   "purchasePrice": 20000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-boat": {
                   "id": "starter-boat",
@@ -1172,7 +1353,7 @@
                     "z": 0
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#1aa3d6",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1180,7 +1361,15 @@
                   "parked": true,
                   "purchasePrice": 5000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-plane": {
                   "id": "starter-plane",
@@ -1191,7 +1380,7 @@
                     "z": -125
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#f1f4f8",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1199,7 +1388,15 @@
                   "parked": true,
                   "purchasePrice": 60000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-heli": {
                   "id": "starter-heli",
@@ -1210,7 +1407,7 @@
                     "z": -59
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#1d6fb8",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1218,7 +1415,15 @@
                   "parked": true,
                   "purchasePrice": 80000,
                   "cornLoad": 0,
-                  "capacity": 0
+                  "capacity": 0,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-trailer": {
                   "id": "starter-trailer",
@@ -1229,7 +1434,7 @@
                     "z": 9
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#6b7280",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1237,7 +1442,15 @@
                   "parked": true,
                   "purchasePrice": 5000,
                   "cornLoad": 0,
-                  "capacity": 1
+                  "capacity": 1,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 },
                 "starter-boattrailer": {
                   "id": "starter-boattrailer",
@@ -1248,7 +1461,7 @@
                     "z": 9
                   },
                   "heading": 0,
-                  "paint": "#e63946",
+                  "paint": "#55606b",
                   "speedUpgrade": 0,
                   "mud": 0,
                   "cargo": [],
@@ -1256,7 +1469,15 @@
                   "parked": true,
                   "purchasePrice": 5000,
                   "cornLoad": 0,
-                  "capacity": 1
+                  "capacity": 1,
+                  "parts": [],
+                  "logLoad": 0,
+                  "rackChainsaw": false,
+                  "damage": 0,
+                  "wear": 0,
+                  "hours": 0,
+                  "grainLoad": 0,
+                  "grainType": null
                 }
               },
               "activeVehicleId": "starter-atv",
@@ -1461,6 +1682,10 @@
                 "carcasses": [],
                 "looseSkulls": [],
                 "cornHours": 0,
+                "wounded": [],
+                "targets": [],
+                "targetHits": 0,
+                "targetBullseyes": 0,
                 "camoOn": false,
                 "useBow": false,
                 "gruntUses": 0,
@@ -1479,7 +1704,15 @@
               "helperTask": null,
               "fireWater": 100,
               "ladderRaised": false,
-              "garageDoorOpen": false
+              "garageDoorOpen": false,
+              "grassCutDay": {},
+              "lastRainDay": -1,
+              "seededGrass": {},
+              "setDown": [],
+              "logs": [],
+              "stacks": [],
+              "fields": {},
+              "silo": {}
             },
             "money": 20250,
             "totalEarned": 250,
@@ -1510,6 +1743,7 @@
               "tiltEnabled": false,
               "helmetCam": false
             },
+            "unlimitedMoney": false,
             "lastModified": 1791028800000
           }
         }

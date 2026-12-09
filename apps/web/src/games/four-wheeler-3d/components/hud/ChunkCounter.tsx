@@ -2,8 +2,8 @@
 
 /**
  * A small counter that shows how many ground chunks are loaded. It exists so
- * the streaming budget is visible while the game is being built, and it never
- * renders in a real build.
+ * the streaming budget is visible while the game is being built. It only shows
+ * with the development `?chunks` parameter, and never in a real build.
  */
 
 import { useEffect, useState } from "react";
@@ -19,7 +19,14 @@ export function ChunkCounter() {
     return () => clearInterval(timer);
   }, [getLoadedChunks]);
 
-  if (process.env.NODE_ENV === "production") return null;
+  const [wanted] = useState(
+    () =>
+      process.env.NODE_ENV !== "production" &&
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).has("chunks"),
+  );
+
+  if (!wanted) return null;
 
   return (
     <div

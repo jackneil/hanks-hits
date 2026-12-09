@@ -10,6 +10,30 @@ import { SECONDARY_ACTION } from "../buttonStyles";
 import { RestartConfirmationDialog } from "../RestartConfirmationDialog";
 
 describe("RestartConfirmationDialog", () => {
+  it("can use a game's own heading and confirm word", () => {
+    const onConfirm = vi.fn();
+    render(
+      <RestartConfirmationDialog
+        isOpen
+        gameName="Four-Wheeler"
+        title="Start over from the beginning?"
+        confirmLabel="Continue"
+        message="Your money goes back to the start."
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />
+    );
+    expect(
+      screen.getByRole("heading", { name: "Start over from the beginning?" })
+    ).toBeTruthy();
+    const confirm = screen.getByRole("button", {
+      name: "Continue, confirm restart",
+    });
+    expect(confirm.textContent).toBe("Continue");
+    fireEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
   it("focuses Cancel first, traps Tab, and cancels on Escape", () => {
     const onCancel = vi.fn();
     render(

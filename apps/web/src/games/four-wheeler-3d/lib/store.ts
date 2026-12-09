@@ -16,6 +16,7 @@ import { FISH_TYPES, START_MONEY } from "./constants";
 import {
   advanceClock,
   rollWeather,
+  sleepWake,
   updateSnowLevel,
   type Weather,
 } from "./dayNight";
@@ -48,8 +49,24 @@ export type FourWheeler3dProgress = {
   timeOfDay: number; // 0..24
   weather: string;
   settings: { soundEnabled: boolean; tiltEnabled: boolean; helmetCam: boolean };
+  /** The secret money code was entered: cash refills whenever it runs low. */
+  unlimitedMoney: boolean;
   lastModified: number;
 };
+
+/** Where the secret code puts your wallet, and where it refills to. */
+export const UNLIMITED_MONEY = 999_999_999;
+/** Under this much cash, an unlocked wallet fills right back up. */
+export const UNLIMITED_REFILL_BELOW = 10_000;
+
+/** Applies the unlimited-money rule after any change to the wallet. */
+export function withUnlimitedMoney(
+  progress: FourWheeler3dProgress,
+): FourWheeler3dProgress {
+  if (progress.unlimitedMoney && progress.money < UNLIMITED_REFILL_BELOW)
+    return { ...progress, money: UNLIMITED_MONEY };
+  return progress;
+}
 
 /** What the player is controlling right now. */
 export type RideMode = TravelMode;
@@ -98,6 +115,7 @@ export interface FourWheeler3dActions {
   ) => void;
   // Economy
   addMoney: (delta: number) => void;
+  unlockUnlimitedMoney: () => void;
 
   // Session
   setPaused: (paused: boolean) => void;
@@ -105,6 +123,13 @@ export interface FourWheeler3dActions {
   setMode: (mode: RideMode) => void;
   setHint: (hint: string | null) => void;
   resetSession: () => void;
+
+  /**
+   * Wipe back to a brand-new game. Used when the kid or the dog starves: the
+   * saved world, the fleet, the land and the cash all go back to day one.
+   * Only the comfort settings (sound, tilt, helmet cam) carry over.
+   */
+  startOver: () => void;
 
   /**
    * Move the world clock forward by `dtSeconds` of real time. One real second
@@ -124,6 +149,13 @@ export interface FourWheeler3dActions {
 
   /** Jump the clock: sleeping in the house (a player action), and the development ?tod= parameter. */
   setTimeOfDay: (timeOfDay: number) => void;
+
+  /**
+   * Sleep until `wakeHour` (the bed's wake-up picker). Past midnight it is
+   * tomorrow: the day counts up once and the weather rolls, like the clock
+   * running over midnight does. Returns true when it was a new day.
+   */
+  sleepUntil: (wakeHour: number) => boolean;
 
   /**
    * Start the boost. Returns false when a boost is already running, which is
@@ -161,6 +193,7 @@ export const defaultProgress: FourWheeler3dProgress = {
   timeOfDay: 8,
   weather: "sunny",
   settings: { soundEnabled: true, tiltEnabled: false, helmetCam: false },
+  unlimitedMoney: false,
   lastModified: 0,
 };
 
@@ -237,12 +270,17 @@ export const useFourWheeler3dStore = create<
       },
       updateProgress: (update) =>
         set((state) => ({
-          progress: stampIfChanged(state.progress, update(state.progress)),
+          progress: stampIfChanged(
+            state.progress,
+            withUnlimitedMoney(update(state.progress)),
+          ),
         })),
 
       addMoney: (delta) =>
         set((state) => ({
-          progress: stampIfChanged(state.progress, {
+          progress: stampIfChanged(
+            state.progress,
+            withUnlimitedMoney({
             ...state.progress,
             // Money never goes below zero. Hunger and repairs take carried
             // cash only, so the kid can never owe anything.
@@ -251,6 +289,15 @@ export const useFourWheeler3dStore = create<
               delta > 0
                 ? state.progress.totalEarned + delta
                 : state.progress.totalEarned,
+            }),
+          ),
+        })),
+      unlockUnlimitedMoney: () =>
+        set((state) => ({
+          progress: stampIfChanged(state.progress, {
+            ...state.progress,
+            unlimitedMoney: true,
+            money: UNLIMITED_MONEY,
           }),
         })),
 
@@ -258,7 +305,7 @@ export const useFourWheeler3dStore = create<
         set((state) => {
           const { timeOfDay, newDay } = advanceClock(state.clock, dtSeconds);
           const weather = newDay
-            ? rollWeather(Math.random)
+            ? rollWeather(Math.random, state.progress.day + 1)
             : (state.progress.weather as Weather);
           const snowLevel = updateSnowLevel(
             state.snowLevel,
@@ -338,6 +385,24 @@ export const useFourWheeler3dStore = create<
           };
         }),
 
+      sleepUntil: (wakeHour) => {
+        const { timeOfDay, newDay } = sleepWake(get().clock, wakeHour);
+        // Sleeping is a player's choice: a stamp when it changed the save.
+        set((state) => ({
+          clock: timeOfDay,
+          clockSinceFlush: 0,
+          progress: stampIfChanged(state.progress, {
+            ...state.progress,
+            timeOfDay,
+            ...(newDay && {
+              day: state.progress.day + 1,
+              weather: rollWeather(Math.random, state.progress.day + 1),
+            }),
+          }),
+        }));
+        return newDay;
+      },
+
       startNos: () => {
         const now = Date.now();
         if (get().nosUntil > now) return false;
@@ -360,6 +425,28 @@ export const useFourWheeler3dStore = create<
           mode: savedRider(progress.adventure).mode,
           clock: progress.timeOfDay,
         });
+      },
+
+      // Starving is a full restart: the save on this device is overwritten and
+      // the new `lastModified` is what tells the cloud sync to upload it.
+      startOver: () => {
+        resetActivitiesSession();
+        useAdventureSession.getState().reset();
+        const before = get().progress;
+        // A stamp when there was something to wipe (shared/lib/progressStamp.ts).
+        const progress = stampIfChanged(before, {
+          ...createDefaultProgress(),
+          settings: { ...before.settings },
+          lastModified: before.lastModified,
+        });
+        const rider = savedRider(progress.adventure);
+        set({
+          ...defaultSession,
+          progress,
+          mode: rider.mode,
+          clock: progress.timeOfDay,
+        });
+        useAdventureSession.getState().relocate(rider.position, rider.heading);
       },
 
       updateSettings: (partial) =>

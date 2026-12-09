@@ -10,6 +10,9 @@
  * the sun light and the weather all follow.
  */
 
+import { SummonRuntime } from "./SummonRuntime";
+import { Underwater } from "./Underwater";
+import { AutopilotRuntime } from "./AutopilotRuntime";
 import { useCallback, useRef, useState } from "react";
 import { Physics } from "@react-three/rapier";
 
@@ -28,6 +31,13 @@ import { ChaseCamera, type LandingReport } from "./ChaseCamera";
 import { Water } from "./Water";
 import { Roads } from "./Roads";
 import { Buildings } from "./Buildings";
+import { ArmyBuckys, Buckys, BuckysPumps, MiniBuckys } from "./Buckys";
+import { LandingCloud, RoadsterKeys } from "./RoadsterFlight";
+import { StuntRamp } from "./StuntRamp";
+import { SpeedStrip } from "./SpeedStrip";
+import { StuntPark } from "./StuntPark";
+import { StoreDisplays } from "./StoreDisplays";
+import { StoreShelves } from "./StoreShelves";
 import { OutdoorEnvironment } from "./OutdoorEnvironment";
 import { GameSky } from "./Sky";
 import { WeatherEffects } from "./Weather";
@@ -39,17 +49,32 @@ import { Dog } from "./Dog";
 import { AdventureRuntime } from "./AdventureRuntime";
 import { Fleet } from "./Fleet";
 import { Hunting } from "./Hunting";
+import { PracticeTargets } from "./PracticeTargets";
 import { Transport, TransportActions } from "./Transport";
 import { HomeLife } from "./HomeLife";
 import { InteractionMarker } from "./InteractionMarker";
 import { DeliveryVisuals } from "./DeliveryVisuals";
 import { Properties } from "./Properties";
 import { Farm } from "./Farm";
+import { Fields } from "./Fields";
 import { Race } from "./Race";
 import { Fishing } from "./Fishing";
 import { Train } from "./Train";
 import { Space } from "./Space";
 import { Activities } from "./Activities";
+import { Lumber } from "./Lumber";
+import { Rescue } from "./Rescue";
+import { CarryRuntime } from "./CarryRuntime";
+import { ArmyRide, armyCameraId } from "./army/ArmyRide";
+import { Marina } from "./Marina";
+import { Roadside } from "./Roadside";
+import { ToyHaulerRuntime } from "./ToyHaulerRuntime";
+import { HarvestRuntime } from "./HarvestRuntime";
+import { HarvestFx } from "./HarvestFx";
+import { DockTram } from "./DockTram";
+import { YachtRuntime } from "./YachtRuntime";
+import { ArmyWorld } from "./army/ArmyWorld";
+import { isMilitaryType } from "../lib/armyCatalog";
 import { savedRider } from "../lib/migration";
 
 /** Anything longer in the air than this lands with a real thump. */
@@ -124,9 +149,51 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
         {!inSpace && (
           <>
             <Buildings timeOfDay={timeOfDay} />
+            {/* Bucky's travel center on the northwest road (lib/buckys.ts). */}
+            <Buckys timeOfDay={timeOfDay} />
+            {/* The camo Bucky's on the army base lot (lib/armyBase.ts ARMY_BUCKYS). */}
+            <ArmyBuckys timeOfDay={timeOfDay} />
+            <MiniBuckys timeOfDay={timeOfDay} />
+            <BuckysPumps />
+            {/* The Tesla Roadster's O key for its thrusters. */}
+            <RoadsterKeys />
+            {/* Tesla Autopilot: on by itself at 15% battery. */}
+            <AutopilotRuntime />
+            {/* A Tesla driving itself to you from the phone (lib/summon.ts). */}
+            <SummonRuntime />
+            {/* Coral, fish and a shipwreck under the lake (sea cars as submarines). */}
+            <Underwater />
+            <LandingCloud />
+            {/* The Tesla Stunt Ramp (lib/stuntRamp.ts). */}
+            <StuntRamp />
+            {/* The Marina dock, where bought boats wait in their slips (lib/marina.ts). */}
+            <Marina />
+            <DockTram />
+            {/* The Mega Yacht's deck, toys going home, and the water ferry. */}
+            <YachtRuntime />
+            {/* Roadside cool spots: twelve landmarks along the roads (lib/roadside.ts). */}
+            <Roadside />
+            {/* The toy hauler's vault, patio, ramp and garage (lib/toyHauler.ts). */}
+            <ToyHaulerRuntime />
+            <HarvestRuntime />
+            <HarvestFx />
+            <SpeedStrip />
+            {/* Hank's Stunt Park (lib/stuntPark.ts). */}
+            <StuntPark />
+            <StoreDisplays />
+            <StoreShelves />
             <ChunkStreamer />
             <Fleet />
-            {mode === "vehicle" && active && (
+            {/* Tanks, army trucks, army aircraft and turrets (components/army). */}
+            {mode === "vehicle" && active && isMilitaryType(active.type) && (
+              <ArmyRide
+                key={active.id}
+                vehicle={active}
+                controls={controls}
+                onSpeed={onSpeed}
+              />
+            )}
+            {mode === "vehicle" && active && !isMilitaryType(active.type) && (
               <Vehicle
                 key={active.id}
                 id={tuningFor(active.type).id}
@@ -153,7 +220,8 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
             ].includes(mode) && <Player controls={controls} />}
             {active && ["boat", "aircraft"].includes(mode) && (
               <Transport
-                key={active.id}
+                // Remount on a mode change: a sea Roadster goes boat → air.
+                key={`${active.id}:${mode}`}
                 vehicle={active}
                 controls={controls}
                 onSpeed={onSpeed}
@@ -162,25 +230,35 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
             <TransportActions />
             <Dog />
             <Hunting />
+            <PracticeTargets />
             <HomeLife />
             <Farm />
+            <Fields />
             <Properties />
             <InteractionMarker />
             <Race />
             <Fishing />
             <Activities />
+            <Lumber />
+            <Rescue />
             <Effects />
+            {/* The army base, shells and explosions, World War III. */}
+            <ArmyWorld />
             <ChaseCamera
               id={
-                (active &&
-                !isAirVehicle(active.type) &&
-                !isWaterVehicle(active.type)
-                  ? tuningFor(active.type).id
-                  : "foot") as VehicleId
+                (active && isMilitaryType(active.type)
+                  ? armyCameraId(active.type)
+                  : active &&
+                      !isAirVehicle(active.type) &&
+                      !isWaterVehicle(active.type)
+                    ? tuningFor(active.type).id
+                    : "foot") as VehicleId
               }
               takeOneShot={controls.takeOneShot}
               landing={landing}
             />
+            {/* After the camera, so the "+" aims where this frame looks. */}
+            <CarryRuntime />
           </>
         )}
         <Space

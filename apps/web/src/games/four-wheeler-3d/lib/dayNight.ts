@@ -8,6 +8,8 @@
  * Nothing here touches React or Three, so it is all easy to test.
  */
 
+import { rollSeasonWeather } from "./weatherState";
+
 /** The four kinds of weather, the same list the 2D game uses. */
 export const WEATHERS = ["sunny", "rainy", "foggy", "snowy"] as const;
 export type Weather = (typeof WEATHERS)[number];
@@ -28,6 +30,17 @@ function lerp(a: number, b: number, t: number): number {
 }
 
 /** Move the clock forward. `newDay` is true on the tick that passes midnight. */
+/**
+ * Going to bed now (clock) and waking at `wakeHour`: a wake-up time at or
+ * before now means sleeping through midnight into tomorrow (a real new day:
+ * rentals come due, fields grow, the pickings reset). A later hour the same
+ * day is just a nap. Never more than one day, so nothing is skipped twice.
+ */
+export function sleepWake(clock: number, wakeHour: number): { timeOfDay: number; newDay: boolean } {
+  const wake = ((wakeHour % 24) + 24) % 24;
+  return { timeOfDay: wake, newDay: wake <= clock };
+}
+
 export function advanceClock(
   timeOfDay: number,
   dtSeconds: number,
@@ -65,7 +78,9 @@ export function sunPosition(timeOfDay: number): [number, number, number] {
 }
 
 /** Pick tomorrow's weather. Sunny most days, the rest now and then. */
-export function rollWeather(rand: () => number): Weather {
+export function rollWeather(rand: () => number, day?: number): Weather {
+  // With a day, the season decides (lib/weatherState.ts: snowy winters).
+  if (day !== undefined) return rollSeasonWeather(rand, day);
   const roll = rand();
   if (roll < 0.62) return "sunny";
   if (roll < 0.77) return "rainy";

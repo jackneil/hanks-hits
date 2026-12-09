@@ -250,12 +250,14 @@ export const PROGRESS_FIELD_RULES: {
     // field-by-field max could make a world that the game cannot load.
     adventure: snapshot("One saved world with fields that refer to each other: games/four-wheeler-3d/lib/adventureSchema.ts:48 `export const adventureSchema`"),
     money: neither("A wallet. games/four-wheeler-3d/lib/life.ts:10 `money: p.money - 100`"),
+    // The grown-up money code turns it on; Start over (a new game) turns it off.
+    unlimitedMoney: neither("Start over makes a default save with it off. games/four-wheeler-3d/lib/store.ts:196 `unlimitedMoney: false,`"),
     totalEarned: max("games/four-wheeler-3d/lib/store.ts:235 `? state.progress.totalEarned + delta`"),
-    ownedVehicles: neither("Starvation takes vehicles back. games/four-wheeler-3d/lib/life.ts:31 `ownedVehicles: [\"atv\"]`"),
+    ownedVehicles: neither("Start over (a new game, or starving) takes vehicles back. games/four-wheeler-3d/lib/store.ts:181 `ownedVehicles: [\"atv\"]`"),
     currentVehicle: SETTING,
     paint: SETTING,
-    trophies: neither("Starvation empties the trophy wall. games/four-wheeler-3d/lib/life.ts:32 `trophies: 0`"),
-    "fishCaught.*": neither("Selling the fish empties the bag. games/four-wheeler-3d/components/Fishing.tsx:198 `fishCaught: Object.fromEntries`"),
+    trophies: neither("Start over (a new game, or starving) empties the trophy wall. games/four-wheeler-3d/lib/store.ts:184 `trophies: 0`"),
+    "fishCaught.*": neither("Selling the fish empties the bag. games/four-wheeler-3d/components/Fishing.tsx:257 `fishCaught: sold.counts,`"),
     biggestFish: neither("A fish name, with no order of its own. games/four-wheeler-3d/components/Fishing.tsx:59 `let biggest = p.biggestFish`"),
     bestRaceTimeMs: minPositive("games/four-wheeler-3d/components/Race.tsx:142 `? Math.min(p.bestRaceTimeMs, elapsed)`"),
     racesWon: max("games/four-wheeler-3d/components/Race.tsx:139 `racesWon: p.racesWon + 1`"),

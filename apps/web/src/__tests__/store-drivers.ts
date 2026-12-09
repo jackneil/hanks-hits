@@ -274,6 +274,12 @@ export const DRIVERS: Record<string, Driver> = {
       flushClock: { kind: "continuous" },
       // Sleeping in the house: a player's choice.
       setTimeOfDay: { args: (rng) => [int(rng, 0, 23)] },
+      // Sleeping until a wake hour: a player's choice.
+      sleepUntil: { args: (rng) => [pick(rng, [6, 7, 20])] },
+      // Restart, or starving: a brand-new game (settings stay).
+      startOver: {},
+      // The grown-up money code.
+      unlockUnlimitedMoney: {},
       startNos: {},
       clearNos: {},
       updateSettings: { args: (rng) => [{ soundEnabled: bool(rng) }] },

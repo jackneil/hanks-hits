@@ -33,7 +33,10 @@ describe("vehicle tuning", () => {
     }
     expect(VEHICLE_TUNING.foot).toBeDefined();
     expect(VEHICLE_TUNING.bike).toBeDefined();
-    expect(VEHICLE_IDS.length).toBe(TWO_D_IDS.length + 2 + 8);
+    // Plus the four Farm Equipment dealer machines and the six Teslas
+    // (Roadster, Model S, X, Y, the Cybertruck and King of the Sea), 3D-only.
+    // Plus RV Town's Class A motorhome and Class B camper van (lib/rvTownData.ts).
+    expect(VEHICLE_IDS.length).toBe(TWO_D_IDS.length + 2 + 8 + 4 + 6 + 2);
     for (const id of [
       "kids",
       "bmx",
@@ -133,9 +136,21 @@ describe("vehicle helpers", () => {
 
   it("never lets reverse become a crawl", () => {
     for (const id of VEHICLE_IDS) {
-      expect(VEHICLE_TUNING[id].reverseFactor).toBeGreaterThanOrEqual(0.25);
+      expect(VEHICLE_TUNING[id].reverseFactor).toBeGreaterThanOrEqual(0.5);
       expect(VEHICLE_TUNING[id].reverseFactor).toBeLessThanOrEqual(1);
     }
+  });
+
+  it("follows Hank's speed ladder: Super Car 190 mph, Race Car 100 more", () => {
+    expect(mphFromMs(VEHICLE_TUNING.lambo.maxSpeed)).toBeCloseTo(190, 0);
+    expect(mphFromMs(VEHICLE_TUNING.racecar.maxSpeed)).toBeCloseTo(290, 0);
+  });
+
+  it("gives the ATV real get-up-and-go: engine force clears 0-to-top in a few seconds", () => {
+    // Four wheels of engineForce on the chassis mass; ignore drag and hills.
+    const t = VEHICLE_TUNING.atv;
+    const accel = (t.engineForce * 4) / t.mass;
+    expect(t.maxSpeed / accel).toBeLessThan(4);
   });
 
   it("settles the suspension instead of bouncing it", () => {

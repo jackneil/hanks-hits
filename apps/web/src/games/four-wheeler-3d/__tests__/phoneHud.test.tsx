@@ -91,21 +91,23 @@ describe("the phone HUD context slot", () => {
   });
 
   it("puts the food buttons in the context slot on a phone and says why on the map label", () => {
+    // The food reminder is the snoozable hunger card (you can eat anywhere,
+    // Hank's rule). On a phone its buttons sit in the context slot instead.
     setHunger(20, 20);
     const phone = render(<AdventureHUD mobile />);
     const row = within(contextRow(phone.container));
-    expect(row.getByRole("button", { name: "🍽 Find home" })).toBeTruthy();
+    expect(row.getByRole("button", { name: "🍔 Eat · $100" })).toBeTruthy();
     expect(row.getByRole("button", { name: "🐕 Feed dog · $10" })).toBeTruthy();
-    expect(phone.container.querySelector(".fw-food-warning")).toBeNull();
+    expect(phone.container.querySelector(".fw-hunger-card")).toBeNull();
     expect(
       phone.container.querySelector(".fw-route-label strong")?.textContent,
-    ).toBe("Time for food");
+    ).toBe("🍔 You and your dog are hungry!");
     cleanup();
 
     setHunger(20, 20);
     const desk = render(<AdventureHUD mobile={false} />);
-    const card = desk.container.querySelector<HTMLElement>(".fw-food-warning")!;
-    expect(within(card).getByRole("button", { name: "🍽 Find home" })).toBeTruthy();
+    const card = desk.container.querySelector<HTMLElement>(".fw-hunger-card")!;
+    expect(within(card).getByRole("button", { name: "🍔 Eat · $100" })).toBeTruthy();
   });
 
   it("puts the hose controls in the context row instead of a loose corner", () => {

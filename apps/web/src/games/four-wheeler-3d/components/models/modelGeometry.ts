@@ -10,8 +10,9 @@ export function rounded(
   position: Point,
   radius = 0.04,
   rotation: Point = [0, 0, 0],
+  segments = 2,
 ) {
-  const g = new RoundedBoxGeometry(...size, 2, radius);
+  const g = new RoundedBoxGeometry(...size, segments, radius);
   g.applyMatrix4(
     new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rotation)),
   );

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useFourWheeler3dStore } from "../lib/store";
@@ -7,6 +7,7 @@ import { useAdventureSession } from "../lib/adventureSession";
 import { useGameContext } from "../lib/gameContext";
 import { BONE_POINTS } from "../lib/mapData";
 import { RiderModel } from "./models/RiderModel";
+import { breedFor, coatMaterial, livestockGeometry } from "./livestock/livestock";
 import {
   advanceFarmPose,
   boundsForHorse,
@@ -18,7 +19,29 @@ import {
   nearestCow,
   registerFarmFlush,
 } from "../lib/farmRuntime";
+import { saddleStyle } from "../lib/life";
 import { heightAt } from "../lib/terrain";
+import { COW_PEN, HORSE_PEN } from "../lib/landmarks";
+import { Fence } from "./Fence";
+import type { FenceGate, FenceRect } from "../lib/fence";
+
+// The fence lines sit on the pen edges, which is a full metre outside the
+// wander bounds in farmRuntime, so no animal can lean through a rail.
+const COW_FENCE: FenceRect = {
+  minX: COW_PEN.x - COW_PEN.halfX,
+  maxX: COW_PEN.x + COW_PEN.halfX,
+  minZ: COW_PEN.z - COW_PEN.halfZ,
+  maxZ: COW_PEN.z + COW_PEN.halfZ,
+};
+// South gate, so it faces away from the barn and toward the player.
+const COW_GATE: FenceGate = { side: "south", center: COW_PEN.x, width: 4 };
+const HORSE_FENCE: FenceRect = {
+  minX: HORSE_PEN.x - HORSE_PEN.w / 2,
+  maxX: HORSE_PEN.x + HORSE_PEN.w / 2,
+  minZ: HORSE_PEN.z - HORSE_PEN.h / 2,
+  maxZ: HORSE_PEN.z + HORSE_PEN.h / 2,
+};
+const HORSE_GATE: FenceGate = { side: "south", center: HORSE_PEN.x, width: 4 };
 
 function BodyPart({
   at,
@@ -36,21 +59,78 @@ function BodyPart({
     </mesh>
   );
 }
-function FarmAnimal({
+/** Each saddle in the shop gets its own look, driven by SADDLE_STYLES. */
+function SaddleModel({ saddle }: { saddle: string }) {
+  const style = saddleStyle(saddle);
+  const width = style.slim ? 0.56 : 0.8,
+    length = style.slim ? 0.58 : 0.7,
+    stirrupY = style.stirrups === "short" ? 1.3 : 1.14;
+  return (
+    <group>
+      {style.blanket && (
+        <mesh position={[0, 1.45, -0.15]} castShadow>
+          <boxGeometry args={[width + 0.28, 0.06, length + 0.28]} />
+          <meshStandardMaterial color={style.blanket} roughness={0.9} />
+        </mesh>
+      )}
+      <mesh position={[0, 1.52, -0.15]} castShadow>
+        <boxGeometry args={[width, 0.15, length]} />
+        <meshStandardMaterial color={style.seat} roughness={style.roughness} />
+      </mesh>
+      <mesh position={[0, 1.6, -0.48]} castShadow>
+        <boxGeometry args={[width * 0.75, 0.14, 0.1]} />
+        <meshStandardMaterial color={style.trim} roughness={style.roughness} />
+      </mesh>
+      {style.horn && (
+        <mesh position={[0, 1.64, 0.14]} castShadow>
+          <cylinderGeometry args={[0.05, 0.07, 0.16, 8]} />
+          <meshStandardMaterial color={style.trim} roughness={0.7} />
+        </mesh>
+      )}
+      {style.patch && (
+        <mesh position={[width / 2 + 0.01, 1.5, -0.15]}>
+          <boxGeometry args={[0.02, 0.18, 0.22]} />
+          <meshStandardMaterial color="#f8f8f8" roughness={0.6} />
+        </mesh>
+      )}
+      {style.stirrups !== "none" &&
+        [1, -1].map((side) => (
+          <mesh
+            key={side}
+            position={[side * (width / 2 + 0.02), stirrupY, -0.15]}
+            castShadow
+          >
+            <boxGeometry args={[0.06, 0.28, 0.12]} />
+            <meshStandardMaterial
+              color={style.trim}
+              roughness={style.roughness}
+            />
+          </mesh>
+        ))}
+    </group>
+  );
+}
+// The game shell re-renders the whole scene about 25 times a second, and an
+// animal is 20-odd meshes of JSX. Nothing here reads a prop per frame — the
+// pose comes from refs — so a memo boundary makes those re-renders free.
+const FarmAnimal = memo(function FarmAnimal({
   id,
   horse = false,
   color = "#e0ddd0",
-  saddle = false,
+  saddle = null,
   ridden = false,
 }: {
   id: string;
   horse?: boolean;
   color?: string;
-  saddle?: boolean;
+  saddle?: string | null;
   ridden?: boolean;
 }) {
   const legs = useRef<THREE.Group>(null),
     root = useRef<THREE.Group>(null),
+    neck = useRef<THREE.Group>(null),
+    tailRef = useRef<THREE.Group>(null),
+    graze = useRef(0),
     rider = useRef<THREE.Group>(null),
     reduced = useRef(false);
   useEffect(() => {
@@ -63,7 +143,9 @@ function FarmAnimal({
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
   }, [ridden]);
-  useFrame(() => {
+  const shape = livestockGeometry(horse ? "horse" : breedFor(id)),
+    coat = coatMaterial(horse ? color : "#ffffff");
+  useFrame(({ clock }, delta) => {
     const pose = (horse ? horsePoses : cowPoses).get(id);
     if (!pose || !root.current) return;
     root.current.position.set(
@@ -79,6 +161,23 @@ function FarmAnimal({
         Math.sin(phase + [0, Math.PI, 0.65 * Math.PI, 1.65 * Math.PI][i]) *
         amplitude;
     });
+    // Standing still, cows and loose horses drop their heads to graze;
+    // tails swish at flies. All of it eases, so a walk-off looks natural.
+    const t = clock.elapsedTime + (id.length * 7.3) % 11;
+    const wantGraze =
+      !ridden && pose.speed < 0.08 && Math.sin(t * 0.21) > -0.35 ? 1 : 0;
+    graze.current +=
+      (wantGraze - graze.current) * (1 - Math.exp(-Math.min(delta, 0.1) * 1.6));
+    if (neck.current) {
+      const g = graze.current;
+      neck.current.rotation.x = g * (horse ? 1.05 : 1.12) + Math.sin(t * 1.7) * 0.03 * g;
+      neck.current.position.y = shape.headPivot[1] - g * (horse ? 0.2 : 0.18);
+    }
+    if (tailRef.current) {
+      tailRef.current.rotation.z =
+        Math.sin(t * 1.3) * 0.22 + Math.sin(t * 3.7) * 0.06;
+      tailRef.current.rotation.x = 0.08 + Math.min(0.4, pose.speed * 0.15);
+    }
     if (rider.current)
       rider.current.position.y =
         1.13 +
@@ -88,100 +187,37 @@ function FarmAnimal({
   });
   return (
     <group ref={root}>
-      <BodyPart
-        at={[0, 1.1, 0]}
-        scale={[0.45, 0.5, horse ? 0.95 : 0.8]}
-        color={color}
-      />
-      <BodyPart
-        at={[0, 1.4, 0.75]}
-        scale={[0.25, horse ? 0.7 : 0.4, 0.3]}
-        color={color}
-      />
-      <BodyPart
-        at={[0, horse ? 2 : 1.65, 1]}
-        scale={[0.25, 0.3, horse ? 0.48 : 0.35]}
-        color={color}
-      />
-      <BodyPart
-        at={[0, horse ? 1.9 : 1.55, 1.35]}
-        scale={[0.25, 0.19, 0.23]}
-        color={horse ? "#4f3828" : "#bb9582"}
-      />
-      {[-1, 1].map((side) => (
-        <group key={side}>
-          <BodyPart
-            at={[side * 0.19, horse ? 2.3 : 1.97, 0.96]}
-            scale={[0.07, 0.18, 0.09]}
-            color={color}
-          />
-          <BodyPart
-            at={[side * 0.245, horse ? 2.04 : 1.73, 1.2]}
-            scale={[0.045, 0.05, 0.035]}
-            color="#171816"
-          />
-        </group>
-      ))}
-      <group ref={legs}>
-        {[-1, 1].flatMap((x) =>
-          [-1, 1].map((z) => (
-            <group key={`${x}:${z}`} position={[x * 0.29, 1.05, z * 0.57]}>
-              <mesh position={[0, -0.45, 0]} castShadow>
-                <capsuleGeometry args={[0.1, 0.8, 4, 8]} />
-                <meshStandardMaterial color={color} />
-              </mesh>
-              <BodyPart
-                at={[0, -0.95, 0.03]}
-                scale={[0.14, 0.1, 0.2]}
-                color="#292923"
-              />
-            </group>
-          )),
-        )}
+      {/* Real-size lofted anatomy with painted coats (see livestock/). */}
+      <mesh geometry={shape.body} material={coat} castShadow receiveShadow />
+      <group ref={neck} position={shape.headPivot}>
+        <mesh geometry={shape.head} material={coat} castShadow />
       </group>
-      <mesh position={[0, 0.98, -0.98]} rotation={[0.2, 0, 0]} castShadow>
-        <capsuleGeometry args={[0.055, 0.7, 4, 8]} />
-        <meshStandardMaterial color={horse ? "#35281e" : color} />
-      </mesh>
-      {horse ? (
-        <mesh position={[0, 1.77, 0.51]} rotation={[0.3, 0, 0]}>
-          <boxGeometry args={[0.08, 0.65, 0.13]} />
-          <meshStandardMaterial color="#302a22" />
-        </mesh>
-      ) : (
-        <>
-          <BodyPart
-            at={[0.38, 1.26, 0.12]}
-            scale={[0.08, 0.28, 0.35]}
-            color="#303731"
-          />
-          <BodyPart
-            at={[-0.36, 1.1, -0.2]}
-            scale={[0.1, 0.33, 0.4]}
-            color="#303731"
-          />
-          <BodyPart
-            at={[0, 0.65, -0.3]}
-            scale={[0.24, 0.23, 0.28]}
-            color="#c59f95"
-          />
-        </>
-      )}
-      {saddle && (
-        <mesh position={[0, 1.52, -0.15]} castShadow>
-          <boxGeometry args={[0.8, 0.15, 0.7]} />
-          <meshStandardMaterial color="#714a2c" roughness={0.8} />
-        </mesh>
-      )}
+      <group ref={tailRef} position={shape.tailPivot}>
+        <mesh geometry={shape.tail} material={coat} castShadow />
+      </group>
+      <group ref={legs}>
+        {shape.legs.map((leg, i) => (
+          <group key={i} position={[leg.x, leg.y, leg.z]}>
+            <mesh
+              geometry={leg.hind ? shape.hind : shape.fore}
+              material={coat}
+              castShadow
+            />
+          </group>
+        ))}
+      </group>
+      {saddle && <SaddleModel saddle={saddle} />}
       {ridden && (
         <group ref={rider} position={[0, 1.13, 0]} scale={[1.25, 1, 1]}>
-          <RiderModel paint="#a99b74" />
+          <RiderModel paint="#a99b74" helmet="equestrian" outfit="plain" />
         </group>
       )}
     </group>
   );
-}
-export function Farm() {
+});
+// Same story one level up: Farm takes no props, so the memo stops the shell's
+// re-render from walking the whole herd.
+export const Farm = memo(function Farm() {
   const horses = useFourWheeler3dStore((s) => s.progress.adventure.horses),
     collected = useFourWheeler3dStore(
       (s) => s.progress.adventure.collectedBones,
@@ -347,13 +383,15 @@ export function Farm() {
   });
   return (
     <>
+      <Fence rect={COW_FENCE} gate={COW_GATE} />
+      <Fence rect={HORSE_FENCE} gate={HORSE_GATE} />
       {horses.map((h) => (
         <FarmAnimal
           key={h.id}
           id={h.id}
           horse
           color={h.color}
-          saddle={!!h.saddle}
+          saddle={h.saddle}
           ridden={h.id === mountId && mode === "mount" && !helmetCam}
         />
       ))}
@@ -386,4 +424,4 @@ export function Farm() {
         ))}
     </>
   );
-}
+});

@@ -1,16 +1,38 @@
 "use client";
+import { stuntCameraView } from "./StuntParkRuntime";
+import { cameraJolt } from "../lib/treeCrashSession";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import { useFourWheeler3dStore } from "../lib/store";
 import { useGameContext } from "../lib/gameContext";
+import { useSea } from "../lib/seaCar";
+
+/** The camera swing while a sea car changes: how far round, and for how long. */
+const SEA_SWING = 1.15;
+const SEA_SWING_MS = 2600;
 import { useAdventureSession } from "../lib/adventureSession";
 import { transportTuning } from "../lib/transport";
+import { scopeLook, scopeMount, scopeRay, scopeSway } from "../lib/scopeAim";
+import { clampToRoom, interiorCamera } from "../lib/interiorCamera";
+import { clampToGarage, toyHaulerCamera } from "../lib/toyHauler";
 import {
+  FIRST_PERSON_MAX_PITCH,
+  FIRST_PERSON_PITCH_RATE,
+  FIRST_PERSON_YAW_RATE,
+  angleDelta,
+  dampAngle,
+  firstPersonEye,
+  FOLLOW_YAW_RATE,
   fovForSpeed,
+  headBob,
+  leanForTurn,
   shakeOffset,
+  speedPullBack,
   springStep,
+  turnLookOffset,
+  vehicleChaseFraming,
   type SpringState,
   type Vec3,
 } from "../lib/camera";
@@ -19,15 +41,30 @@ import {
   cameraPreset,
   createOrbit,
   cycleCameraPreset,
+  FIRST_PERSON_PRESET,
   dragOrbit,
+  FOOT_LOOK_HEIGHT,
+  footShoulderOffset,
+  isFirstPersonPreset,
+  isFreeLookPreset,
+  lookUpTilt,
   presetCameraTarget,
+  swingBack,
   zoomOrbit,
 } from "../lib/cameraPresets";
 import { tuningFor, type VehicleId } from "../lib/vehicles";
 import type { OneShot } from "../lib/controls";
 
+// x and z follow the ride's own position exactly and only spring the offset
+// behind it, so the camera never trails further back the faster you go. Height
+// springs in the world, so bumps and landings are softened.
 const SPRING = { stiffness: 90 },
+  HEIGHT_SPRING = { stiffness: 60 },
   CLEARANCE = 0.3;
+/** Indoors: the angles tried around you when the view behind is blocked. */
+const ROOM_YAWS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI];
+/** Indoors: the camera needs this much room (flat meters) to show you, not your eyes. */
+const ROOM_MIN_BOOM = 2.2;
 export type LandingReport = { id: number; airtime: number };
 export type ChaseCameraProps = {
   id: VehicleId;
@@ -50,18 +87,36 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
     reduced = useRef(false),
     seenPreset = useRef(-1),
     seenLanding = useRef(0),
+    seenJolt = useRef(cameraJolt.id),
     shakeAge = useRef(Infinity),
     shakeMagnitude = useRef(0);
+  const firstPersonSeeded = useRef(false),
+    headYaw = useRef(0),
+    headPitch = useRef(0),
+    headLean = useRef(0),
+    bobPhase = useRef(0),
+    followYaw = useRef(0),
+    lookSide = useRef(0),
+    lookAt = useRef(new THREE.Vector3()),
+    shoulder = useRef({ x: 0, z: 0 });
   const desired = useRef<Vec3>({ x: 0, y: 0, z: 0 }),
     shake = useRef<Vec3>({ x: 0, y: 0, z: 0 }),
     seat = useRef(new THREE.Vector3()),
     direction = useRef(new THREE.Vector3()),
     eyes = useRef(new THREE.Vector3()),
+    aimDirection = useRef(new THREE.Vector3()),
     yawEuler = useRef(new THREE.Euler(0, 0, 0, "YXZ"));
   const ray = useRef<InstanceType<typeof rapier.Ray> | null>(null);
+  // The angle (off the usual behind-you view) that last had room indoors.
+  const roomYaw = useRef(0);
   useEffect(() => {
     ray.current = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
   }, [rapier]);
+  // A saved rider camera is the Rider Eyes view, so the View button says so after a reload.
+  useEffect(() => {
+    if (useFourWheeler3dStore.getState().progress.settings.helmetCam)
+      useAdventureSession.setState({ cameraPreset: FIRST_PERSON_PRESET });
+  }, []);
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)"),
       update = () => {
@@ -78,7 +133,12 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
       lastTime = 0,
       moved = false,
       startX = 0,
-      startY = 0;
+      startY = 0,
+      // A second finger turns the drag into a pinch zoom.
+      pinchId: number | null = null,
+      pinchX = 0,
+      pinchY = 0,
+      pinchGap = 0;
     const previousTouch = canvas.style.touchAction;
     canvas.style.setProperty("touch-action", "none");
     const enabled = () => {
@@ -90,6 +150,7 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
         !ui.panel &&
         !ui.scope &&
         !s.progress.settings.helmetCam &&
+        !isFirstPersonPreset(ui.cameraPreset) &&
         s.mode !== "space" &&
         s.mode !== "planet"
       );
@@ -97,6 +158,7 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
     const release = () => {
       const held = pointer;
       pointer = null;
+      pinchId = null;
       orbit.current.dragging = false;
       if (held !== null && canvas.hasPointerCapture(held))
         canvas.releasePointerCapture(held);
@@ -106,6 +168,20 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
       orbit.current.velocityYaw = orbit.current.velocityPitch = 0;
     };
     const down = (e: PointerEvent) => {
+      if (
+        enabled() &&
+        pointer !== null &&
+        pinchId === null &&
+        e.pointerType === "touch"
+      ) {
+        pinchId = e.pointerId;
+        pinchX = e.clientX;
+        pinchY = e.clientY;
+        pinchGap = Math.hypot(pinchX - lastX, pinchY - lastY);
+        orbit.current.velocityYaw = orbit.current.velocityPitch = 0;
+        e.preventDefault();
+        return;
+      }
       if (!enabled() || pointer !== null || ![0, 1, 2].includes(e.button))
         return;
       pointer = e.pointerId;
@@ -119,6 +195,21 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
       e.preventDefault();
     };
     const move = (e: PointerEvent) => {
+      if (pinchId !== null && (e.pointerId === pinchId || e.pointerId === pointer)) {
+        if (e.pointerId === pinchId) {
+          pinchX = e.clientX;
+          pinchY = e.clientY;
+        } else {
+          lastX = e.clientX;
+          lastY = e.clientY;
+        }
+        const gap = Math.hypot(pinchX - lastX, pinchY - lastY);
+        // Fingers apart zooms in (closer), together zooms out.
+        if (enabled()) zoomOrbit(orbit.current, (pinchGap - gap) * 4);
+        pinchGap = gap;
+        e.preventDefault();
+        return;
+      }
       if (e.pointerId !== pointer) return;
       if (!enabled()) {
         cancel();
@@ -143,7 +234,16 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
       e.preventDefault();
     };
     const up = (e: PointerEvent) => {
+      if (e.pointerId === pinchId) {
+        pinchId = null;
+        // Carry on dragging from where the first finger is now, no jump.
+        startX = lastX;
+        startY = lastY;
+        moved = true;
+        return;
+      }
       if (e.pointerId !== pointer) return;
+      pinchId = null;
       if (!moved || e.timeStamp - lastTime > 100)
         orbit.current.velocityYaw = orbit.current.velocityPitch = 0;
       release();
@@ -214,12 +314,16 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
       return;
     }
     if (takeOneShot("camera")) {
-      const next = cycleCameraPreset(session.cameraPreset);
+      const next = cycleCameraPreset(session.cameraPreset),
+        eyesOn = cameraPreset(next).firstPerson;
       useAdventureSession.setState({ cameraPreset: next });
-      if (store.progress.settings.helmetCam)
-        store.updateSettings({ helmetCam: false });
+      // One setting drives every first-person view, so the horse and the quad agree.
+      if (store.progress.settings.helmetCam !== eyesOn)
+        store.updateSettings({ helmetCam: eyesOn });
       store.setHint(
-        `${cameraPreset(next).name} camera. Drag the world to look around.`,
+        eyesOn
+          ? "Rider Eyes camera. You are looking right out of your own eyes!"
+          : `${cameraPreset(next).name} camera. Drag the world to look around.`,
       );
     }
     const preset = useAdventureSession.getState().cameraPreset,
@@ -230,40 +334,124 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
     if (previousMode.current !== store.mode) {
       previousMode.current = store.mode;
       seeded.current = false;
+      firstPersonSeeded.current = false;
       orbit.current = createOrbit();
     }
     if (session.scope) {
-      camera.position.set(position.x, position.y + 1.55, position.z);
-      camera.quaternion.copy(rotation);
+      // On foot: the hunter's eyes. In an army ride: on top of the turret,
+      // turning with the ride's heading only (lib/scopeAim.ts scopeMount).
+      if (scopeMount.yawOnly) {
+        yawEuler.current.setFromQuaternion(rotation, "YXZ");
+        camera.quaternion.setFromEuler(yawEuler.current.set(0, yawEuler.current.y, 0, "YXZ"));
+      } else camera.quaternion.copy(rotation);
+      camera.position.set(position.x, position.y + scopeMount.height, position.z);
+      if (scopeMount.forward) {
+        const h = yawEuler.current.setFromQuaternion(rotation, "YXZ").y;
+        camera.position.x += Math.sin(h) * scopeMount.forward;
+        camera.position.z += Math.cos(h) * scopeMount.forward;
+      }
       camera.rotateY(Math.PI);
+      // Aiming turns the whole scope view; the crosshair stays in the middle.
+      camera.rotateY(scopeLook.yaw);
+      camera.rotateX(scopeLook.pitch);
+      // Cold hands sway the whole view, so the crosshair still shows exactly
+      // where the shot will go.
+      if (scopeSway.amount > 0 && !reduced.current) {
+        const t = performance.now() / 1000;
+        camera.rotateY(Math.sin(t * 1.9) * scopeSway.amount * 0.35);
+        camera.rotateX(Math.cos(t * 1.4) * scopeSway.amount * 0.35);
+      }
       applyFov(camera, 25);
+      // Remember the line through the crosshair for the next click.
+      camera.updateMatrixWorld();
+      const dir = camera.getWorldDirection(aimDirection.current);
+      scopeRay.ox = camera.position.x;
+      scopeRay.oy = camera.position.y;
+      scopeRay.oz = camera.position.z;
+      scopeRay.dx = dir.x;
+      scopeRay.dy = dir.y;
+      scopeRay.dz = dir.z;
+      scopeRay.ok = true;
       seeded.current = false;
+      firstPersonSeeded.current = false;
       return;
     }
-    if (store.progress.settings.helmetCam) {
+    if (store.progress.settings.helmetCam || isFirstPersonPreset(preset)) {
+      const eye = firstPersonEye(store.mode, tuning.chassis.height),
+        speed = playerSpeedRef.current,
+        onFoot = store.mode === "foot";
+      yawEuler.current.setFromQuaternion(rotation, "YXZ");
+      const targetYaw = yawEuler.current.y,
+        targetPitch = Math.max(
+          -FIRST_PERSON_MAX_PITCH,
+          Math.min(FIRST_PERSON_MAX_PITCH, yawEuler.current.x),
+        );
+      if (!firstPersonSeeded.current) {
+        firstPersonSeeded.current = true;
+        headYaw.current = targetYaw;
+        headPitch.current = targetPitch;
+        headLean.current = 0;
+        bobPhase.current = 0;
+      }
+      // The head follows the steering instead of being welded to it, so a hard
+      // turn cannot whip the view round.
+      const nextYaw = reduced.current
+        ? targetYaw
+        : dampAngle(headYaw.current, targetYaw, dt, FIRST_PERSON_YAW_RATE);
+      const yawRate = dt > 0 ? angleDelta(headYaw.current, nextYaw) / dt : 0;
+      headYaw.current = nextYaw;
+      headPitch.current = reduced.current
+        ? targetPitch
+        : dampAngle(
+            headPitch.current,
+            targetPitch,
+            dt,
+            FIRST_PERSON_PITCH_RATE,
+          );
+      const lean =
+        reduced.current || onFoot
+          ? 0
+          : leanForTurn(yawRate, speed, tuning.maxSpeed);
+      headLean.current += (lean - headLean.current) * Math.min(1, dt * 6);
+      bobPhase.current += Math.abs(speed) * dt;
+      const bob =
+        onFoot && !reduced.current ? headBob(bobPhase.current, speed) : 0;
       eyes.current
-        .set(0, store.mode === "mount" ? 2.14 : indoors ? 1.55 : 1.15, 0.1)
+        .set(0, eye.height + bob, eye.forward)
         .applyQuaternion(rotation)
         .add(position);
       camera.position.copy(eyes.current);
-      camera.quaternion.copy(rotation);
-      camera.rotateY(Math.PI);
-      applyFov(
-        camera,
-        reduced.current
-          ? 60
-          : fovForSpeed(playerSpeedRef.current, tuning.maxSpeed),
+      // Facing the ride's own forward is a half turn from its rotation, and
+      // through that half turn the body pitch reads the other way round.
+      yawEuler.current.set(
+        -headPitch.current - eye.pitch,
+        headYaw.current + Math.PI,
+        headLean.current,
+        "YXZ",
       );
+      camera.up.set(0, 1, 0);
+      camera.quaternion.setFromEuler(yawEuler.current);
+      applyFov(camera, reduced.current ? 60 : fovForSpeed(speed, tuning.maxSpeed));
       seeded.current = false;
       return;
     }
+    firstPersonSeeded.current = false;
     if (preset !== seenPreset.current) {
       seenPreset.current = preset;
       orbit.current = createOrbit();
       snap.current = true;
     }
-    if (!store.isPaused && !session.panel)
+    if (!store.isPaused && !session.panel) {
       advanceOrbit(orbit.current, dt, reduced.current, preset);
+      // Free look drifts back behind a moving ride once left alone; parked
+      // or on foot it stays where the player put it.
+      swingBack(
+        orbit.current,
+        dt,
+        store.mode === "vehicle" && Math.abs(playerSpeedRef.current) > 2,
+        preset,
+      );
+    }
     const craft =
       store.progress.adventure.fleet[
         store.progress.adventure.activeVehicleId ?? ""
@@ -275,14 +463,51 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
           ? 16
           : tuning.chassis.length;
     yawEuler.current.setFromQuaternion(rotation, "YXZ");
+    // The camera swings round behind the ride a moment after it turns, so in
+    // a corner you see a little of its side, the way a chase car would.
+    const heading = yawEuler.current.y,
+      onWheels = store.mode === "vehicle",
+      speedNow = playerSpeedRef.current,
+      fresh = orbit.current.dragging || snap.current || !seeded.current;
+    const previousYaw = followYaw.current;
+    followYaw.current =
+      fresh || reduced.current
+        ? heading
+        : dampAngle(followYaw.current, heading, dt, FOLLOW_YAW_RATE);
+    const turnRate =
+      dt > 0 && !fresh ? angleDelta(previousYaw, followYaw.current) / dt : 0;
+    const framing = onWheels
+      ? vehicleChaseFraming(tuning.chassis.length, tuning.chassis.height)
+      : null;
+    const lookUp = framing ? framing.lookUp : 1;
     presetCameraTarget(
       position,
-      yawEuler.current.y,
+      followYaw.current,
       length,
       preset,
       orbit.current,
       desired.current,
+      lookUp,
+      framing
+        ? framing.distance * speedPullBack(speedNow, tuning.maxSpeed)
+        : undefined,
     );
+    // A sea car changing (car to boat, boat to submarine): swing round to
+    // the side for a moment so you see the wheels tuck and the bow and
+    // propeller come out, then settle back behind.
+    if (store.mode === "boat" && !reduced.current && !orbit.current.dragging) {
+      const sea = useSea.getState();
+      const t = (performance.now() - sea.since) / SEA_SWING_MS;
+      if (sea.rideId && sea.from !== sea.mode && t > 0 && t < 1) {
+        const a = SEA_SWING * Math.sin(Math.PI * t);
+        const dx = desired.current.x - position.x,
+          dz = desired.current.z - position.z;
+        const c = Math.cos(a),
+          sn = Math.sin(a);
+        desired.current.x = position.x + dx * c - dz * sn;
+        desired.current.z = position.z + dx * sn + dz * c;
+      }
+    }
     if (indoors) {
       const radius = Math.max(3, Math.min(6, 4.8 * orbit.current.zoom)),
         pitch = Math.max(0.22, Math.min(0.85, 0.56 + orbit.current.pitch)),
@@ -291,7 +516,75 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
       desired.current.z = position.z - Math.cos(yaw) * Math.cos(pitch) * radius;
       desired.current.y = position.y + 1.25 + Math.sin(pitch) * radius;
     }
-    seat.current.set(position.x, position.y + (indoors ? 1.25 : 1), position.z);
+    // On foot outdoors, free look sits over your right shoulder at head
+    // height, so the "+" in the middle points where your head does.
+    const shoulderView =
+      store.mode === "foot" && !indoors && isFreeLookPreset(preset);
+    if (shoulderView) {
+      footShoulderOffset(desired.current, position, shoulder.current);
+      desired.current.x += shoulder.current.x;
+      desired.current.z += shoulder.current.z;
+      // Rise with the look point, so the view keeps the same downward angle
+      // and the "+" still lands on the ground a few steps ahead of you.
+      desired.current.y += FOOT_LOOK_HEIGHT - lookUp;
+    } else shoulder.current.x = shoulder.current.z = 0;
+    seat.current.set(
+      position.x + shoulder.current.x,
+      position.y + (indoors ? 1.25 : shoulderView ? FOOT_LOOK_HEIGHT : lookUp),
+      position.z + shoulder.current.z,
+    );
+    // In a room with a ceiling (the yacht cabin), a wall or tall furniture
+    // right behind you would drop the view into your own eyes. Swing round,
+    // or look down from higher up, to the first angle with room to show you
+    // (lib/interiorCamera.ts). The last good angle is tried first, so the
+    // view doesn't flick between two.
+    const room = indoors ? interiorCamera.room : null;
+    if (room && ray.current) {
+      const radius = Math.max(3, Math.min(6, 4.8 * orbit.current.zoom)),
+        basePitch = Math.max(0.22, Math.min(0.85, 0.56 + orbit.current.pitch)),
+        baseYaw = yawEuler.current.y + orbit.current.yaw;
+      const offsets = [roomYaw.current, ...ROOM_YAWS.filter((o) => o !== roomYaw.current)];
+      let best: { x: number; y: number; z: number; flat: number; off: number } | null = null;
+      search: for (const off of offsets)
+        for (const pitch of [basePitch, 1.05]) {
+          const yaw = baseYaw + off;
+          const c = clampToRoom(
+            {
+              x: position.x - Math.sin(yaw) * Math.cos(pitch) * radius,
+              y: position.y + 1.25 + Math.sin(pitch) * radius,
+              z: position.z - Math.cos(yaw) * Math.cos(pitch) * radius,
+            },
+            room,
+          );
+          direction.current.set(c.x - seat.current.x, c.y - seat.current.y, c.z - seat.current.z);
+          const len = direction.current.length();
+          if (len < 0.001) continue;
+          direction.current.multiplyScalar(1 / len);
+          Object.assign(ray.current.origin, seat.current);
+          Object.assign(ray.current.dir, direction.current);
+          const hit = world.castRay(
+            ray.current,
+            len,
+            true,
+            rapier.QueryFilterFlags.EXCLUDE_DYNAMIC |
+              rapier.QueryFilterFlags.EXCLUDE_KINEMATIC |
+              rapier.QueryFilterFlags.EXCLUDE_SENSORS,
+          );
+          const stop = hit ? Math.max(0.5, hit.timeOfImpact - CLEARANCE) : len;
+          const x = seat.current.x + direction.current.x * stop,
+            y = seat.current.y + direction.current.y * stop,
+            z = seat.current.z + direction.current.z * stop;
+          const flat = Math.hypot(x - seat.current.x, z - seat.current.z);
+          if (!best || flat > best.flat) best = { x, y, z, flat, off };
+          if (flat >= ROOM_MIN_BOOM) break search;
+        }
+      if (best) {
+        desired.current.x = best.x;
+        desired.current.y = best.y;
+        desired.current.z = best.z;
+        roomYaw.current = best.off;
+      }
+    }
     direction.current.set(
       desired.current.x - seat.current.x,
       desired.current.y - seat.current.y,
@@ -317,6 +610,12 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
         desired.current.z = seat.current.z + direction.current.z * stop;
       }
     }
+    // A room with a ceiling keeps the lens inside it (lib/interiorCamera.ts).
+    if (room) clampToRoom(desired.current, room);
+    // A sea car as a submarine (lib/seaCar.ts): the camera dives with it and
+    // stays under the surface, so you see the coral, not the waves from above.
+    if (store.mode === "boat" && useSea.getState().mode === "sub" && position.y < -0.5)
+      desired.current.y = Math.min(desired.current.y, position.y + 1.6, -0.6);
     if (
       indoors &&
       Math.hypot(
@@ -334,15 +633,28 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
     // Direct manipulation is exact while held. Preset switches do not sweep through the scenery.
     const direct = orbit.current.dragging || snap.current || !seeded.current;
     if (direct) {
-      x.current = { value: desired.current.x, velocity: 0 };
+      x.current = { value: desired.current.x - position.x, velocity: 0 };
       y.current = { value: desired.current.y, velocity: 0 };
-      z.current = { value: desired.current.z, velocity: 0 };
+      z.current = { value: desired.current.z - position.z, velocity: 0 };
+      lookSide.current = 0;
       seeded.current = true;
       snap.current = false;
     }
-    const nx = springStep(x.current, desired.current.x, dt, SPRING),
-      ny = springStep(y.current, desired.current.y, dt, SPRING),
-      nz = springStep(z.current, desired.current.z, dt, SPRING);
+    const nx =
+        position.x +
+        springStep(x.current, desired.current.x - position.x, dt, SPRING),
+      ny = springStep(y.current, desired.current.y, dt, HEIGHT_SPRING),
+      nz =
+        position.z +
+        springStep(z.current, desired.current.z - position.z, dt, SPRING);
+    // A roofed ride slamming into a tree (lib/treeCrashSession.ts).
+    if (cameraJolt.id !== seenJolt.current) {
+      seenJolt.current = cameraJolt.id;
+      if (!indoors && !reduced.current) {
+        shakeAge.current = 0;
+        shakeMagnitude.current = 0.12 + 0.1 * cameraJolt.strength;
+      }
+    }
     const report = landing.current;
     if (report.id !== seenLanding.current) {
       seenLanding.current = report.id;
@@ -381,15 +693,48 @@ export function ChaseCamera({ id, takeOneShot, landing }: ChaseCameraProps) {
               direction.current,
               Math.max(0.5, hit.timeOfImpact - CLEARANCE),
             );
-          x.current.value = camera.position.x;
+          x.current.value = camera.position.x - position.x;
           y.current.value = camera.position.y;
-          z.current.value = camera.position.z;
+          z.current.value = camera.position.z - position.z;
           x.current.velocity = y.current.velocity = z.current.velocity = 0;
         }
       }
     }
+    // Never through the ceiling or a wall of a room (the spring included).
+    if (room) clampToRoom(camera.position, room);
+    // Driving into a toy hauler: stay under its garage roof (lib/toyHauler.ts).
+    if (toyHaulerCamera.pose) clampToGarage(camera.position, toyHaulerCamera.pose);
+    // Look a little into the turn, and a little ahead once moving.
+    const side =
+      onWheels && !reduced.current && !indoors
+        ? turnLookOffset(turnRate, speedNow)
+        : 0;
+    lookSide.current += (side - lookSide.current) * Math.min(1, dt * 4);
+    const ahead = onWheels
+      ? Math.min(1.5, Math.abs(speedNow) * 0.08) * Math.sign(speedNow)
+      : 0;
+    const fy = followYaw.current;
+    // The ride's left is +X turned by its heading: (cos, -sin) in x and z.
+    lookAt.current.set(
+      seat.current.x +
+        Math.sin(fy) * ahead +
+        Math.cos(fy) * lookSide.current,
+      seat.current.y,
+      seat.current.z +
+        Math.cos(fy) * ahead -
+        Math.sin(fy) * lookSide.current,
+    );
+    // The Stunt Park's loop and wall-ride: blend to a side view outside the track.
+    const stunt = indoors ? null : stuntCameraView(seat.current, dt);
+    if (stunt) {
+      camera.position.lerp(stunt.pos, stunt.weight);
+      lookAt.current.lerp(stunt.look, stunt.weight);
+    }
     camera.up.set(0, 1, 0);
-    camera.lookAt(seat.current);
+    camera.lookAt(lookAt.current);
+    // Free look tipped past level: the camera sits low and tilts up at the sky.
+    const tilt = indoors ? 0 : lookUpTilt(preset, orbit.current);
+    if (tilt > 0) camera.rotateX(tilt);
     applyFov(
       camera,
       indoors

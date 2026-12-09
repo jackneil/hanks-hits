@@ -25,6 +25,9 @@ interface PauseMenuProps {
   onRestartConfirmed?: () => void;
   restartConfirmation?: "always" | "never";
   restartConfirmationMessage?: string;
+  /** Optional heading and confirm-button word for the restart warning. */
+  restartConfirmationTitle?: string;
+  restartConfirmLabel?: string;
   children?: React.ReactNode;
   /**
    * The words to say for the buttons in the children slot. Leave it out and
@@ -89,6 +92,8 @@ function OpenPauseMenu({
   onRestartConfirmed,
   restartConfirmation = "always",
   restartConfirmationMessage,
+  restartConfirmationTitle,
+  restartConfirmLabel,
   children,
   spokenExtras,
 }: PauseMenuProps) {
@@ -274,6 +279,8 @@ function OpenPauseMenu({
         isOpen={isRestartConfirmationOpen}
         gameName={gameName}
         message={restartConfirmationMessage}
+        title={restartConfirmationTitle}
+        confirmLabel={restartConfirmLabel}
         triggerRef={restartTriggerRef}
         onCancel={() => setIsRestartConfirmationOpen(false)}
         onConfirm={() => {

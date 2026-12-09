@@ -12,6 +12,8 @@ export type FootEnvironment = {
   swimming: boolean;
   parachute: boolean;
   stationary: boolean;
+  /** Limping after a tree crash: share of a normal walk, and no running. */
+  limp?: number | null;
 };
 export type FootMovement = { x: number; y: number; z: number };
 
@@ -30,9 +32,11 @@ export function footMovement(
     ? 0
     : environment.swimming
       ? 1.8
-      : controls.handbrake
-        ? FOOT_SPEEDS.run
-        : FOOT_SPEEDS.walk;
+      : environment.limp
+        ? FOOT_SPEEDS.walk * environment.limp
+        : controls.handbrake
+          ? FOOT_SPEEDS.run
+          : FOOT_SPEEDS.walk;
   const throttle = Math.max(-1, Math.min(1, controls.throttle));
   out.x = Math.sin(state.heading) * speed * throttle * dt;
   out.z = Math.cos(state.heading) * speed * throttle * dt;

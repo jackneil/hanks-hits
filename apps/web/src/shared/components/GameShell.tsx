@@ -48,6 +48,15 @@ interface GameShellProps {
   onRestart?: () => void;
   restartConfirmation?: RestartConfirmationPolicy;
   restartConfirmationMessage?: string;
+  /**
+   * Optional word beside the header restart arrow (e.g. "Restart"). Shown
+   * only on a wide header (480 px and up), so the phone width budget
+   * (headerBudget.ts) still holds.
+   */
+  restartLabel?: string;
+  /** Optional heading and confirm-button word for the restart warning. */
+  restartConfirmationTitle?: string;
+  restartConfirmLabel?: string;
   onPause?: () => void;
   onResume?: () => void;
   /**
@@ -176,6 +185,9 @@ export function GameShell({
   onRestart,
   restartConfirmation = "always",
   restartConfirmationMessage,
+  restartLabel,
+  restartConfirmationTitle,
+  restartConfirmLabel,
   onPause,
   onResume,
   onShellOverlayOpen,
@@ -237,6 +249,9 @@ export function GameShell({
           onRestart={onRestart}
           restartConfirmation={restartConfirmation}
           restartConfirmationMessage={restartConfirmationMessage}
+          restartLabel={restartLabel}
+          restartConfirmationTitle={restartConfirmationTitle}
+          restartConfirmLabel={restartConfirmLabel}
           onPause={onPause}
           onResume={onResume}
           showHomeButton={showHomeButton}
@@ -296,6 +311,9 @@ function GameShellFrame({
   onRestart,
   restartConfirmation,
   restartConfirmationMessage,
+  restartLabel,
+  restartConfirmationTitle,
+  restartConfirmLabel,
   onPause,
   onResume,
   showHomeButton = true,
@@ -500,6 +518,8 @@ function GameShellFrame({
             {onRestart && layout.restart === "header" && (
               <RestartGameButton
                 ref={restartTriggerRef}
+                label={layout.compactGap ? undefined : restartLabel}
+                className={restartLabel && !layout.compactGap ? "px-2" : ""}
                 onClick={() => {
                   if (restartConfirmation === "never") {
                     onRestart();
@@ -605,6 +625,8 @@ function GameShellFrame({
             }}
             restartConfirmation={restartConfirmation}
             restartConfirmationMessage={restartConfirmationMessage}
+            restartConfirmationTitle={restartConfirmationTitle}
+            restartConfirmLabel={restartConfirmLabel}
             gameName={gameName}
           >
             {/* The menu reads every button here out loud, in this order
@@ -628,6 +650,8 @@ function GameShellFrame({
           isOpen={isRestartConfirmationOpen}
           gameName={gameName}
           message={restartConfirmationMessage}
+          title={restartConfirmationTitle}
+          confirmLabel={restartConfirmLabel}
           triggerRef={restartTriggerRef}
           onCancel={() => setIsRestartConfirmationOpen(false)}
           onConfirm={() => {

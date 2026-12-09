@@ -13,18 +13,36 @@ export type FarmPose = {
   bounds: Rect;
   seed: number;
 };
+/**
+ * How far an animal's body reaches from its pose point (the hips-to-withers
+ * middle): nose forward, tail behind, in meters. The real-size livestock
+ * models (components/livestock) reach about 1.4 m each way.
+ */
+export const BODY_REACH = { cow: 1.45, horse: 1.4 } as const;
+/** Clearance kept between a nose or tail and the fence rails. */
+export const RAIL_CLEARANCE = 0.25;
+const cowMargin = BODY_REACH.cow + RAIL_CLEARANCE,
+  horseMargin = BODY_REACH.horse + RAIL_CLEARANCE;
+/** Where a cow's pose point may go: the pen less a body length all round. */
 export const cowBounds: Rect = {
-  minX: COW_PEN.x - COW_PEN.halfX + 1.4,
-  maxX: COW_PEN.x + COW_PEN.halfX - 1.4,
-  minZ: COW_PEN.z - COW_PEN.halfZ + 1.5,
-  maxZ: COW_PEN.z + COW_PEN.halfZ - 1.5,
+  minX: COW_PEN.x - COW_PEN.halfX + cowMargin,
+  maxX: COW_PEN.x + COW_PEN.halfX - cowMargin,
+  minZ: COW_PEN.z - COW_PEN.halfZ + cowMargin,
+  maxZ: COW_PEN.z + COW_PEN.halfZ - cowMargin,
 };
 export const horseBounds: Rect = {
-  minX: HORSE_PEN.x - HORSE_PEN.w / 2 + 1.5,
-  maxX: HORSE_PEN.x + HORSE_PEN.w / 2 - 1.5,
-  minZ: HORSE_PEN.z - HORSE_PEN.h / 2 + 1.6,
-  maxZ: HORSE_PEN.z + HORSE_PEN.h / 2 - 1.6,
+  minX: HORSE_PEN.x - HORSE_PEN.w / 2 + horseMargin,
+  maxX: HORSE_PEN.x + HORSE_PEN.w / 2 - horseMargin,
+  minZ: HORSE_PEN.z - HORSE_PEN.h / 2 + horseMargin,
+  maxZ: HORSE_PEN.z + HORSE_PEN.h / 2 - horseMargin,
 };
+/** Pull a point into a rectangle. */
+function clampTo(p: { x: number; z: number }, b: Rect) {
+  return {
+    x: Math.max(b.minX, Math.min(b.maxX, p.x)),
+    z: Math.max(b.minZ, Math.min(b.maxZ, p.z)),
+  };
+}
 function inside(p: { x: number; z: number }, b: Rect) {
   return p.x >= b.minX && p.x <= b.maxX && p.z >= b.minZ && p.z <= b.maxZ;
 }
@@ -46,16 +64,20 @@ export function createFarmPose(
 ): FarmPose {
   let seed = 1987;
   for (const c of id) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
+  const bounds = kind === "cow" ? { ...cowBounds } : boundsForHorse(position);
+  // A pose loaded from an older save may sit closer to the rails than a
+  // body length; start it safely inside.
+  const start = clampTo(position, bounds);
   return {
     id,
     kind,
-    position: { x: position.x, y: position.y, z: position.z },
+    position: { x: start.x, y: position.y, z: start.z },
     heading,
     speed: 0,
     distance: 0,
     rest: 1 + (seed % 60) / 10,
-    target: { x: position.x, z: position.z },
-    bounds: kind === "cow" ? { ...cowBounds } : boundsForHorse(position),
+    target: { x: start.x, z: start.z },
+    bounds,
     seed,
   };
 }
@@ -77,6 +99,8 @@ export function advanceFarmPose(
     p.speed = 0;
     return;
   }
+  // A target can never sit closer to the fence than a body length.
+  p.target = clampTo(p.target, p.bounds);
   let dx = p.target.x - p.position.x,
     dz = p.target.z - p.position.z;
   if (Math.hypot(dx, dz) < 0.65) {
@@ -101,6 +125,20 @@ export function advanceFarmPose(
       dz += (oz / d) * (2 - d) * 1.2;
     }
   }
+  // Fence ahead: an animal looks about a stride ahead and, if that would
+  // take it to the rails, steers back toward open ground and slows to turn,
+  // the way stock walks along and away from a fence instead of sliding on it.
+  const ahead = 1.2,
+    lookX = p.position.x + Math.sin(p.heading) * ahead,
+    lookZ = p.position.z + Math.cos(p.heading) * ahead,
+    b = p.bounds;
+  const pushX = lookX < b.minX ? b.minX - lookX : lookX > b.maxX ? b.maxX - lookX : 0,
+    pushZ = lookZ < b.minZ ? b.minZ - lookZ : lookZ > b.maxZ ? b.maxZ - lookZ : 0;
+  const nearFence = pushX !== 0 || pushZ !== 0;
+  if (nearFence) {
+    dx += pushX * 2.5;
+    dz += pushZ * 2.5;
+  }
   const desired = Math.atan2(dx, dz),
     turn = Math.atan2(
       Math.sin(desired - p.heading),
@@ -108,7 +146,9 @@ export function advanceFarmPose(
     );
   p.heading += Math.max(-dt * 1.2, Math.min(dt * 1.2, turn));
   const targetSpeed =
-    (p.kind === "horse" ? 0.72 : 0.43) * Math.max(0.12, Math.cos(turn));
+    (p.kind === "horse" ? 0.72 : 0.43) *
+    Math.max(nearFence ? 0.05 : 0.12, Math.cos(turn)) *
+    (nearFence ? 0.6 : 1);
   p.speed += (targetSpeed - p.speed) * (1 - Math.exp(-dt * 4));
   const x = Math.max(
     p.bounds.minX,
@@ -176,6 +216,16 @@ export function horseWithPose(
     heading: pose.heading,
     position: { x: p.x, y: p.y, z: p.z },
   };
+}
+/** Horses at their live wandering positions, for range checks and pickers. */
+export function liveHorses(horses: Horse[]): Horse[] {
+  return horses.map((horse) => {
+    const pose = horsePoses.get(horse.id);
+    return horseWithPose(horse, {
+      position: pose?.position ?? horse.position,
+      heading: pose?.heading ?? horse.heading,
+    });
+  });
 }
 export function nearestHorse(
   position: { x: number; z: number },

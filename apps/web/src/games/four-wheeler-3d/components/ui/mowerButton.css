@@ -1,0 +1,117 @@
+/* The mower's on/off switch (components/ui/MowerButton.tsx). */
+.fw-mower-button {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  /* Above the Hop off / NOS row and the hint bubble. */
+  bottom: calc(env(safe-area-inset-bottom) + 132px);
+  z-index: 31;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 18px;
+  border-radius: 16px;
+  border: 3px solid #4caf50;
+  background: #1d2a1cf0;
+  color: #fff;
+  font-weight: 900;
+  font-size: 18px;
+  box-shadow: 0 6px 16px #0006;
+  touch-action: manipulation;
+}
+.fw-mower-button.is-on {
+  border-color: #e0483a;
+  background: #3a1d1af0;
+}
+.fw-mower-button kbd {
+  font: 700 12px/1 system-ui, sans-serif;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: #ffffff26;
+}
+.fw-mower-button:active {
+  transform: translateX(-50%) scale(0.96);
+}
+@media (hover: none) {
+  .fw-mower-button kbd { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fw-mower-button:active { transform: translateX(-50%); }
+}
+@media (max-height: 520px) {
+  .fw-mower-button {
+    bottom: calc(env(safe-area-inset-bottom) + 76px);
+    min-height: 46px;
+    font-size: 16px;
+  }
+}
+
+/* The harvester's bar (components/ui/HarvestBar.tsx): tank meter over the buttons. */
+.fw-harvest-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom) + 96px);
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.fw-harvest-bar { bottom: calc(env(safe-area-inset-bottom) + 132px); }
+.fw-harvest-buttons {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+/* Inside the bar the buttons sit in the row, not pinned on their own. */
+.fw-harvest-button.fw-mower-button {
+  position: static;
+  transform: none;
+}
+.fw-harvest-button.fw-mower-button:active {
+  transform: scale(0.96);
+}
+.fw-harvest-flow {
+  font-size: 14px;
+  opacity: 0.85;
+}
+.fw-harvest-tank {
+  position: relative;
+  width: min(80vw, 320px);
+  height: 30px;
+  border-radius: 999px;
+  background: #1d1a12e8;
+  border: 2px solid #d9b247;
+  overflow: hidden;
+}
+.fw-harvest-tank.is-full {
+  border-color: #ff6b4a;
+}
+.fw-harvest-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, #b88a1f, #f0cc55);
+  transition: width 0.25s ease-out;
+}
+.fw-harvest-text {
+  position: relative;
+  display: block;
+  text-align: center;
+  line-height: 26px;
+  color: #fff;
+  font-weight: 900;
+  font-size: 15px;
+  text-shadow: 0 1px 2px #000a;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fw-harvest-fill { transition: none; }
+  .fw-harvest-button.fw-mower-button:active { transform: none; }
+}
+@media (max-height: 520px) {
+  .fw-harvest-bar { bottom: calc(env(safe-area-inset-bottom) + 76px); gap: 6px; }
+  .fw-harvest-tank { height: 26px; }
+  .fw-harvest-text { line-height: 22px; font-size: 13px; }
+}

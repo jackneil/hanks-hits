@@ -3,6 +3,7 @@ import { NEUTRAL } from "../lib/controls";
 import { createAdventureProgress } from "../lib/adventureTypes";
 import { adventureSchema, MAX_FLEET_VEHICLES } from "../lib/adventureSchema";
 import { SHORE_RADIUS } from "../lib/terrain";
+import { canBoardFleetVehicle } from "../lib/economy";
 import {
   AIRCRAFT_TYPES,
   BOAT_TYPES,
@@ -109,6 +110,23 @@ function yachtProgress() {
 }
 
 describe("yacht extras", () => {
+  it("unlocks only the yacht's own helicopter, never the starter aircraft", () => {
+    const launched = launchYachtToy(yachtProgress(), "yacht", "heli", ground);
+    expect(launched.ok).toBe(true);
+    if (!launched.ok) throw new Error(launched.message);
+    const a = launched.adventure;
+    expect(a.aircraftOwned).toBe(false);
+    expect(canBoardFleetVehicle(a, launched.vehicle.id)).toBe(true);
+    expect(canBoardFleetVehicle(a, "starter-heli")).toBe(false);
+    expect(canBoardFleetVehicle(a, "starter-plane")).toBe(false);
+    // Old saves that already own aircraft keep everything.
+    const old = yachtProgress();
+    old.aircraftOwned = true;
+    const again = launchYachtToy(old, "yacht", "heli", ground);
+    if (!again.ok) throw new Error(again.message);
+    expect(again.adventure.aircraftOwned).toBe(true);
+    expect(canBoardFleetVehicle(again.adventure, "starter-heli")).toBe(true);
+  });
   it.each(["minifishingboat", "jetski", "utv", "heli"])(
     "launches the included %s once and can load it again",
     (type) => {

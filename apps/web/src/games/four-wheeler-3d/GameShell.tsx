@@ -1,27 +1,32 @@
 "use client";
-import { saveRiderPosition } from "./components/AdventureRuntime";
 import { resetActivitiesSession } from "./lib/activitiesSession";
 
 import { useState } from "react";
 import { GameShell } from "@/shared/components";
 import { FourWheeler3dGame, useFourWheeler3dStore } from ".";
 import { useAdventureSession } from "./lib/adventureSession";
+import { START_MONEY } from "./lib/constants";
+
+/** Says exactly what Restart wipes, so nobody loses their stuff by surprise. */
+export const RESTART_WARNING =
+  "Your money goes back to $" +
+  START_MONEY.toLocaleString("en-US") +
+  " and you go back to the starting spot. All your rides, land, farm fields, and stats reset too. This cannot be undone. Tap Continue to start over, or Keep playing to go back to your ride.";
 
 export default function FourWheeler3dGameShell() {
-  const resetSession = useFourWheeler3dStore((state) => state.resetSession);
+  const startOver = useFourWheeler3dStore((state) => state.startOver);
   // The site's pause menu (and its header pause button) pauses the ride:
   // before, only Escape paused, so a phone could not pause at all.
   const hasStarted = useFourWheeler3dStore((state) => state.hasStarted);
   const setPaused = useFourWheeler3dStore((state) => state.setPaused);
   const [gameKey, setGameKey] = useState(0);
 
-  // The 3D scene owns the transient rigid-body world. Remount it for a real
-  // reset, while resetSession clears only the run state and keeps progress.
+  // Restart means a brand-new game (Hank's rule): money, rides, land, stats,
+  // everything back to day one, and the 3D scene remounted so the physics
+  // world starts clean too.
   const restart = () => {
-    saveRiderPosition();
     resetActivitiesSession();
-    resetSession();
-    useAdventureSession.getState().reset();
+    startOver();
     setGameKey((key) => key + 1);
   };
 
@@ -34,7 +39,10 @@ export default function FourWheeler3dGameShell() {
       onPause={() => setPaused(true)}
       onResume={() => setPaused(false)}
       onRestart={restart}
-      restartConfirmationMessage="This starts the ride over. Your money, vehicles, land, and trophies stay saved."
+      restartLabel="Restart"
+      restartConfirmationTitle="Start over from the beginning?"
+      restartConfirmLabel="Continue"
+      restartConfirmationMessage={RESTART_WARNING}
     >
       <FourWheeler3dGame key={gameKey} />
     </GameShell>

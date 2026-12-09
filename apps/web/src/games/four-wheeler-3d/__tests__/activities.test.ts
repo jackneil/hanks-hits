@@ -16,6 +16,8 @@ import {
   isGrassCut,
 } from "../lib/activities";
 import type { FleetVehicle } from "../lib/adventureTypes";
+import { mudRating, mudSpeedKept } from "../lib/mudRig";
+import { mudSpeedFactor } from "../lib/parts";
 const vehicle = (
   id: string,
   type: string,
@@ -36,6 +38,14 @@ const vehicle = (
   purchasePrice: 5000,
   capacity,
   cornLoad: 0,
+    parts: [],
+    logLoad: 0,
+    rackChainsaw: false,
+    damage: 0,
+    wear: 0,
+    hours: 0,
+    grainLoad: 0,
+    grainType: null,
 });
 function setup() {
   const a = createAdventureProgress();
@@ -180,6 +190,12 @@ describe("land work persists meaningful world changes", () => {
   it("mud slows driving at its actual visible patch center", () => {
     const a = setup(),
       m = MUD_PATCHES[0];
-    expect(surfaceFactorAt(m.x, m.z, a)).toBe(0.55);
+    // A stock truck keeps a little more than the old flat 0.55 because
+    // lib/mudRig.ts scales mud speed with each ride's mud rating.
+    const ride = a.fleet[a.activeVehicleId!];
+    const kept = mudSpeedKept(mudRating(ride), mudSpeedFactor(ride));
+    expect(surfaceFactorAt(m.x, m.z, a)).toBeCloseTo(kept);
+    expect(kept).toBeGreaterThanOrEqual(0.55);
+    expect(kept).toBeLessThan(0.7);
   });
 });

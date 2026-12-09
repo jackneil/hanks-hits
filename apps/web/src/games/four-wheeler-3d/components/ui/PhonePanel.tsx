@@ -1,4 +1,7 @@
 "use client";
+import { TeslaApp } from "./phone/TeslaApp";
+import { hasAutopilot } from "../../lib/autopilot";
+import { offerAutopilotTo } from "./AutopilotOfferCard";
 import { startRadio } from "../../lib/radioAudio";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -21,55 +24,143 @@ import {
   type PretendVideo,
 } from "../../lib/mediaCatalog";
 import { LANDMARKS, RUNWAY } from "../../lib/landmarks";
+import { formatClock } from "../../lib/dayNight";
 import "./phone-media.css";
+import "./phone/phone.css";
+import {
+  PHONE_DOCK,
+  PHONE_ICON_STYLE,
+  PhoneStatusBar,
+  PhoneWallpaper,
+  phoneTime,
+} from "./phone/PhoneChrome";
 
 export function PhonePanel() {
   const app = useAdventureSession((s) => s.phoneApp),
     setApp = useAdventureSession((s) => s.setPhoneApp);
   const clock = useFourWheeler3dStore((s) => s.clock);
+  // The Tesla app appears once you own a Tesla.
+  const ownsTesla = useFourWheeler3dStore((s) =>
+    Object.values(s.progress.adventure.fleet).some((v) => hasAutopilot(v.type)),
+  );
   const title = PHONE_APPS.find((a) => a.id === app)?.label;
+  // Where the tapped icon sits, so the app grows out of it like a real phone.
+  const [origin, setOrigin] = useState("50% 50%");
+  const screen = useRef<HTMLDivElement>(null);
+  const launch = (id: string, from: HTMLElement) => {
+    const box = screen.current?.getBoundingClientRect(),
+      icon = from.getBoundingClientRect();
+    if (box && box.width)
+      setOrigin(
+        `${Math.round(icon.left + icon.width / 2 - box.left)}px ${Math.round(
+          icon.top + icon.height / 2 - box.top,
+        )}px`,
+      );
+    setApp(id);
+  };
+  const icon = (a: (typeof PHONE_APPS)[number]) => (
+    <button
+      key={a.id}
+      className="fw-phone-icon"
+      data-phone-app={a.id}
+      aria-label={a.label}
+      onClick={(e) => launch(a.id, e.currentTarget)}
+    >
+      <span style={{ background: PHONE_ICON_STYLE[a.id] }} aria-hidden="true">
+        {a.icon}
+      </span>
+      <small>{a.label}</small>
+    </button>
+  );
   return (
-    <div className="fw-phone">
-      <div className="fw-phone-status">
-        <span>HANK MOBILE</span>
-        <time>
-          {Math.floor(clock).toString().padStart(2, "0")}:
-          {Math.floor((clock % 1) * 60)
-            .toString()
-            .padStart(2, "0")}
-        </time>
-        <span aria-label="Full phone signal">▰ ▰ ▰ ▰</span>
-      </div>
-      {app ? (
-        <>
-          <button className="fw-back" onClick={() => setApp(null)}>
-            ‹ All apps
-          </button>
-          <h3>{title}</h3>
-          <PhoneApp app={app} />
-        </>
-      ) : (
-        <>
-          <div className="fw-phone-greeting">
-            <small>YOUR WORLD, IN YOUR POCKET</small>
-            <h3>Let’s go somewhere.</h3>
-          </div>
-          <div className="fw-app-grid">
-            {PHONE_APPS.map((a, i) => (
-              <button key={a.id} onClick={() => setApp(a.id)}>
-                <span
-                  style={{ background: `hsl(${35 + i * 29} 26% 38%)` }}
-                  aria-hidden="true"
-                >
-                  {a.icon}
-                </span>
-                {a.label}
+    <div className="fw-phone" data-phone-screen={app ?? "home"}>
+      <span className="fw-phone-key fw-phone-key-action" aria-hidden="true" />
+      <span className="fw-phone-key fw-phone-key-up" aria-hidden="true" />
+      <span className="fw-phone-key fw-phone-key-down" aria-hidden="true" />
+      <span className="fw-phone-key fw-phone-key-power" aria-hidden="true" />
+      <div className="fw-phone-screen" ref={screen}>
+        <PhoneStatusBar clock={clock} />
+        <span className="fw-phone-camera" aria-hidden="true" />
+        {app ? (
+          <section
+            className="fw-phone-app"
+            key={app}
+            data-app={app}
+            aria-label={`${title} app`}
+            style={{ transformOrigin: origin }}
+          >
+            <header className="fw-phone-appbar">
+              <button
+                className="fw-phone-appbar-back"
+                onClick={() => setApp(null)}
+              >
+                <span aria-hidden="true">‹</span> Home
               </button>
-            ))}
+              <h3>{title}</h3>
+            </header>
+            <div className="fw-phone-app-body">
+              <PhoneApp app={app} />
+            </div>
+          </section>
+        ) : (
+          <div className="fw-phone-home">
+            <PhoneWallpaper clock={clock} />
+            <div className="fw-phone-home-scroll">
+              <HomeWidget clock={clock} />
+              <div className="fw-phone-grid">
+                {PHONE_APPS.filter(
+                  (a) => !PHONE_DOCK.includes(a.id) && (a.id !== "tesla" || ownsTesla),
+                ).map(icon)}
+              </div>
+              <Helper />
+              <div className="fw-phone-dots" aria-hidden="true">
+                <span />
+                <span />
+              </div>
+            </div>
+            <nav className="fw-phone-dock" aria-label="Favorite apps">
+              {PHONE_APPS.filter((a) => PHONE_DOCK.includes(a.id)).map(icon)}
+            </nav>
           </div>
-          <Helper />
-        </>
-      )}
+        )}
+        {app ? (
+          <button
+            className="fw-phone-homebar"
+            data-phone-home
+            aria-label="Go to the home screen"
+            onClick={() => setApp(null)}
+          >
+            <span aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="fw-phone-homebar" aria-hidden="true">
+            <span />
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+function HomeWidget({ clock }: { clock: number }) {
+  const day = useFourWheeler3dStore((s) => s.progress.day),
+    weather = useFourWheeler3dStore((s) => s.progress.weather);
+  const hour = ((clock % 24) + 24) % 24;
+  return (
+    <div className="fw-phone-widget" aria-hidden="true">
+      <strong>{phoneTime(clock)}</strong>
+      <span>
+        {hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening"} in Hank
+        County, Day {day}
+      </span>
+      <span className="fw-phone-widget-weather">
+        {weather === "snowy"
+          ? "❄️ Snowing"
+          : weather === "rainy"
+            ? "🌧️ Rainy"
+            : weather === "foggy"
+              ? "🌫️ Foggy"
+              : "☀️ Sunny"}
+      </span>
     </div>
   );
 }
@@ -84,6 +175,7 @@ function PhoneApp({ app }: { app: string }) {
   if (app === "music") return <MusicApp />;
   if (app === "photos") return <PhotosApp />;
   if (app === "firetruck") return <FireTruckApp />;
+  if (app === "tesla") return <TeslaApp />;
   return <PretendTV key={app} channel={app} />;
 }
 function OpenMap() {
@@ -123,7 +215,11 @@ function GPSApp() {
         {places.map((p) => (
           <button
             key={p.id}
-            onClick={() => useAdventureSession.getState().setWaypoint(p)}
+            onClick={() => {
+              useAdventureSession.getState().setWaypoint(p);
+              // In a Tesla: "Would you like Autopilot to take you there?"
+              offerAutopilotTo({ label: p.label, x: p.x, z: p.z });
+            }}
           >
             <span>{p.label}</span>
             <small>
@@ -154,7 +250,9 @@ function Helper() {
         if (transact((p) => requestHelper(p, text))) setText("");
       }}
     >
-      <h4>Your helper</h4>
+      <h4>
+        <span aria-hidden="true">🙋</span> Your helper
+      </h4>
       <label>
         Send an errand
         <input
@@ -200,7 +298,13 @@ function Calculator() {
           ".",
           "=",
         ].map((k) => (
-          <button key={k} onClick={() => setState((s) => calculatorKey(s, k))}>
+          <button
+            key={k}
+            data-key-kind={
+              "÷×−+=".includes(k) ? "op" : "C±%".includes(k) ? "fn" : "num"
+            }
+            onClick={() => setState((s) => calculatorKey(s, k))}
+          >
             {k}
           </button>
         ))}
@@ -350,16 +454,11 @@ function WeatherApp() {
               advice: "A good day to head outside.",
             };
   return (
-    <div className="fw-weather-app">
+    <div className="fw-weather-app" data-weather={weather}>
       <span aria-hidden="true">{info.icon}</span>
       <h3>{info.name}</h3>
       <p>Hank County · Day {day}</p>
-      <p>
-        {Math.floor(clock).toString().padStart(2, "0")}:
-        {Math.floor((clock % 1) * 60)
-          .toString()
-          .padStart(2, "0")}
-      </p>
+      <p>{formatClock(clock)}</p>
       <p>{info.advice}</p>
     </div>
   );
@@ -394,7 +493,7 @@ function MusicApp() {
     );
   }, [track, enabled]);
   return (
-    <>
+    <div className="fw-phone-music">
       <p className="fw-muted">Original instrumentals for the ride.</p>
       {TRACKS.map((t, i) => (
         <button
@@ -417,7 +516,7 @@ function MusicApp() {
               ? "Radio off"
               : `Playing ${TRACKS[track].name}`}
       </p>
-    </>
+    </div>
   );
 }
 const useMediaLibrary = create(() => createMediaLibrary());
@@ -833,9 +932,10 @@ function PhotosApp() {
     [error, setError] = useState("");
   const anchor = useRef<HTMLAnchorElement>(null);
   return (
-    <>
+    <div className="fw-phone-camera-app">
       <p>Save a photo of the view behind your phone.</p>
       <button
+        className="fw-phone-shutter"
         onClick={() => {
           const capture = useAdventureSession.getState().captureView;
           if (!capture) {
@@ -863,7 +963,7 @@ function PhotosApp() {
           </a>
         </>
       )}
-    </>
+    </div>
   );
 }
 function FireTruckApp() {
@@ -872,7 +972,7 @@ function FireTruckApp() {
     (v) => v.type === "firetruck",
   );
   return (
-    <>
+    <div className="fw-phone-actions">
       <p>Water tank: {Math.round(p.adventure.fireWater)}%</p>
       {p.adventure.fireWater < 3 && (
         <p role="status">
@@ -931,7 +1031,7 @@ function FireTruckApp() {
           Shop for a fire truck
         </button>
       )}
-    </>
+    </div>
   );
 }
 

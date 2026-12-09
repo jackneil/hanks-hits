@@ -2,7 +2,17 @@
 
 import { useAdventureSession } from "../../lib/adventureSession";
 import { useFourWheeler3dStore } from "../../lib/store";
-import { BAITS, FISH, fishSaleValue } from "../../lib/fishing";
+import {
+  BAITS,
+  BAIT_LIST,
+  baitStock,
+  baitStockLabel,
+  countRods,
+  FISH,
+  fishSaleValue,
+  ownedBaits,
+  type BaitBag,
+} from "../../lib/fishing";
 import { FISH_TYPES } from "../../lib/constants";
 import { useCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 
@@ -14,8 +24,16 @@ export function FishingPanel() {
   const isCoarse = useCoarsePointer();
   const progress = useFourWheeler3dStore((s) => s.progress);
   const mode = useFourWheeler3dStore((s) => s.mode);
-  const rods = progress.adventure.inventory.rod ?? 0;
+  const rods = countRods(progress.adventure.inventory);
   const bait = progress.adventure.hunting.activeBait;
+  const bag: BaitBag = {
+    inventory: progress.adventure.inventory,
+    activeBait: bait,
+    rainbowBaitUses: progress.adventure.hunting.rainbowBaitUses,
+  };
+  const myBaits = ownedBaits(bag);
+  const shop = () =>
+    useAdventureSession.getState().openPanel("shop", "anyStore:tackle");
   const fishingNow =
     fishing && ["casting", "bite", "reeling"].includes(fishing.phase);
   const canReel = fishing?.phase === "bite" || fishing?.phase === "reeling";
@@ -30,11 +48,15 @@ export function FishingPanel() {
         <strong>
           {rods} {rods === 1 ? "rod" : "rods"}
         </strong>{" "}
-        · {bait ? (BAITS[bait]?.label ?? bait) : "No bait"}
-        {bait === "rainbow"
-          ? ` (${progress.adventure.hunting.rainbowBaitUses} catches left)`
-          : ""}
+        · {bait ? (BAITS[bait]?.label ?? bait) : "No bait yet"}
+        {bait ? ` (${baitStockLabel(baitStock(bait, bag))})` : ""}
       </p>
+      {!myBaits.length && (
+        <p>
+          You have no bait. Buy bait at the Anything Store, then pick it here in
+          your fishing kit.
+        </p>
+      )}
       <p role="status" aria-live="polite">
         {fishing?.message ?? "Find fish near the surface, then cast."}
       </p>
@@ -110,10 +132,10 @@ export function FishingPanel() {
       {!rods && (
         <button
           onClick={() =>
-            useAdventureSession.getState().openPanel("shop", "anyStore")
+            useAdventureSession.getState().openPanel("shop", "anyStore:tackle")
           }
         >
-          Buy a fishing rod
+          🎣 Buy a fishing rod
         </button>
       )}
       <h3 style={{ marginTop: 28 }}>Fish bag</h3>
@@ -139,23 +161,57 @@ export function FishingPanel() {
         $1,000,000 immediately; another takes its place. Nets cannot catch
         rainbow fish.
       </p>
-      <h3>Bait guide</h3>
-      <div className="fw-build-list">
-        {Object.entries(BAITS).map(([key, item]) => (
-          <button
-            key={key}
-            aria-pressed={bait === key}
-            onClick={() =>
-              useAdventureSession.getState().openPanel("shop", "anyStore")
-            }
-          >
-            {item.label}
-            <small>
-              ${item.price.toLocaleString("en-US")} ·{" "}
-              {Math.round(item.chances.rainbow * 100)}% rainbow bite chance
-            </small>
+      <h3>Your bait</h3>
+      {myBaits.length ? (
+        <div className="fw-build-list">
+          {myBaits.map((item) => (
+            <button
+              key={item.id}
+              aria-pressed={bait === item.id}
+              onClick={() => request("bait", item.id)}
+            >
+              {item.emoji} {item.label}
+              <small>
+                {baitStockLabel(item.stock)}
+                {bait === item.id ? " · on your hook" : ""}
+              </small>
+            </button>
+          ))}
+          <button aria-pressed={!bait} onClick={() => request("bait")}>
+            🪝 Bare hook
           </button>
-        ))}
+        </div>
+      ) : (
+        <p className="fw-muted">
+          Your bait box is empty. Every bait is sold at the Anything Store.
+        </p>
+      )}
+      <button className="fw-primary" onClick={shop}>
+        🎣 Buy bait &amp; tackle
+      </button>
+      <h3>Bait guide</h3>
+      <p className="fw-muted">
+        Every bait, cheapest first. Pick one you own, or go buy a new one.
+      </p>
+      <div className="fw-build-list">
+        {BAIT_LIST.map((item) => {
+          const stock = baitStock(item.id, bag);
+          return (
+            <button
+              key={item.id}
+              aria-pressed={bait === item.id}
+              onClick={() => (stock > 0 ? request("bait", item.id) : shop())}
+            >
+              {item.emoji} {item.label}
+              <small>
+                {stock > 0
+                  ? `Pick it · ${baitStockLabel(stock)}`
+                  : `Buy · $${item.price.toLocaleString("en-US")}`}{" "}
+                · {item.blurb}
+              </small>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

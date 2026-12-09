@@ -2,15 +2,17 @@
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { VehicleModel } from "../models";
-import { WheelModel } from "../models/WheelModel";
+import { WheelModel, treadFor, rimColorFor } from "../models/WheelModel";
 import { TransportModel } from "../models/TransportModel";
-import { tuningFor } from "../../lib/vehicles";
+import { StudioEnvironment } from "../models/StudioEnvironment";
+import { tuningFor, wheelRadiusAt } from "../../lib/vehicles";
 import {
   BIKES,
   isAirVehicle,
   isWaterVehicle,
   type StoreOffer,
 } from "../../lib/catalog";
+import { defaultPaintFor } from "../../lib/paint";
 import { displaySpeedMph } from "../../lib/displaySpeed";
 import { transportTuning } from "../../lib/transport";
 export function VehiclePreview({
@@ -51,6 +53,7 @@ export function VehiclePreview({
           gl={{ alpha: false }}
         >
           <color attach="background" args={["#26332e"]} />
+          <StudioEnvironment />
           <ambientLight intensity={1.5} />
           <directionalLight position={[3, 6, 4]} intensity={3} />
           <directionalLight
@@ -62,14 +65,14 @@ export function VehiclePreview({
             {craft ? (
               <TransportModel
                 type={offer.key}
-                paint={offer.color ?? "#bf513c"}
+                paint={offer.color ?? defaultPaintFor(offer.key)}
               />
             ) : (
               <>
                 <VehicleModel
                   id={offer.key}
                   tuning={t}
-                  paint={offer.color ?? "#bf513c"}
+                  paint={offer.color ?? defaultPaintFor(offer.key)}
                   detail="parked"
                   lightsEnabled={false}
                 />
@@ -83,7 +86,7 @@ export function VehiclePreview({
                         p[2],
                       ]}
                     >
-                      <WheelModel radius={t.wheelRadius} />
+                      <WheelModel radius={wheelRadiusAt(t, i)} tread={treadFor(offer.key)} rim={rimColorFor(offer.key)} />
                     </group>
                   ),
                 )}

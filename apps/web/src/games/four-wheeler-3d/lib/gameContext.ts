@@ -8,8 +8,18 @@
  * re-renders because of it, which is what keeps the frame budget.
  */
 
-import { createContext, useCallback, useContext, useMemo, useRef } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+} from "react";
 import * as THREE from "three";
+
+import { useAdventureSession } from "./adventureSession";
 
 /** Where the rider starts: in front of the garage, facing the yard. */
 export const SPAWN: readonly [number, number, number] = [-400, 3, 12];
@@ -62,4 +72,37 @@ export function useGameContext(): GameContextValue {
     throw new Error("useGameContext must be used inside the game scene");
   }
   return value;
+}
+
+/**
+ * The player position, but only a few times a second.
+ *
+ * The ride writes `playerSnapshot` into the session store ten times a second.
+ * A panel that subscribes to it straight re-renders that often, and the map
+ * and the HUD are the two biggest pieces of UI in the game. This keeps the
+ * newest value in a ref and only lets React see it on a timer, so the display
+ * stays honest while the frame budget stays with the ride.
+ */
+export function useThrottledPlayerSnapshot(hz: number) {
+  const latest = useRef(useAdventureSession.getState().playerSnapshot);
+  const shown = useRef(latest.current);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+
+  useEffect(() => {
+    const stop = useAdventureSession.subscribe((state) => {
+      latest.current = state.playerSnapshot;
+    });
+    const timer = setInterval(() => {
+      // Standing still costs nothing: no new snapshot, no render.
+      if (shown.current === latest.current) return;
+      shown.current = latest.current;
+      redraw();
+    }, 1000 / hz);
+    return () => {
+      stop();
+      clearInterval(timer);
+    };
+  }, [hz]);
+
+  return shown.current;
 }

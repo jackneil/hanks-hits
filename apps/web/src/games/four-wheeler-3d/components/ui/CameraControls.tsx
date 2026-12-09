@@ -3,15 +3,25 @@ import { useAdventureSession } from "../../lib/adventureSession";
 import { useFourWheeler3dStore } from "../../lib/store";
 import {
   CAMERA_PRESETS,
+  DEFAULT_CAMERA_PRESET,
+  FIRST_PERSON_PRESET,
   cameraPreset,
   cycleCameraPreset,
 } from "../../lib/cameraPresets";
 import { HudButton } from "./HudButton";
 function choose(index: number) {
   useAdventureSession.setState({ cameraPreset: index });
-  if (useFourWheeler3dStore.getState().progress.settings.helmetCam)
-    useFourWheeler3dStore.getState().updateSettings({ helmetCam: false });
+  // Rider Eyes is the one first-person view, and it owns the helmet-cam setting
+  // so every ride (horse included) agrees about it.
+  const store = useFourWheeler3dStore.getState(),
+    eyesOn = cameraPreset(index).firstPerson;
+  if (store.progress.settings.helmetCam !== eyesOn)
+    store.updateSettings({ helmetCam: eyesOn });
   useAdventureSession.getState().requestAction("camera:reset");
+}
+/** One switch: "Rider camera" in settings and the Rider Eyes view are the same thing. */
+export function setFirstPerson(on: boolean) {
+  choose(on ? FIRST_PERSON_PRESET : DEFAULT_CAMERA_PRESET);
 }
 export function CameraControls() {
   const index = useAdventureSession((s) => s.cameraPreset),
