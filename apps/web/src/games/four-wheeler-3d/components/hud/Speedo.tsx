@@ -63,6 +63,11 @@ export function Speedo({
   // shows as a small "12 MPH" readout in the shared layout instead.
   if (raised) {
     return (
+      <>
+      {/* A touch screen gets the gas gauge too (it was only on mouse screens). */}
+      <div className="pointer-events-none fixed inset-0 z-40">
+        <FuelGauge />
+      </div>
       <div className="pointer-events-none fixed inset-0 z-40" aria-hidden="true">
         <div
           className={`fw-speedo-touch${racing ? " fw-speedo-racing" : ""}`}
@@ -73,6 +78,7 @@ export function Speedo({
           </div>
         </div>
       </div>
+      </>
     );
   }
 

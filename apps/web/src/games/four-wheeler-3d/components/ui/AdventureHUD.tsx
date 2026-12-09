@@ -88,6 +88,7 @@ import { openHelp, useHelpState } from "../../lib/helpState";
 import { keyBelongsToTarget } from "@/shared/lib/keyboardTarget";
 import { ActivitiesControls } from "./ActivitiesPanel";
 import { ActionButton, HudButton } from "./HudButton";
+import { DepotFuelButton } from "../hud/DepotFuelButton";
 import { contextSlotVars } from "../../lib/hudLayout";
 import "./adventure.css";
 import { ReadAloudButton } from "@/shared/components/ReadAloudButton";
@@ -624,7 +625,11 @@ export function AdventureHUD({
             {useLabel}
           </HudButton>
         )}
-        {["vehicle", "boat"].includes(mode) && !diving && (
+        {/* Fuel an aircraft or army ride at the airport, army base or Marina. */}
+        <DepotFuelButton />
+        {/* Every ride, planes, jets and helicopters too (lib/hopOff.ts):
+            up high it opens the parachute, on the ground you climb out. */}
+        {["vehicle", "boat", "aircraft"].includes(mode) && !diving && (
           <HudButton onPress={() => action("world:exit")}>Hop off</HudButton>
         )}
         {mobile && interiorButtons}

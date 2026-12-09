@@ -40,8 +40,8 @@ import { waterDepthAt } from "../lib/water";
 import { VehicleModel } from "./models";
 import { treadFor, WheelModel } from "./models/WheelModel";
 import { parkedPose, tuningFor } from "../lib/vehicles";
-import { fuelTick, startFuel, stopFuel } from "../lib/fuelSession";
-import { fuelKindFor } from "../lib/fuel";
+import { fuelTick, liveFuelLevel, liveFuelRide, startFuel, stopFuel } from "../lib/fuelSession";
+import { airborneBurn, emptyFlight, fuelKindFor, LANDED_HEIGHT } from "../lib/fuel";
 import {
   roadsterBurnRate,
   hasLongBattery,
@@ -139,6 +139,16 @@ export function Transport({
       sounds.setProfile("gas");
     };
   }, [roadster, vehicle.type]);
+  // Every other aircraft (the Aircraft Package, camo aircraft, the yacht's
+  // helicopter) has a gas tank like the cars: the same gauge and burn
+  // (lib/fuel.ts). Everyday boats have none.
+  const tank = !roadster && !sea && !water;
+  const gliding = useRef(false);
+  useEffect(() => {
+    if (!tank) return;
+    startFuel(useFourWheeler3dStore.getState().progress.adventure.activeVehicleId, vehicle.type);
+    return () => stopFuel();
+  }, [tank, vehicle.type]);
   useEffect(() => {
     if (!sea) return;
     // The sea car is electric on the water too: it runs on its battery.
@@ -368,6 +378,19 @@ export function Transport({
         }
       }
     }
+    // Out of gas: never a crash. It glides down gently and lands itself,
+    // then can only crawl along the ground until it gets gas.
+    const above = state.y - Math.max(0, heightAt(state.x, state.z)) - tuning.deckHeight;
+    if (tank && liveFuelLevel() <= 0 && liveFuelRide() === vehicle.id) {
+      const glide = emptyFlight(above, input.throttle, tuning.maxSpeed);
+      input = { ...input, throttle: glide.throttle };
+      state.climb = glide.climb;
+      state.autoTakeoff = false;
+      if (!gliding.current) {
+        gliding.current = true;
+        setFlightLatch("descend");
+      }
+    } else gliding.current = false;
     const seaNow = sea ? useSea.getState() : null;
     stepTransport(
       state,
@@ -378,6 +401,16 @@ export function Transport({
       vehicle.speedUpgrade,
       store.nosUntil > Date.now(),
     );
+    if (tank)
+      fuelTick(
+        world.timestep,
+        state.speed,
+        0,
+        tuning.maxSpeed,
+        1,
+        // Up in the air the engine always works at least as hard as cruising.
+        above > LANDED_HEIGHT ? airborneBurn(state.speed, tuning.maxSpeed) : 0,
+      );
     if (seaNow) {
       // Boat and submarine (lib/seaCar.ts): dive, rise, run on the battery,
       // and change by itself up the beach or in water too shallow to dive.

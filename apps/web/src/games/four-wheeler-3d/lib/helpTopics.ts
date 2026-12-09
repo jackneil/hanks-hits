@@ -102,7 +102,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     steps: [
       "Walk up to a ride. Tap 🚗 Get in at the bottom (or press E) to hop on.",
       "Tap Hop off to climb out (or press E). Slow down first!",
-      "Flying? Tap Parachute to jump out of the sky.",
+      "In a plane, jet or helicopter: land and stop, then tap Hop off. High in the sky, Hop off (or Parachute) opens your parachute and the aircraft lands itself.",
     ],
     picture: { scene: "🚙", buttons: ["E  Ride atv", "Hop off"] },
   },
@@ -477,6 +477,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       "\u26FD Gas rides: park by a pump under the big canopy, hop out, and tap Fuel. A fill-up is $200.",
       "\u26A1 Electric rides like the Tesla: park in a green charging spot on the other side, hop out, and tap Charge. A charge is $300, and batteries last longer than gas.",
       "Watch the gauge at the top of the screen. Going fast uses more! At 10% tap Go to Bucky's. Empty? You can still drive slowly.",
+      "\u2708\uFE0F Planes, helicopters and army rides have gas too. Land at the airport or the army base (the army boat: the Marina), hop out, and tap \u26FD Fuel ($200). Out of gas in the sky? It glides down and lands by itself.",
       "Walk inside to shop for brisket, jerky, Bucky Nuggets, fudge, slushies and more. Tap 🛍️ Snacks to eat them anywhere, even while you drive. You can order Bucky's goods on the phone too (but not gas!).",
     ],
     picture: { scene: "\u26FD", buttons: ["Go to Bucky's", "Hop out", "Fuel", "Charge"] },
