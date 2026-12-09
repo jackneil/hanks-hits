@@ -119,12 +119,13 @@ describe("friendly ride names", () => {
 });
 
 describe("hint toast placement", () => {
-  it("moves up under the game bar while a window is open", () => {
+  it("moves up under the site's bars while a window is open", () => {
     useFourWheeler3dStore.setState({ hint: "Clean landing!" });
     const { rerender } = render(<HintToast raised />);
     expect(screen.getByRole("status").style.bottom).not.toBe("");
     act(() => useAdventureSession.getState().openPanel("help"));
     rerender(<HintToast raised />);
-    expect(screen.getByRole("status").style.top).toBe("60px");
+    // Below the header and the Share gameplay bar, never under them.
+    expect(screen.getByRole("status").style.top).toBe("calc(var(--shell-header-h, 48px) + var(--shell-bar-h, 0px) + 8px)");
   });
 });

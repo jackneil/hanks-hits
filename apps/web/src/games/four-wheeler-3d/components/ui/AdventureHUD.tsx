@@ -6,6 +6,7 @@ import { YachtBar } from "./YachtBar";
 import { SnackBag, SnackBagTool } from "./SnackBag";
 import { ToyHaulerBar } from "./ToyHaulerBar";
 import { BackDoorButtons } from "./BackDoorButtons";
+import { CarDoorButtons } from "./CarDoorButtons";
 import { MowerButton } from "./MowerButton";
 import { HarvestBar } from "./HarvestBar";
 import { RvSwitchButtons } from "./RvSwitchButtons";
@@ -34,7 +35,7 @@ import {
   useAdventureSession,
   type WorldPanel,
 } from "../../lib/adventureSession";
-import { useFourWheeler3dStore, UNLIMITED_MONEY, STARTER_TOP_UP_HINT } from "../../lib/store";
+import { useFourWheeler3dStore, UNLIMITED_MONEY } from "../../lib/store";
 import { useWaterWarning } from "../../lib/water";
 import { useThrottledPlayerSnapshot } from "../../lib/gameContext";
 import { STORE_LABELS, type StoreId } from "../../lib/catalog";
@@ -95,6 +96,7 @@ import { contextSlotVars } from "../../lib/hudLayout";
 import { militarySpec } from "../../lib/armyCatalog";
 import "./adventure.css";
 import { ReadAloudButton } from "@/shared/components/ReadAloudButton";
+import { moneyBlock } from "../../lib/buyFeedback";
 
 const PANEL_NAMES: Record<Exclude<WorldPanel, null>, string> = {
   ride: "Make the most of your ride",
@@ -282,19 +284,6 @@ export function AdventureHUD({
     mode = useFourWheeler3dStore((s) => s.mode);
   const armyCls = militarySpec(p.adventure.fleet[p.adventure.activeVehicleId ?? ""]?.type ?? "")?.cls;
   const armyAircraft = armyCls === "heli" || armyCls === "jet";
-  // The one-time welcome-back top-up (lib/store.ts withStarterTopUp) says so
-  // once the ride is on screen, also when a cloud save brings it later.
-  const welcomeGift = useFourWheeler3dStore((s) => s.welcomeGift);
-  useEffect(() => {
-    if (!welcomeGift) return;
-    // After the world's first heavy frames: a toast set while they load would
-    // run out its time before the kid ever sees it.
-    const timer = window.setTimeout(
-      () => useFourWheeler3dStore.setState({ welcomeGift: false, hint: STARTER_TOP_UP_HINT }),
-      WELCOME_GIFT_DELAY_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [welcomeGift]);
   // The money-code party overlay (confetti, disco ball, dancers, announcer).
   const [party, setParty] = useState(false);
   // Any window or card the kid opens ends the party, so it never covers them.
@@ -658,6 +647,8 @@ export function AdventureHUD({
         <RvSwitchButtons />
         {/* Open the back of a truck or trailer (lib/backDoors.ts). */}
         <BackDoorButtons />
+        {/* Car doors, trunks, seats and riders (lib/carDoors.ts, lib/carSeats.ts). */}
+        <CarDoorButtons />
         {/* On a phone NOS sits with the pedals (MobileControls). */}
         {!mobile && ["vehicle", "boat", "aircraft"].includes(mode) && (
           <ActionButton onPress={() => useFourWheeler3dStore.getState().startNos()}>
@@ -1003,8 +994,14 @@ export function DogGoneCard() {
         <button
           type="button"
           autoFocus
-          onClick={adopt}
-          disabled={money < ADOPT_DOG_PRICE}
+          onClick={() => {
+            // Short of money: say how much more (it used to be a silent grey button).
+            const short = moneyBlock(money, ADOPT_DOG_PRICE);
+            if (short) useFourWheeler3dStore.getState().setHint(short);
+            else adopt();
+          }}
+          aria-disabled={money < ADOPT_DOG_PRICE ? true : undefined}
+          className={money < ADOPT_DOG_PRICE ? "fw-cant-buy" : undefined}
         >
           🐶 Get a new puppy · ${ADOPT_DOG_PRICE}
         </button>
@@ -1235,9 +1232,6 @@ function RescueStatus() {
     </div>
   );
 }
-
-/** How long after the ride appears the welcome-back toast shows (ms). */
-export const WELCOME_GIFT_DELAY_MS = 1500;
 
 /** The secret codes that fill your wallet. Hank picked them. Nothing else works. */
 const MONEY_CODES = ["7744", "hank"];

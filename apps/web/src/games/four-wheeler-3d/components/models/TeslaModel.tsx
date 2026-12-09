@@ -31,6 +31,21 @@ import {
 import { AssetGate } from "../WorldAssets";
 import { parkedPose } from "../../lib/vehicles";
 import { hasWave, setLiveryBox, wavePaint } from "./waveLivery";
+import { carDoorSpec } from "../../lib/carDoors";
+import { doorPose, lidPose, registerLeaf } from "./CarDoorModel";
+
+/**
+ * The parts of the model that open (lib/carDoors.ts): its two real doors,
+ * the front clamshell (the frunk) and the rear clamshell (the trunk). Each
+ * is split off the merged body onto its own hinge, in the model's frame.
+ */
+const OPENING: { part: string; node: string; pivot: [number, number, number] }[] = [
+  { part: "fl", node: "BodyDoorLColor1", pivot: [1.089, 0.643, 0.998] },
+  { part: "fr", node: "BodyDoorRColor1", pivot: [-1.087, 0.643, 0.998] },
+  // The frunk lifts from the windshield end, the trunk from the roof.
+  { part: "hood", node: "BodyHood", pivot: [0, 0.86, 1.17] },
+  { part: "trunk", node: "BodyRearPanelsColor1", pivot: [0, 1.13, -0.47] },
+];
 
 /** The model's own red, so the factory paint is drawn exactly as shipped. */
 export const TESLA_FACTORY_RED = "#d40000";
@@ -47,6 +62,21 @@ function paintFor(base: THREE.Material, paint: string): THREE.Material {
     m = base.clone();
     if ("color" in m && m.color instanceof THREE.Color) m.color.set(paint);
     paints.set(key, m);
+  }
+  return m;
+}
+
+/** How far the wheel and pedals move over to the driver's seat (model meters, +x is the left seat). */
+const DRIVER_X = 0.4;
+
+/** The Roadster's Ultrawhite interior (tesla.com), in place of the model's red trim. */
+const whites = new Map<string, THREE.Material>();
+function ultrawhite(base: THREE.Material): THREE.Material {
+  let m = whites.get(base.uuid);
+  if (!m) {
+    m = base.clone();
+    if ("color" in m && m.color instanceof THREE.Color) m.color.set("#e9e8e3");
+    whites.set(base.uuid, m);
   }
   return m;
 }
@@ -73,6 +103,7 @@ function materialFor(child: THREE.Mesh, paint: string, livery?: TeslaLivery): TH
   const material = child.material as THREE.Material;
   if (child.name === "BodyRoofPanel") return glassRoof();
   if (material.name === "Glass") return conceptGlass();
+  if (/^Interior 3/.test(material.name)) return ultrawhite(material);
   if (/^Paint 1/.test(material.name) && livery === "wave") return wavePaint(material, paint);
   if (/^Paint 1/.test(material.name) && paint.toLowerCase() !== TESLA_FACTORY_RED) return paintFor(material, paint);
   return material;
@@ -91,10 +122,20 @@ function mergedBody(scene: THREE.Object3D, paint: string, livery?: TeslaLivery):
   scene.updateMatrixWorld(true);
   const toRoot = new THREE.Matrix4().copy(scene.matrixWorld).invert();
   const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  // Each opening part gets buckets of its own.
+  const partBuckets = new Map<string, Map<THREE.Material, THREE.BufferGeometry[]>>(OPENING.map((o) => [o.part, new Map()]));
   scene.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
     // Skip anything hidden, or inside a hidden part.
     for (let o: THREE.Object3D | null = child; o && o !== scene; o = o.parent) if (HIDDEN.test(o.name)) return;
+    let into = buckets;
+    for (let o: THREE.Object3D | null = child; o && o !== scene; o = o.parent) {
+      const opening = OPENING.find((x) => x.node === o!.name);
+      if (opening) {
+        into = partBuckets.get(opening.part)!;
+        break;
+      }
+    }
     const src = child.geometry as THREE.BufferGeometry;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", src.getAttribute("position").clone());
@@ -103,22 +144,30 @@ function mergedBody(scene: THREE.Object3D, paint: string, livery?: TeslaLivery):
     g.setAttribute("uv", src.getAttribute("uv") ? src.getAttribute("uv").clone() : new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
     if (src.index) g.setIndex(src.index.clone());
     g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toRoot, child.matrixWorld));
+    // The model's wheel and pedals sit in the middle; a real Roadster is
+    // driven from the left seat, so they move over in front of it.
+    for (let o: THREE.Object3D | null = child; o && o !== scene; o = o.parent)
+      if (/^Interior(Steering|Pedal)/.test(o.name)) {
+        g.translate(DRIVER_X, 0, 0);
+        break;
+      }
     const geo = g.index ? g.toNonIndexed() : g;
     if (!geo.getAttribute("normal")) geo.computeVertexNormals();
     const m = materialFor(child, paint, livery);
-    const list = buckets.get(m) ?? [];
+    const list = into.get(m) ?? [];
     list.push(geo);
-    buckets.set(m, list);
+    into.set(m, list);
   });
   const group = new THREE.Group();
   group.name = "tesla-body-merged";
   // The livery is placed from the whole body's box (one box for every paint part).
   const box = new THREE.Box3();
-  for (const list of buckets.values())
-    for (const g of list) {
-      g.computeBoundingBox();
-      if (g.boundingBox) box.union(g.boundingBox);
-    }
+  for (const set of [buckets, ...partBuckets.values()])
+    for (const list of set.values())
+      for (const g of list) {
+        g.computeBoundingBox();
+        if (g.boundingBox) box.union(g.boundingBox);
+      }
   for (const m of buckets.keys()) if (hasWave(m)) setLiveryBox(m, box);
   for (const [m, list] of buckets) {
     const geo = mergeGeometries(list, false);
@@ -128,14 +177,48 @@ function mergedBody(scene: THREE.Object3D, paint: string, livery?: TeslaLivery):
     mesh.receiveShadow = true;
     group.add(mesh);
   }
+  // The opening parts, each on a hinge group at its pivot.
+  for (const o of OPENING) {
+    const hinge = new THREE.Group();
+    hinge.name = `car-part-${o.part}`;
+    hinge.position.set(...o.pivot);
+    for (const [m, list] of partBuckets.get(o.part)!) {
+      const geo = mergeGeometries(list, false);
+      if (!geo) continue;
+      geo.translate(-o.pivot[0], -o.pivot[1], -o.pivot[2]);
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.castShadow = true;
+      hinge.add(mesh);
+    }
+    group.add(hinge);
+  }
   merged.set(key, group);
   return group;
 }
 
-function TeslaBody({ paint, livery }: { paint: string; livery?: TeslaLivery }) {
+/** Turn this Tesla's doors, frunk and trunk with the rest (components/CarDoorRuntime.tsx). */
+function useOpeningParts(body: THREE.Group, fleetId: string | undefined) {
+  useEffect(() => {
+    const spec = carDoorSpec("tesla");
+    if (!fleetId || !spec) return;
+    const off: (() => void)[] = [];
+    for (const o of OPENING) {
+      const g = body.getObjectByName(`car-part-${o.part}`);
+      if (!g) continue;
+      const door = spec.doors.find((d) => d.id === o.part);
+      const lid = o.part === "hood" ? spec.hood : o.part === "trunk" ? spec.trunk : null;
+      const pose = door ? doorPose(door) : lid ? lidPose(lid) : null;
+      if (pose) off.push(registerLeaf(g, { fleetId, part: o.part, pose, hideShut: false }));
+    }
+    return () => off.forEach((f) => f());
+  }, [body, fleetId]);
+}
+
+function TeslaBody({ paint, livery, fleetId }: { paint: string; livery?: TeslaLivery; fleetId?: string }) {
   const scene = useConceptScene();
   // Each Tesla shows the shared merged meshes through its own lightweight copy.
   const body = useMemo(() => mergedBody(scene, paint, livery).clone(), [scene, paint, livery]);
+  useOpeningParts(body, fleetId);
   useEffect(() => {
     if (!useConceptReady.getState().ready)
       useConceptReady.setState({ ready: true });
@@ -174,7 +257,7 @@ export function TeslaModel({ livery, ...props }: VehicleModelProps & { livery?: 
       {near || live ? (
         <AssetGate fallback={shell}>
           <group position={[0, y, z]} scale={CONCEPT_SCALE}>
-            <TeslaBody paint={paint} livery={livery} />
+            <TeslaBody paint={paint} livery={livery} fleetId={props.rvId} />
           </group>
         </AssetGate>
       ) : (

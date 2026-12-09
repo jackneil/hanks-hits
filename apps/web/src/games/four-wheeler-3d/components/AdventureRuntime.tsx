@@ -22,6 +22,7 @@ import { useRoadsterFx } from "./RoadsterFlight";
 import { fuelInteraction } from "../lib/fuelStops";
 import { hopOffPlan, isFlying, landedHeight } from "../lib/hopOff";
 import { hopOutSpot, nearbyJetDoor } from "../lib/jetCabins";
+import { purchaseBannerText, showPurchaseBanner } from "../lib/purchaseBanner";
 import { rideLabelFor } from "../lib/rideNames";
 import { washLive } from "../lib/carWash";
 import {
@@ -148,6 +149,8 @@ import { takeOverSummon } from "../lib/summon";
 import { roadsideInteraction } from "../lib/roadside";
 import { toyHaulerInteraction } from "./ToyHaulerRuntime";
 import { backInteraction } from "../lib/backDoors";
+import { carDoorInteraction, parseCarDoorId } from "../lib/carDoors";
+import { seatTaken, useCarSeats } from "../lib/carSeats";
 import { findField, fieldProgress, hasCrop, litersLabel } from "../lib/fields";
 import { CROPS, findCrop, type CropId } from "../lib/crops";
 import { flushFields, liveField, useFarmUi } from "./Fields";
@@ -399,7 +402,7 @@ export function boardVehicle(id: string) {
   // Every ride starts in DRIVE, the same as climbing into a real one.
   s.setGear("drive");
   s.openPanel(null);
-  store.setHint(`You’re riding the ${militarySpec(v.type)?.label ?? v.type}.`);
+  store.setHint(`You’re riding the ${militarySpec(v.type)?.label ?? rideLabelFor(v)}.`);
 }
 /** The showpiece behind an id, only when it is a ride a kid can buy. */
 export function displaySpot(spotId: string | null) {
@@ -445,7 +448,11 @@ export function buyDisplay(spotId: string) {
     store.setHint(result.message);
     return;
   }
+  const before = store.progress;
   store.updateProgress((prev) => ({ ...prev, ...result.patch }));
+  // The big "🎉 You bought it!" banner, like every other till (lib/transactions.ts).
+  const banner = purchaseBannerText(before, { ...before, ...result.patch }, result.message);
+  if (banner) showPurchaseBanner(banner);
   // The question is answered and the window's work is done: close both.
   useAdventureSession.getState().setConfirmBuy(null);
   useAdventureSession.getState().setViewingDisplay(null);
@@ -818,6 +825,12 @@ export function interact() {
   // The back of a truck or trailer (lib/backDoors.ts): "back:toggle:<id>".
   if (i?.kind === "back") {
     s.requestAction("back:toggle", i.id.slice("back:toggle:".length));
+    return;
+  }
+  // A car door, trunk or frunk (lib/carDoors.ts): open it, shut it, or sit down.
+  if (i?.kind === "cardoor") {
+    const c = parseCarDoorId(i.id);
+    if (c) s.requestAction(`cardoor:${c.what}`, `${c.fleetId}:${c.part}`);
     return;
   }
   // A roadside cool spot (lib/roadside.ts): find it, climb it, or look.
@@ -1232,6 +1245,8 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
         toyHaulerInteraction(store.progress.adventure, p, store.mode),
         // The back of a truck or trailer you are standing at (lib/backDoors.ts).
         backInteraction(store.progress.adventure, p, store.mode),
+        // A car door or trunk you are standing at (lib/carDoors.ts).
+        carDoorInteraction(store.progress.adventure, p, store.mode, (id, seat) => seatTaken(useCarSeats.getState(), id, seat)),
         ...lumberInteractions(p, store.mode, store.progress.adventure),
         trailerInteraction(
           withLiveRide(

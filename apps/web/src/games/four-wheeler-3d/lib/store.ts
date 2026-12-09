@@ -52,8 +52,12 @@ export type FourWheeler3dProgress = {
   /** The secret money code was entered: cash refills whenever it runs low. */
   unlimitedMoney: boolean;
   /**
-   * The one-time welcome-back top-up (withStarterTopUp) is done for this
-   * save. Missing on a save from before it: that save gets it once.
+   * Set on every save from #106 on. It marked a one-time welcome-back
+   * top-up that Hank turned off ("if you've started a bunch of times, you
+   * should not get a welcome-back gift, because then everybody would just
+   * try to come on and off... and make money"). Only a new game (or
+   * Restart) starts with $20,000; a loaded save keeps its own money. Kept so
+   * the save's shape, its schema and its merge rule stay the same.
    */
   starterTopUp?: boolean;
   lastModified: number;
@@ -71,28 +75,6 @@ export function withUnlimitedMoney(
   if (progress.unlimitedMoney && progress.money < UNLIMITED_REFILL_BELOW)
     return { ...progress, money: UNLIMITED_MONEY };
   return progress;
-}
-
-/** The toast for the one-time welcome-back top-up. */
-export const STARTER_TOP_UP_HINT = "🎁 Welcome back! Here's $20,000 to get you going!";
-
-/**
- * Hank: "it should say I have $20,000 when I first get on." A save from
- * before this release that has less than the starting cash is raised to it,
- * once: the save then records `starterTopUp`, so spending it and loading
- * again never gives it twice. Money is set to $20,000, never added, and a
- * save that already has $20,000 or more only records the flag. A new game
- * starts with the flag set (it already has the starting cash).
- */
-export function withStarterTopUp(progress: FourWheeler3dProgress): {
-  progress: FourWheeler3dProgress;
-  gave: boolean;
-} {
-  if (progress.starterTopUp === true) return { progress, gave: false };
-  const money = Number.isFinite(progress.money) ? progress.money : 0;
-  if (money < START_MONEY)
-    return { progress: { ...progress, money: START_MONEY, starterTopUp: true }, gave: true };
-  return { progress: { ...progress, starterTopUp: true }, gave: false };
 }
 
 /** What the player is controlling right now. */
@@ -128,9 +110,6 @@ export interface FourWheeler3dState {
    * heads up display can watch it without slowing the ride down.
    */
   nosUntil: number;
-
-  /** The welcome-back top-up was just given: show its toast once the ride starts. */
-  welcomeGift: boolean;
 }
 
 export interface FourWheeler3dActions {
@@ -224,7 +203,7 @@ export const defaultProgress: FourWheeler3dProgress = {
   weather: "sunny",
   settings: { soundEnabled: true, tiltEnabled: false, helmetCam: false },
   unlimitedMoney: false,
-  // A new game already has the starting cash: no welcome-back top-up.
+  // Kept for the save's shape (see the type above).
   starterTopUp: true,
   lastModified: 0,
 };
@@ -238,7 +217,6 @@ const defaultSession = {
   clock: defaultProgress.timeOfDay,
   clockSinceFlush: 0,
   nosUntil: 0,
-  welcomeGift: false,
 };
 
 /** How long one boost lasts, in seconds. The 2D game uses the same 3. */
@@ -291,16 +269,14 @@ export const useFourWheeler3dStore = create<
       setProgress: (data) => {
         resetActivitiesSession();
         useAdventureSession.getState().reset();
-        const topUp = withStarterTopUp(migrateProgress(data)),
-          progress = topUp.progress,
+        const progress = migrateProgress(data),
           rider = savedRider(progress.adventure);
-        set((state) => ({
-          welcomeGift: state.welcomeGift || topUp.gave,
+        set({
           progress,
           mode: rider.mode,
           clock: progress.timeOfDay,
           clockSinceFlush: 0,
-        }));
+        });
         useAdventureSession.getState().relocate(rider.position, rider.heading);
       },
       updateProgress: (update) =>
@@ -505,19 +481,13 @@ export const useFourWheeler3dStore = create<
           saved as { progress?: FourWheeler3dProgress } | undefined
         )?.progress;
         if (!progress) return current;
-        const topUp = withStarterTopUp(
-          migrateProgress({
-            ...current.progress,
-            ...progress,
-            adventure: progress.adventure,
-            // The save's own flag: a save from before the top-up has none.
-            starterTopUp: progress.starterTopUp,
-          }),
-        );
-        const migrated = topUp.progress;
+        const migrated = migrateProgress({
+          ...current.progress,
+          ...progress,
+          adventure: progress.adventure,
+        });
         return {
           ...current,
-          welcomeGift: current.welcomeGift || topUp.gave,
           progress: migrated,
           mode: savedRider(migrated.adventure).mode,
           clock: migrated.timeOfDay,
@@ -527,11 +497,5 @@ export const useFourWheeler3dStore = create<
     },
   ),
 );
-
-// A save just topped up on load is written back at once, so a reload before
-// the next change can never find it without its flag.
-useFourWheeler3dStore.persist.onFinishHydration((state) => {
-  if (state.welcomeGift) useFourWheeler3dStore.setState({});
-});
 
 bindPersistedStore("four-wheeler-3d-game-state", useFourWheeler3dStore.persist, () => useFourWheeler3dStore.setState({}));
