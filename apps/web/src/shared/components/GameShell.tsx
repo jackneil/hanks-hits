@@ -165,6 +165,14 @@ const HEADER_BUTTON =
 export const HEADER_HEIGHT_CLASSES = "h-[var(--shell-header-h)]";
 
 /**
+ * The Share gameplay / Leaderboard bar under the header (h-11). The shell
+ * sets it as a CSS variable on its root, so a game whose HUD is fixed to the
+ * screen (Four-Wheeler 3D) can start below it: `var(--shell-bar-h, 0px)`.
+ */
+export const SHARE_BAR_VAR = "--shell-bar-h";
+export const SHARE_BAR_HEIGHT = "2.75rem";
+
+/**
  * The play box: the screen under the header, in dvh, so it is the real
  * screen with the iOS toolbars in or out (usePlayBox.ts). It scrolls when
  * a game is taller than the screen; the page itself never scrolls. While
@@ -437,7 +445,7 @@ function GameShellFrame({
   // the screen, and the play box slid under the header.
   return (
     <ShellSheetActionsContext.Provider value={sheetActions}>
-      <div className="relative w-full min-h-[calc(100dvh-var(--bottom-sheet-space,0px))] pt-[var(--shell-header-h)]" style={showLeaderboard ? { paddingTop: "calc(var(--shell-header-h) + 44px)" } : undefined}>
+      <div className="relative w-full min-h-[calc(100dvh-var(--bottom-sheet-space,0px))] pt-[var(--shell-header-h)]" style={showLeaderboard ? { [SHARE_BAR_VAR]: SHARE_BAR_HEIGHT, paddingTop: `calc(var(--shell-header-h) + var(${SHARE_BAR_VAR}))` } as React.CSSProperties : undefined}>
         {/* Header bar. A solid background: the old backdrop-blur was a
             glassmorphism tell, and a backdrop-filter also becomes the
             containing block for position: fixed children, which trapped
@@ -598,7 +606,7 @@ function GameShellFrame({
 
         {/* The play box: the screen under the header (PLAY_BOX_CLASSES). */}
         <PlayBoxContext.Provider value={playBoxRef}>
-          <div ref={playBoxRef} data-play-box="" data-testid="game-shell-play-box" className={PLAY_BOX_CLASSES} style={showLeaderboard ? { height: "calc(100dvh - var(--shell-header-h) - 44px - var(--bottom-sheet-space,0px))" } : undefined}>
+          <div ref={playBoxRef} data-play-box="" data-testid="game-shell-play-box" className={PLAY_BOX_CLASSES} style={showLeaderboard ? { height: `calc(100dvh - var(--shell-header-h) - var(${SHARE_BAR_VAR}) - var(--bottom-sheet-space,0px))` } : undefined}>
             {children}
           </div>
         </PlayBoxContext.Provider>

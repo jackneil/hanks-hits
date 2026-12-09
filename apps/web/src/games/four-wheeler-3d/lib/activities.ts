@@ -7,7 +7,6 @@ import type {
   FleetVehicle,
 } from "./adventureTypes";
 import { isWaterVehicle, isTrailer } from "./catalog";
-import { isArmyGround } from "./armyCatalog";
 import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
 import { LANDMARKS, WONDERLAND } from "./landmarks";
 import { mudSpeedFactor } from "./parts";
@@ -154,9 +153,9 @@ export type ActivityResult = {
 };
 /** How far a hitch (bumper ball or gooseneck ball) may reach to its coupler: 44 feet. */
 export const HITCH_REACH = 13.34;
-/** The ball this trailer couples to: a pickup's gooseneck for a fifth-wheel, else the bumper. */
+/** The ball this trailer couples to: the gooseneck for a fifth-wheel, else the bumper. */
 export function hitchPointFor(car: FleetVehicle, trailer: FleetVehicle) {
-  return isGooseneckTrailer(trailer.type) && !isArmyGround(car.type) ? gooseneckPoint(car) : hitchPosition(car);
+  return isGooseneckTrailer(trailer.type) ? gooseneckPoint(car) : hitchPosition(car);
 }
 /** The trailer's coupler (a fifth-wheel's pin box, a bumper-pull's tongue) in the world. */
 export function couplerPoint(trailer: FleetVehicle) {
@@ -233,10 +232,8 @@ export function hitchCandidate(
         hitchReach(car, v) < HITCH_REACH,
     )
     .sort((l, r) => hitchReach(car, l) - hitchReach(car, r));
-  // A fifth-wheel or toy hauler couples to a pickup's gooseneck. Army ground
-  // rides pull it from their bumper ball (Hank: "the army Humvee and all of
-  // the army cars should have trailer hitches to pull trailers").
-  const fits = (v: FleetVehicle) => !isGooseneckTrailer(v.type) || hasGooseneck(car.type) || isArmyGround(car.type);
+  // A fifth-wheel or toy hauler couples only to a pickup's gooseneck.
+  const fits = (v: FleetVehicle) => !isGooseneckTrailer(v.type) || hasGooseneck(car.type);
   const trailer = free.find(fits);
   const plowFree = plow && a.activities.plowVehicleId !== car.id;
   if (plowFree && (!trailer || distance(plow.position, car.position) <= hitchReach(car, trailer)))

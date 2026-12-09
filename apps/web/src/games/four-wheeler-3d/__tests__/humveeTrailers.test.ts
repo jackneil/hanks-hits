@@ -19,12 +19,13 @@ import {
   withLiveRide,
 } from "../lib/activities";
 import { buyArmyBase, buyArmyItem } from "../lib/armyEconomy";
-import { isArmyGround } from "../lib/armyCatalog";
+import { MILITARY, isArmyGround } from "../lib/armyCatalog";
 import { createAdventureProgress, type AdventureProgress, type FleetVehicle } from "../lib/adventureTypes";
 import { STORE_CATALOGS, isTrailer } from "../lib/catalog";
 import { buyOffer, type EconomyProgress } from "../lib/economy";
 import { trailerInteraction } from "../lib/interactions";
 import { isTent } from "../lib/rvTownData";
+import { isGooseneckTrailer } from "../lib/gooseneck";
 import {
   atRampFoot,
   cantLoad,
@@ -64,6 +65,9 @@ function boughtHumvees(): { how: string; p: EconomyProgress; id: string }[] {
 const TRAILER_OFFERS = Object.values(STORE_CATALOGS)
   .flat()
   .filter((o) => isTrailer(o.rideType ?? o.key) && !isTent(o.rideType ?? o.key) && (o.rideType ?? o.key) !== "plow");
+/** Hank: only a pickup with a gooseneck pulls a fifth-wheel or the toy hauler. */
+const BUMPER_PULL = TRAILER_OFFERS.filter((o) => !isGooseneckTrailer(o.rideType ?? o.key));
+const GOOSENECK = TRAILER_OFFERS.filter((o) => isGooseneckTrailer(o.rideType ?? o.key));
 
 /** Buy one trailer at its store, then park the Humvee so its ball is 1 m short of the coupler. */
 function humveeBackedUpTo(p: EconomyProgress, humveeId: string, offerId: string) {
@@ -87,7 +91,7 @@ function humveeBackedUpTo(p: EconomyProgress, humveeId: string, offerId: string)
   return { a: withLiveRide(a, live), trailerId, live };
 }
 
-describe("Hank: the Humvee pulls every trailer (bought the way a kid buys it)", () => {
+describe("Hank: the Humvee pulls every bumper-pull trailer (bought the way a kid buys it)", () => {
   const humvees = boughtHumvees();
 
   it("finds the Humvees a kid can own, and every trailer a store sells", () => {
@@ -95,10 +99,33 @@ describe("Hank: the Humvee pulls every trailer (bought the way a kid buys it)", 
     for (const h of humvees) expect(h.p.adventure.fleet[h.id].type).toBe("army-humvee");
     const types = new Set(TRAILER_OFFERS.map((o) => o.rideType ?? o.key));
     for (const t of ["trailer", "megatrailer", "boattrailer", "camper", "fifthwheel", "toyhauler", "silverstream"]) expect(types).toContain(t);
+    expect(GOOSENECK.map((o) => o.rideType ?? o.key).sort()).toEqual(["fifthwheel", "toyhauler"]);
   });
 
   for (const h of humvees)
-    for (const offer of TRAILER_OFFERS)
+    for (const offer of GOOSENECK)
+      it(`the ${h.how} Humvee is kindly refused the ${offer.label}: only a pickup's gooseneck pulls it`, () => {
+        const { a } = humveeBackedUpTo(h.p, h.id, offer.id);
+        expect(trailerInteraction(a, "vehicle")?.label).toMatch(/needs a pickup/);
+        const tried = toggleHitch(a, h.id);
+        expect(tried.adventure.fleet[h.id].hitch).toBeNull();
+        expect(tried.message).toMatch(/needs a pickup truck with a gooseneck hitch/);
+      });
+
+  it("no army ride pulls a fifth-wheel or the toy hauler", () => {
+    const h = humvees[0];
+    for (const offer of GOOSENECK)
+      for (const type of MILITARY.filter((x) => isArmyGround(x.type)).map((x) => x.type)) {
+        const { a } = humveeBackedUpTo(h.p, h.id, offer.id);
+        a.fleet[h.id] = { ...a.fleet[h.id], type };
+        const tried = toggleHitch(a, h.id);
+        expect(tried.adventure.fleet[h.id].hitch, `${type} + ${offer.id}`).toBeNull();
+        expect(tried.message).toMatch(/needs a pickup|Back up/);
+      }
+  });
+
+  for (const h of humvees)
+    for (const offer of BUMPER_PULL)
       it(`the ${h.how} Humvee hitches and tows the ${offer.label} (${offer.id})`, () => {
         const { a, trailerId, live } = humveeBackedUpTo(h.p, h.id, offer.id);
         expect(trailerInteraction(a, "vehicle")?.label).toBe("Hitch to trailer");

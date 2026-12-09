@@ -136,3 +136,28 @@ describe("GameShell", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
+
+describe("GameShell share bar", () => {
+  it("hands the Share gameplay / Leaderboard bar's height to the game as --shell-bar-h", () => {
+    render(
+      <GameShell gameName="Four-Wheeler Adventure 3D" appId="four-wheeler-3d">
+        <div>Game content</div>
+      </GameShell>
+    );
+    const bar = screen.getByTestId("game-share-bar");
+    expect(bar).toHaveClass("h-11"); // 2.75rem, the variable's value
+    const root = screen.getByTestId("game-shell-play-box").parentElement!;
+    expect(root.style.getPropertyValue("--shell-bar-h")).toBe("2.75rem");
+    expect(root.style.paddingTop).toBe("calc(var(--shell-header-h) + var(--shell-bar-h))");
+  });
+
+  it("sets no bar height for a game without the bar", () => {
+    render(
+      <GameShell gameName="2048">
+        <div>Game content</div>
+      </GameShell>
+    );
+    const root = screen.getByTestId("game-shell-play-box").parentElement!;
+    expect(root.style.getPropertyValue("--shell-bar-h")).toBe("");
+  });
+});
