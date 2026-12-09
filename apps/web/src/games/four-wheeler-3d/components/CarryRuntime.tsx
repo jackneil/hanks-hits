@@ -805,7 +805,9 @@ export function CarryRuntime() {
   ): AimTarget | null => {
     const body = collider.parent();
     if (!body) return null;
-    const data = body.userData as { carryId?: string } | undefined;
+    const data = body.userData as { carryId?: string; remotePlayer?: boolean } | undefined;
+    // Never another player (multiplayer): nobody lifts, grabs or throws them.
+    if (data?.remotePlayer) return null;
     if (data?.carryId) {
       const item = placedRef.current.find((p) => p.id === data.carryId);
       if (item && heldRef.current !== item.id)

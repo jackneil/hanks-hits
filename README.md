@@ -155,6 +155,10 @@ New releases show a Refresh/Later prompt between rounds. Refresh first checks th
 
 The Docker entrypoint runs the WebSocket gateway and Next.js together. It uses the existing `DATABASE_URL`, `AUTH_SECRET`, and `AUTH_URL`, plus PostgreSQL `LISTEN/NOTIFY`; no additional service is required. Apply `packages/db/drizzle/0005_live_notifications.sql` in a transaction before deploying this version to an existing installation. For a new database, apply all migrations in journal order. For local live testing, provide these environment variables and use `dev:live`; ordinary `dev` and `start` run Next.js alone.
 
+### Four-Wheeler multiplayer
+
+Four-Wheeler Adventure 3D can be played by yourself, with friends (a six-digit PIN), or with everybody. The same gateway serves it on `/api/play`, with in-memory rooms in that one process, so it needs `dev:live` locally and the Docker entrypoint in production. `MULTIPLAYER=off` switches it off; `MULTIPLAYER_PUBLIC_FREE_CHAT=off` limits "Play with everybody" to quick chat. Its per-IP limits read `X-Real-IP` like the rest of the gateway, so Railway's edge must be the one setting it. Design, safety model and limits: [`design/games/four-wheeler-3d-multiplayer.md`](design/games/four-wheeler-3d-multiplayer.md).
+
 ### How a game is structured
 
 Each game/app is a **self-contained module** under `apps/web/src/games/<name>/` (or `src/apps/<name>/`) with its own `metadata.ts`, Zustand store, `Game.tsx`, route, tests, and a Zod progress schema. The home page auto-discovers games by scanning their `metadata.ts`. Full architecture is in [`design/ARCHITECTURE.md`](design/ARCHITECTURE.md); the exact "add a new game" checklist is in [`CLAUDE.md`](CLAUDE.md).

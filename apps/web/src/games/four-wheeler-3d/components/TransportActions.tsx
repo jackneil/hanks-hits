@@ -10,6 +10,7 @@ import { useAdventureSession } from "../lib/adventureSession";
 import { useFourWheeler3dStore } from "../lib/store";
 import { enterInterior } from "./HomeLife";
 import { heightAt } from "../lib/terrain";
+import { guardFire } from "../multiplayer/fireGuard";
 import {
   canWalkDeck,
   isWatercraft,
@@ -295,9 +296,17 @@ function AirToyEffects() {
       const store = useFourWheeler3dStore.getState();
       if (store.mode !== "aircraft" || store.isPaused || !store.hasStarted)
         return;
+      // Hank's rule: never onto another player (multiplayer/fireGuard.ts).
+      const p = playerPos.current;
+      const ground = heightAt(p.x, p.z);
+      const fall = Math.sqrt((2 * Math.max(0, p.y - ground)) / 9.81);
+      const drift = playerSpeedRef.current * 0.5 * fall;
+      const heading = s.playerSnapshot.heading;
+      const landing = { x: p.x + Math.sin(heading) * drift, y: ground, z: p.z + Math.cos(heading) * drift };
+      if (!guardFire("toy-bomb", p, landing)) return;
       dropToyBomb(effects.current, {
         ...playerPos.current,
-        heading: s.playerSnapshot.heading,
+        heading,
         speed: playerSpeedRef.current,
       });
       store.setHint("Toy bomb away! A bright poof tags nearby wildlife.");

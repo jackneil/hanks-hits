@@ -59,6 +59,7 @@ import { gaitFor, legBendAttribute } from "./animalGait";
 // Re-exported so the carcass test (and anyone else) can keep importing it here.
 export { animalGeometry };
 import { parseAim, scopeSway } from "../lib/scopeAim";
+import { guardFire } from "../multiplayer/fireGuard";
 import { armyScopeType } from "../lib/armyAim";
 import { armyRuntime } from "../lib/armySession";
 import { isCoarsePointer } from "@/shared/hooks/useCoarsePointer";
@@ -173,6 +174,17 @@ export function Hunting() {
   const reducedMotion = useRef(false);
   const retrieval = useRef<{ id: string; phase: "out" | "back" } | null>(null);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  // Hank's rule: the shot goes EXACTLY through the crosshair, along the line
+  // it had at the moment of the click. No random wobble: cold hands sway the
+  // whole view instead (see ChaseCamera).
+  const aimRay = (payload: string | undefined | null) => {
+    const aimed = parseAim(payload);
+    if (aimed) {
+      raycaster.ray.origin.set(aimed.origin.x, aimed.origin.y, aimed.origin.z);
+      raycaster.ray.direction.set(aimed.direction.x, aimed.direction.y, aimed.direction.z);
+    } else raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    return raycaster.ray;
+  };
   const audio = useRef<GameAudioChannel | null>(null);
   const impact = useRef<THREE.Mesh>(null),
     impactFor = useRef(0);
@@ -403,25 +415,19 @@ export function Hunting() {
             store.setHint("Raise your scope first.");
           else if (!currentWeapon(a))
             store.setHint("Buy a rifle or a bow at the Hunting Store first.");
+          else if (
+            fireCooldown.current <= 0 &&
+            // Hank's rule: never at another player (multiplayer/fireGuard.ts).
+            !guardFire(
+              currentWeapon(a) ?? "rifle",
+              aimRay(session.action.payload).origin,
+              aimRay(session.action.payload).at(shotRange(a), new THREE.Vector3()),
+            )
+          )
+            fireCooldown.current = 0.25;
           else if (fireCooldown.current <= 0) {
             fireCooldown.current = 0.25;
-            // Hank's rule: the shot goes EXACTLY through the crosshair, along
-            // the line it had at the moment of the click. No random wobble:
-            // cold hands sway the whole view instead (see ChaseCamera).
-            const aimed = parseAim(session.action.payload);
-            if (aimed) {
-              raycaster.ray.origin.set(
-                aimed.origin.x,
-                aimed.origin.y,
-                aimed.origin.z,
-              );
-              raycaster.ray.direction.set(
-                aimed.direction.x,
-                aimed.direction.y,
-                aimed.direction.z,
-              );
-            } else raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-            const ray = raycaster.ray;
+            const ray = aimRay(session.action.payload);
             // Test the animals where they are DRAWN, with their real shapes.
             const aimedAnimal = aimedShot(
               population,

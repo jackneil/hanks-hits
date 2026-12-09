@@ -143,7 +143,7 @@ export const ADDITIONAL_DRIVERS: Record<string, () => Driver> = {
     },
   }),
   "monster-truck": monsterTruckDriver,
-  "four-wheeler-3d": () => ({ ...gasDriver("Gas", "Honk the horn"), start: async ({ page, finger }) => { await finger.tap(page.getByRole("button", { name: "▶ Play!", exact: true })); } }),
+  "four-wheeler-3d": () => ({ ...gasDriver("Gas", "Honk the horn"), start: async ({ page, finger }) => { await finger.tap(page.getByRole("button", { name: "▶ Play!", exact: true })); await finger.tap(page.getByRole("button", { name: /Play by myself/ })); } }),
   "four-wheeler-adventure": () => ({
     note: "holds the original game's iframe gas pedal",
     async begin({ page, finger }) { await finger.hold(page.frameLocator('iframe[title="Four-Wheeler Adventure"]').locator("#btnGas")); },

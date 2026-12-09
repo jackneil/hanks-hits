@@ -63,7 +63,9 @@ export type ImpactTarget =
   | "soldier"
   | "dog"
   | "livestock"
-  | "wildlife";
+  | "wildlife"
+  // Another player in multiplayer (multiplayer/fireGuard.ts): never hit.
+  | "remotePlayer";
 
 export type ImpactRule = "explode" | "knockdown" | "damage" | "scorch" | "splash" | "pass";
 
