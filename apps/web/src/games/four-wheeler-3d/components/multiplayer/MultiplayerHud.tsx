@@ -106,6 +106,8 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
     else flash("Slow down a little! ⏳");
   };
   const players = Object.values(roster).filter((p) => !reported[p.id]);
+  // Out of the game (refused, removed, offline): only the message and Leave game.
+  const inRoom = room !== null && status !== "error";
   const recent = chat.slice(-3);
   // Each line fades away on its own after a few seconds (multiplayer.css).
   const showRecent = !open && recent.length > 0;
@@ -113,21 +115,22 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
   return (
     <div className="fw-mp-hud">
       <div className="fw-mp-top">
-        {room === "friends" && pin ? (
-          <PinBadge pin={pin} />
-        ) : (
+        {inRoom && room === "friends" && pin && <PinBadge pin={pin} />}
+        {inRoom && room === "everybody" && (
           <div className="fw-mp-pinbadge">
             <strong>🌎 Everybody</strong>
           </div>
         )}
         <div className="fw-mp-row">
-          <span className="fw-mp-count" aria-label={`${players.length + 1} players`}>
-            👥 {players.length + 1}
-          </span>
+          {inRoom && (
+            <span className="fw-mp-count" aria-label={`${players.length + 1} players`}>
+              👥 {players.length + 1}
+            </span>
+          )}
           <button type="button" className="fw-mp-small fw-mp-leave" onClick={leave}>
             🚪 Leave game
           </button>
-          {isHost && (
+          {inRoom && isHost && (
             <button
               type="button"
               className="fw-mp-small"
@@ -152,7 +155,7 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
         </p>
       )}
 
-      {showRecent && (
+      {inRoom && showRecent && (
         <ul className="fw-mp-recent" aria-label="Latest chat">
           {recent.map((line) => (
             <li key={line.key} className={line.system ? "is-system" : undefined}>
@@ -163,17 +166,19 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
         </ul>
       )}
 
-      <button
-        type="button"
-        className="fw-mp-chatbutton"
-        aria-expanded={open}
-        aria-label={open ? "Close chat" : "Open chat"}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {open ? "✖️" : "💬"}
-      </button>
+      {inRoom && (
+        <button
+          type="button"
+          className="fw-mp-chatbutton"
+          aria-expanded={open}
+          aria-label={open ? "Close chat" : "Open chat"}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? "✖️" : "💬"}
+        </button>
+      )}
 
-      {open && (
+      {inRoom && open && (
         <section className="fw-mp-chat" aria-label="Chat">
           <ul className="fw-mp-log" aria-live="polite">
             {chat.slice(-8).map((line) => (
