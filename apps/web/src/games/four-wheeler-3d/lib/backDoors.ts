@@ -109,7 +109,16 @@ export const BACK_CLOSE_SPEED = 4;
 /** Opening needs the ride nearly stopped (m/s). */
 export const BACK_OPEN_SPEED = 1.5;
 /** How far behind the back you can stand and still reach it (meters). */
-export const BACK_REACH = 2.8;
+export const BACK_REACH = 4;
+/**
+ * How far out past the body's side still counts as "behind it". Hopping off
+ * a pickup lands you 2.3 m from its middle (beside the door), and a kid who
+ * walks straight back stands behind the tailgate a step to the side: that
+ * spot is the back. (It was 0.5 m, and Hank's button never showed.)
+ */
+export const BACK_SIDE = 1.8;
+/** How far up the sides from the very back still counts (the tailgate corners). */
+export const BACK_CORNER = 0.8;
 /** A deck trailer's body rides this high over the ground (Fleet.tsx parks it at +0.6, a tow at +0.7). */
 const TRAILER_RIDE = 0.68;
 /** A forage wagon's back wall stands this high (farmToolParts.ts "forage"). */
@@ -391,9 +400,9 @@ export function livePose(v: FleetVehicle): Pose {
  */
 export function behindBack(spec: BackSpec, pose: Pose, p: { x: number; z: number }): number | null {
   const local = toLocal(pose as Pick<FleetVehicle, "position" | "heading">, p.x, p.z);
-  if (Math.abs(local.x) > spec.halfWidth + 0.5) return null;
-  // A step in under an open ramp still counts; up beside the body does not.
-  if (local.z > spec.zRear + 0.5 || local.z < spec.zRear - BACK_REACH) return null;
+  if (Math.abs(local.x) > spec.halfWidth + BACK_SIDE) return null;
+  // The tailgate corners still count; up beside the cab does not.
+  if (local.z > spec.zRear + BACK_CORNER || local.z < spec.zRear - BACK_REACH) return null;
   return Math.hypot(Math.max(0, Math.abs(local.x) - spec.halfWidth), Math.max(0, spec.zRear - local.z));
 }
 
