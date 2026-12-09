@@ -226,8 +226,9 @@ export type RefusalCode =
 
 /** Everything the server sends. */
 export type ServerMessage =
-  | { t: "hi"; id: string; room: RoomKind; pin: string | null; freeChat: boolean; name: string; players: PublicPlayer[]; host: string | null; locked: boolean; back: string | null }
-  | { t: "room"; host: string | null; locked: boolean }
+  | { t: "hi"; id: string; room: RoomKind; pin: string | null; freeChat: boolean; name: string; players: PublicPlayer[]; host: string | null; locked: boolean; back: string | null; remove: boolean }
+  // `remove`: the host may remove players right now (not a stand-in while the maker may come back).
+  | { t: "room"; host: string | null; locked: boolean; remove: boolean }
   | { t: "add"; p: PublicPlayer }
   | { t: "rm"; id: string }
   | { t: "w"; s: PlayerState[] }

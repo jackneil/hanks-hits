@@ -639,6 +639,21 @@ describe("host controls (PIN games)", () => {
     expect(last(sib.conn, "hi")!.pin).toBe(pin);
   });
 
+  it("tells a stand-in host they cannot remove yet, then that they can", () => {
+    const { hub, join, advance } = setup();
+    const maker = join("1.0.0.1");
+    maker.send({ t: "join", how: "new", ...me });
+    expect(last(maker.conn, "hi")!.remove).toBe(true);
+    const pin = last(maker.conn, "hi")!.pin!;
+    const a = join("2.0.0.1");
+    a.send({ t: "join", how: "pin", pin, ...me });
+    hub.disconnect(maker.id);
+    expect(last(a.conn, "room")).toMatchObject({ host: a.id, remove: false });
+    advance(LIMITS.makerGraceMs + 1);
+    hub.tick();
+    expect(last(a.conn, "room")).toMatchObject({ host: a.id, remove: true });
+  });
+
   it("a stand-in host can remove after the grace period, but never the maker", () => {
     const { hub, join, advance } = setup();
     const maker = join("1.0.0.1");
@@ -687,7 +702,7 @@ describe("host controls (PIN games)", () => {
     const { host, friend, join, pin, hub } = game();
     const back = last(friend.conn, "hi")!.back!;
     host.send({ t: "l", on: true });
-    expect(last(friend.conn, "room")).toEqual({ t: "room", host: host.id, locked: true });
+    expect(last(friend.conn, "room")).toEqual({ t: "room", host: host.id, locked: true, remove: true });
     const stranger = join("9.9.9.9");
     stranger.send({ t: "join", how: "pin", pin, ...me });
     expect(last(stranger.conn, "no")!.code).toBe("locked");
@@ -808,7 +823,7 @@ describe("privacy on the wire", () => {
     a.send({ t: "b", to: b.id, dx: 1, dz: 0, s: 0.4 });
     hub.tick();
     hub.disconnect(b.id);
-    const allowed = new Set(["t", "id", "room", "pin", "freeChat", "name", "players", "p", "r", "s", "x", "y", "z", "h", "v", "a", "e", "text", "q", "from", "dx", "dz", "code", "host", "locked", "back"]);
+    const allowed = new Set(["t", "id", "room", "pin", "freeChat", "name", "players", "p", "r", "s", "x", "y", "z", "h", "v", "a", "e", "text", "q", "from", "dx", "dz", "code", "host", "locked", "back", "remove"]);
     const walk = (value: unknown): void => {
       if (Array.isArray(value)) return value.forEach(walk);
       if (value && typeof value === "object")

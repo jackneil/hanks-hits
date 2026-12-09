@@ -68,6 +68,7 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
   const reported = useMultiplayerStore((s) => s.reported);
   const locked = useMultiplayerStore((s) => s.locked);
   const isHost = useMultiplayerStore((s) => s.room === "friends" && s.host !== null && s.host === s.myId);
+  const canRemove = useMultiplayerStore((s) => s.canRemove);
   const chat = useMultiplayerStore((s) => s.chat);
   const alert = useMultiplayerStore((s) => s.alert);
   const [open, setOpen] = useState(false);
@@ -253,7 +254,7 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
                   <button type="button" className="fw-mp-small" aria-label={`Report ${p.name}`} onClick={() => reportPlayer(p.id)}>
                     🚩 Report
                   </button>
-                  {isHost && (
+                  {isHost && canRemove && (
                     <button type="button" className="fw-mp-small" aria-label={`Remove ${p.name} from your game`} onClick={() => removePlayer(p.id)}>
                       🚪 Remove player
                     </button>

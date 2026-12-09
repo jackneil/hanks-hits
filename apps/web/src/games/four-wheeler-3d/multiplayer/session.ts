@@ -50,6 +50,8 @@ export type MultiplayerState = {
   /** PIN games: who the host is (they can remove players and lock the game). */
   host: string | null;
   locked: boolean;
+  /** The host may remove players now (a stand-in host waits a few minutes for the maker). */
+  canRemove: boolean;
   chat: ChatLine[];
   bubbles: Record<string, Bubble>;
   /** A big, short message in the middle of the screen ("🛑 Do not shoot other people."). */
@@ -60,7 +62,7 @@ export type MultiplayerState = {
 
 const initial: Omit<MultiplayerState, "nickname"> = {
   status: "off", how: null, room: null, pin: null, freeChat: false, myId: null, error: null,
-  roster: {}, muted: {}, reported: {}, chat: [], bubbles: {}, bonk: null, alert: null, host: null, locked: false,
+  roster: {}, muted: {}, reported: {}, chat: [], bubbles: {}, bonk: null, alert: null, host: null, locked: false, canRemove: false,
 };
 
 export const useMultiplayerStore = create<MultiplayerState>()(() => ({ ...initial, nickname: suggestNickname() }));
@@ -148,14 +150,14 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
       // A rejoin keeps who you muted.
       useMultiplayerStore.setState({
         status: "in", room: msg.room, pin: msg.pin, freeChat: msg.freeChat, myId: msg.id,
-        nickname: msg.name, error: null, roster, host: msg.host, locked: msg.locked,
+        nickname: msg.name, error: null, roster, host: msg.host, locked: msg.locked, canRemove: msg.remove,
       });
       // A reconnect goes back into this game, even if the host locked it.
       if (msg.room === "friends" && msg.pin) joinRequest = { how: "pin", pin: msg.pin, back: msg.back ?? undefined };
       return;
     }
     case "room":
-      useMultiplayerStore.setState({ host: msg.host, locked: msg.locked });
+      useMultiplayerStore.setState({ host: msg.host, locked: msg.locked, canRemove: msg.remove });
       return;
     case "add":
       useMultiplayerStore.setState((s) => ({ roster: { ...s.roster, [msg.p.id]: msg.p } }));

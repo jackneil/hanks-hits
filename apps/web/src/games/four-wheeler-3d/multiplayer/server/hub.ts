@@ -120,6 +120,8 @@ type Room = {
   hostBack: string | null;
   /** When the maker last dropped (null while they are in): a stand-in host cannot remove for a while. */
   makerLeftAt: number | null;
+  /** The last "may remove" the room was told. */
+  removeSent: boolean;
   /** What each player's pose was when it was last sent to the room. */
   sent: Map<string, PlayerState>;
 };
@@ -276,7 +278,7 @@ export class PlayHub {
       case "l":
         if (room.kind !== "friends" || room.host !== m.id) return;
         room.locked = msg.on;
-        return this.broadcast(room, { t: "room", host: room.host, locked: room.locked });
+        return this.broadcast(room, this.roomInfo(room));
     }
   }
 
@@ -450,8 +452,7 @@ export class PlayHub {
     const target = room.members.get(to);
     if (!target) return;
     if (target.back !== null && target.back === room.hostBack) return;
-    const standIn = m.back !== room.hostBack;
-    if (standIn && room.makerLeftAt !== null && now - room.makerLeftAt < this.limits.makerGraceMs) return;
+    if (!this.canRemove(room, now)) return;
     if (target.back) {
       room.bannedKeys.add(target.back);
       room.backKeys.delete(target.back);
@@ -460,12 +461,30 @@ export class PlayHub {
     this.refuse(target, "removed");
     if (!room.locked) {
       room.locked = true;
-      this.broadcast(room, { t: "room", host: room.host, locked: true });
+      this.broadcast(room, this.roomInfo(room));
     }
+  }
+
+  /** May the host remove players now? Not a stand-in while the maker may come back. */
+  private canRemove(room: Room, now: number) {
+    if (room.kind !== "friends" || !room.host) return false;
+    const host = room.members.get(room.host);
+    if (host && host.back !== null && host.back === room.hostBack) return true;
+    return room.makerLeftAt === null || now - room.makerLeftAt >= this.limits.makerGraceMs;
+  }
+
+  private roomInfo(room: Room): ServerMessage {
+    const remove = this.canRemove(room, this.now());
+    room.removeSent = remove;
+    return { t: "room", host: room.host, locked: room.locked, remove };
   }
 
   /** Close sockets that never joined, went quiet, or are simply old (the game reconnects). */
   private reap(now: number) {
+    // A stand-in host's wait is over: tell the room they may remove now.
+    for (const room of this.rooms.values())
+      if (room.kind === "friends" && room.members.size && room.removeSent !== this.canRemove(room, now))
+        this.broadcast(room, this.roomInfo(room));
     for (const m of this.members.values()) {
       if (!m.room && !m.pinWaiting && now - m.connectedAt > this.limits.joinTimeoutMs) m.conn.close(1008, "Join a game first");
       else if (m.room && now - Math.max(m.joinedAt, m.lastState) > this.limits.idleMs) m.conn.close(CLOSE_REFRESH, "Idle");
@@ -570,7 +589,7 @@ export class PlayHub {
     const room: Room = {
       id: `r${++this.roomCounter}`, kind, pin, shard, members: new Map(), createdAt: now, emptySince: null, dirty: false,
       host: null, creatorIp: null, locked: false, bannedKeys: new Set(), sent: new Map(), backKeys: new Set(), hostBack: null,
-      makerLeftAt: null,
+      makerLeftAt: null, removeSent: false,
     };
     this.rooms.set(room.id, room);
     return room;
@@ -594,7 +613,7 @@ export class PlayHub {
         room.host = m.id;
         // The game's maker keeps the host key for good.
         if (room.hostBack === null) room.hostBack = m.back;
-        if (changed) this.broadcast(room, { t: "room", host: room.host, locked: room.locked }, m.id);
+        if (changed) this.broadcast(room, this.roomInfo(room), m.id);
       }
     }
     m.room = room;
@@ -602,7 +621,7 @@ export class PlayHub {
     m.needsFull = true;
     this.sendTo(m, {
       t: "hi", id: m.id, room: room.kind, pin: room.pin, freeChat: this.freeChat(room), name: m.name, players: others,
-      host: room.host, locked: room.locked, back: m.back,
+      host: room.host, locked: room.locked, back: m.back, remove: (room.removeSent = this.canRemove(room, now)),
     });
     this.broadcast(room, { t: "add", p: this.publicPlayer(m) }, m.id);
     room.dirty = true;
@@ -623,7 +642,7 @@ export class PlayHub {
       room.host = next?.id ?? null;
       // Someone else is host for now; the maker coming back is host again.
       if (next) {
-        this.broadcast(room, { t: "room", host: room.host, locked: room.locked });
+        this.broadcast(room, this.roomInfo(room));
       }
     }
     if (room.members.size === 0) {

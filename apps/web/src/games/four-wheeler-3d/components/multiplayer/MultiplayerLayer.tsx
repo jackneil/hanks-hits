@@ -278,7 +278,7 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
   const muted = useMultiplayerStore((s) => Boolean(s.muted[id]));
   const bubble = useMultiplayerStore((s) => s.bubbles[id]);
   // PIN games: the host gets a Remove button on every tag.
-  const canRemove = useMultiplayerStore((s) => s.room === "friends" && s.host !== null && s.host === s.myId);
+  const canRemove = useMultiplayerStore((s) => s.room === "friends" && s.host !== null && s.host === s.myId && s.canRemove);
   const { playerPos } = useGameContext();
   const group = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
