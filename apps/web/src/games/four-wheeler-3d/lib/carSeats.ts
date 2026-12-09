@@ -19,6 +19,7 @@
  */
 import { create } from "zustand";
 import { carDoorSpec, type CarDoorSpec, type CarSeat } from "./carDoors";
+import { useFourWheeler3dStore } from "./store";
 
 /** The people (and the dog) who ride along. Generic, kid-safe names only. */
 export type RiderKind = "friend" | "grandpa" | "grandma" | "cousin" | "buddy" | "auntie" | "dog";
@@ -86,6 +87,34 @@ export function isPassenger(type: string | undefined, rideId: string | null | un
   const spec = carDoorSpec(type ?? "");
   if (!spec) return false;
   return !spec.seats.find((x) => x.id === s.player!.seat)?.driver;
+}
+
+/** The modes where you are aboard a ride whose motor could run. */
+const RIDING = new Set(["vehicle", "boat", "aircraft"]);
+
+/**
+ * Is the motor running for you? Only the driver's seat turns a ride on
+ * (Hank: "Car should not turn on if you sit in the back seat, only if you
+ * sit in the front seat"). A passenger seat, front or back, leaves it off:
+ * no engine sound, no fuel burn, no driving. Riders never change it, and
+ * rides without seats (quad, boat, plane) run as soon as you are aboard.
+ */
+export function engineOn(
+  mode: string,
+  type: string | undefined,
+  rideId: string | null | undefined,
+  s: Pick<SeatState, "player"> = useCarSeats.getState(),
+): boolean {
+  return RIDING.has(mode) && !isPassenger(type, rideId, s as SeatState);
+}
+
+/** `engineOn` for the ride you are aboard, kept live for React (the engine sound). */
+export function useEngineOn(): boolean {
+  const player = useCarSeats((s) => s.player);
+  const mode = useFourWheeler3dStore((s) => s.mode);
+  const rideId = useFourWheeler3dStore((s) => s.progress.adventure.activeVehicleId);
+  const type = useFourWheeler3dStore((s) => s.progress.adventure.fleet[s.progress.adventure.activeVehicleId ?? ""]?.type);
+  return engineOn(mode, type, rideId, { player });
 }
 
 export type InviteResult = { ok: boolean; kind?: RiderKind; seat?: string; message: string };

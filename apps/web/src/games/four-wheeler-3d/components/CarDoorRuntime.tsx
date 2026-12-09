@@ -223,7 +223,7 @@ export function CarDoorRuntime() {
   useEffect(() => {
     if (process.env.NODE_ENV === "production") return;
     const w = window as Window & { __fw3dDoors?: unknown };
-    w.__fw3dDoors = { store: useFourWheeler3dStore, session: useAdventureSession, doors: useCarDoors, seats: useCarSeats, setPart, inviteRider, look: insideLook, scene };
+    w.__fw3dDoors = { store: useFourWheeler3dStore, session: useAdventureSession, doors: useCarDoors, seats: useCarSeats, setPart, inviteRider, look: insideLook, scene, engine: () => sounds.isEngineRunning() };
     return () => {
       delete w.__fw3dDoors;
     };
