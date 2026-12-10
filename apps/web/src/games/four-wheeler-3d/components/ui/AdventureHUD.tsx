@@ -37,7 +37,6 @@ import {
 } from "../../lib/adventureSession";
 import { useFourWheeler3dStore, UNLIMITED_MONEY, STARTER_TOP_UP_HINT } from "../../lib/store";
 import { useWaterWarning } from "../../lib/water";
-import { useThrottledPlayerSnapshot } from "../../lib/gameContext";
 import { STORE_LABELS, type StoreId } from "../../lib/catalog";
 import { distanceTo } from "../../lib/destinations";
 import { fishSaleValue } from "../../lib/fishing";
@@ -343,9 +342,13 @@ export function AdventureHUD({
     cursor: "pointer",
     whiteSpace: "nowrap",
   };
-  // Only the "how far to the waypoint" line reads the position, and a number
-  // in metres does not need to change more than fifteen times a second.
-  const position = useThrottledPlayerSnapshot(15);
+  // Only the "how far to the waypoint" line reads the position, so the HUD
+  // subscribes to that whole number of metres: it re-renders when the number
+  // on screen changes, and not at all without a waypoint. (It used to redraw
+  // the whole HUD fifteen times a second while riding.)
+  const waypointMeters = useAdventureSession((s) =>
+    s.waypoint ? Math.round(distanceTo(s.playerSnapshot, s.waypoint)) : 0,
+  );
   const hours = Math.floor(clock),
     time = `${((hours + 11) % 12) + 1}:${Math.floor((clock % 1) * 60)
       .toString()
@@ -600,7 +603,7 @@ export function AdventureHUD({
             <>
               <strong>{waypoint.label}</strong>
               <span>
-                {Math.round(distanceTo(position, waypoint))} m · Follow the gold
+                {waypointMeters} m · Follow the gold
                 route
               </span>
             </>

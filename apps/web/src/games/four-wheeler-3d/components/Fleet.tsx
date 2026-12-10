@@ -53,55 +53,86 @@ export function Fleet() {
   const plow = useFourWheeler3dStore(
     (s) => s.progress.adventure.activities.plowVehicleId,
   );
-  const pos = useAdventureSession((s) => s.playerSnapshot);
   // The Mudfest hill winch draws the ride it is dragging up (components/Mudfest.tsx).
   const carried = useHillCarry((s) => s.id);
   const values = useMemo(() => Object.values(fleet), [fleet]);
   const loaded = new Set(values.flatMap((v) => v.cargo));
-  const visible = values
-    .filter(
-      (v) =>
-        !(plow && v.type === "plow") &&
-        !(v.id === active && ["vehicle", "boat", "aircraft"].includes(mode)) &&
-        !loaded.has(v.id) &&
-        v.id !== carried &&
-        // Rides in the Army Garage rooms are drawn (walk in and get in); only
-        // overflow waiting at the hidden vault point is out of sight.
-        !(v.parked && atArmyVaultPoint(v.position)),
-    )
-    .map((v) => ({
-      v,
-      distance: Math.hypot(
-        (trailerTransforms.get(v.id)?.position ?? v.position).x - pos.x,
-        (trailerTransforms.get(v.id)?.position ?? v.position).z - pos.z,
-      ),
-    }))
-    .filter((item) => item.distance < 240)
-    .sort((a, b) => a.distance - b.distance);
-  const detailed = visible.filter((item) => item.distance < 70).slice(0, 24);
-  const detailedIds = new Set(detailed.map((item) => item.v.id));
-  const distant = visible
-    .filter((item) => !detailedIds.has(item.v.id))
-    .map((item) => item.v);
+  const candidates = values.filter(
+    (v) =>
+      !(plow && v.type === "plow") &&
+      !(v.id === active && ["vehicle", "boat", "aircraft"].includes(mode)) &&
+      !loaded.has(v.id) &&
+      v.id !== carried &&
+      // Rides in the Army Garage rooms are drawn (walk in and get in); only
+      // overflow waiting at the hidden vault point is out of sight.
+      !(v.parked && atArmyVaultPoint(v.position)),
+  );
+  // Which rides get full models, colliders or the cheap distant look. The
+  // player snapshot is new ten times a second; this layout only changes when
+  // a ride crosses one of the distance lines, so Fleet re-renders then only.
+  const layout = useAdventureSession((s) =>
+    fleetLayoutKey(candidates, s.playerSnapshot),
+  );
+  const { detailed, collision, distant } = useMemo(() => {
+    const byId = new Map(values.map((v) => [v.id, v]));
+    const [d, c, f] = layout.split("\n");
+    const ids = (list: string) => (list ? list.split("\t") : []);
+    return {
+      detailed: ids(d).map((entry) => ({
+        v: byId.get(entry.slice(2))!,
+        near: entry[0] === "n",
+      })),
+      collision: ids(c).map((id) => byId.get(id)!),
+      distant: ids(f).map((id) => byId.get(id)!),
+    };
+  }, [layout, values]);
   return (
     <>
-      {detailed.map(({ v, distance }) => (
-        <MemoParkedVehicle key={v.id} vehicle={v} near={distance < 18} />
+      {detailed.map(({ v, near }) => (
+        <MemoParkedVehicle key={v.id} vehicle={v} near={near} />
       ))}
-      {visible
-        .filter((item) => item.distance < 90 && !detailedIds.has(item.v.id))
-        .map(({ v }) => (
-          <MemoParkedVehicle
-            key={`collision-${v.id}`}
-            vehicle={v}
-            collisionOnly
-          />
-        ))}
+      {collision.map((v) => (
+        <MemoParkedVehicle
+          key={`collision-${v.id}`}
+          vehicle={v}
+          collisionOnly
+        />
+      ))}
       <DistantFleet vehicles={distant} />
     </>
   );
 }
 const MemoParkedVehicle = memo(ParkedVehicle);
+
+/**
+ * The fleet's draw layout from where the player is, as one string, so it can
+ * be compared: the detailed rides (nearest first, the nearest 24 inside 70 m,
+ * with "n" for the ones close enough for full wheels), then the collision-only
+ * rides inside 90 m, then the distant ones inside 240 m. Only membership
+ * matters past the detailed list, so those two are sorted by id and walking
+ * past rides that only swap places in the distance order changes nothing.
+ */
+export function fleetLayoutKey(
+  vehicles: readonly FleetVehicle[],
+  player: { x: number; z: number },
+): string {
+  const visible = vehicles
+    .map((v) => {
+      const at = trailerTransforms.get(v.id)?.position ?? v.position;
+      return { v, distance: Math.hypot(at.x - player.x, at.z - player.z) };
+    })
+    .filter((item) => item.distance < 240)
+    .sort((a, b) => a.distance - b.distance);
+  const detailed = visible.filter((item) => item.distance < 70).slice(0, 24);
+  const detailedIds = new Set(detailed.map((item) => item.v.id));
+  const rest = visible.filter((item) => !detailedIds.has(item.v.id));
+  const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return [
+    detailed.map((item) => `${item.distance < 18 ? "n" : "f"}:${item.v.id}`).join("\t"),
+    rest.filter((item) => item.distance < 90).map((item) => item.v.id).sort(byId).join("\t"),
+    rest.map((item) => item.v.id).sort(byId).join("\t"),
+  ].join("\n");
+}
 
 /** Every owned ride remains visible, with bounded full models around the player. */
 function DistantFleet({ vehicles }: { vehicles: FleetVehicle[] }) {

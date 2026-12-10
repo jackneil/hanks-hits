@@ -13,7 +13,7 @@
 import { SummonRuntime } from "./SummonRuntime";
 import { Underwater } from "./Underwater";
 import { AutopilotRuntime } from "./AutopilotRuntime";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Physics } from "@react-three/rapier";
 
 import { useFourWheeler3dStore } from "../lib/store";
@@ -22,7 +22,8 @@ import type { GameControls } from "../hooks/useControls";
 import { readDevParams } from "../lib/devParams";
 import { heightAt } from "../lib/terrain";
 import { useTimeOfDay } from "../hooks/useTimeOfDay";
-import type { Weather } from "../lib/dayNight";
+import { nightFactor, type Weather } from "../lib/dayNight";
+import type { FleetVehicle } from "../lib/adventureTypes";
 
 import { ChunkStreamer } from "./ChunkStreamer";
 import { Vehicle } from "./Vehicle";
@@ -94,19 +95,139 @@ export type WorldProps = {
   held?: boolean;
 };
 
-export function World({ controls, onSpeed, held = false }: WorldProps) {
-  // The live session clock, not the saved one. See lib/store.ts.
+/**
+ * World itself must not re-render often: every child below it would render
+ * again too (the whole scene). The clock ticks every second and the active
+ * ride's save entry changes every couple of seconds while driving (fuel,
+ * position), so those are read by the small slots below, each standing where
+ * its child used to stand, and only that child re-renders.
+ */
+
+/** Renders its child with the live session clock (not the saved one; see lib/store.ts). */
+function Clocked({ children }: { children: (timeOfDay: number) => ReactNode }) {
   const timeOfDay = useFourWheeler3dStore((state) => state.clock);
+  return children(timeOfDay);
+}
+
+/**
+ * For parts that read the clock only through nightFactor(timeOfDay) (the
+ * buildings and the Bucky's lights): they re-render when the night factor
+ * changes, at dusk and dawn, not every game minute. Their output is the same
+ * for any clock with the same night factor. A part that uses the time for
+ * anything else belongs in Clocked.
+ */
+function NightClocked({ children }: { children: (timeOfDay: number) => ReactNode }) {
+  useFourWheeler3dStore((state) => nightFactor(state.clock));
+  return children(useFourWheeler3dStore.getState().clock);
+}
+
+/** Renders its child with the snow on the ground (it changes every tick while snowing). */
+function Snowy({ children }: { children: (snowLevel: number) => ReactNode }) {
+  const snowLevel = useFourWheeler3dStore((state) => state.snowLevel);
+  return children(snowLevel);
+}
+
+/** The ride the player is in, from the save. */
+function useActiveRide(): FleetVehicle | null {
+  return useFourWheeler3dStore((s) => {
+    const id = s.progress.adventure.activeVehicleId;
+    return id ? (s.progress.adventure.fleet[id] ?? null) : null;
+  });
+}
+
+/** Tanks and army rides, or any other land ride, while driving. */
+function LandRideSlot({
+  controls,
+  onSpeed,
+  onAir,
+  spawn,
+}: {
+  controls: GameControls;
+  onSpeed: (metersPerSecond: number) => void;
+  onAir: (seconds: number) => void;
+  spawn: [number, number, number];
+}) {
+  const mode = useFourWheeler3dStore((s) => s.mode);
+  const active = useActiveRide();
+  if (mode !== "vehicle" || !active) return null;
+  return isMilitaryType(active.type) ? (
+    <ArmyRide
+      key={active.id}
+      vehicle={active}
+      controls={controls}
+      onSpeed={onSpeed}
+    />
+  ) : (
+    <Vehicle
+      key={active.id}
+      id={tuningFor(active.type).id}
+      spawn={
+        active.position.y
+          ? [active.position.x, active.position.y, active.position.z]
+          : spawn
+      }
+      heading={active.heading}
+      speedUpgrade={active.speedUpgrade}
+      getControls={controls.getControlValues}
+      takeOneShot={controls.takeOneShot}
+      onSpeed={onSpeed}
+      onAir={onAir}
+    />
+  );
+}
+
+/** A boat or an aircraft while riding it. */
+function TransportSlot({
+  controls,
+  onSpeed,
+}: {
+  controls: GameControls;
+  onSpeed: (metersPerSecond: number) => void;
+}) {
+  const mode = useFourWheeler3dStore((s) => s.mode);
+  const active = useActiveRide();
+  if (!active || !["boat", "aircraft"].includes(mode)) return null;
+  return (
+    <Transport
+      // Remount on a mode change: a sea Roadster goes boat → air.
+      key={`${active.id}:${mode}`}
+      vehicle={active}
+      controls={controls}
+      onSpeed={onSpeed}
+    />
+  );
+}
+
+/** The chase camera, tuned for the ride you are in. */
+function CameraSlot({
+  takeOneShot,
+  landing,
+}: {
+  takeOneShot: GameControls["takeOneShot"];
+  landing: MutableRefObject<LandingReport>;
+}) {
+  // Only the type matters here, so a fuel or position save does not re-render it.
+  const id = useFourWheeler3dStore((s) => {
+    const active = s.progress.adventure.activeVehicleId
+      ? s.progress.adventure.fleet[s.progress.adventure.activeVehicleId]
+      : null;
+    return (
+      active && isMilitaryType(active.type)
+        ? armyCameraId(active.type)
+        : active && !isAirVehicle(active.type) && !isWaterVehicle(active.type)
+          ? tuningFor(active.type).id
+          : "foot"
+    ) as VehicleId;
+  });
+  return <ChaseCamera id={id} takeOneShot={takeOneShot} landing={landing} />;
+}
+
+export function World({ controls, onSpeed, held = false }: WorldProps) {
   const weather = useFourWheeler3dStore(
     (state) => state.progress.weather,
   ) as Weather;
-  const snowLevel = useFourWheeler3dStore((state) => state.snowLevel);
   const mode = useFourWheeler3dStore((s) => s.mode);
   const inSpace = mode === "space" || mode === "planet";
-  const adventure = useFourWheeler3dStore((s) => s.progress.adventure);
-  const active = adventure.activeVehicleId
-    ? adventure.fleet[adventure.activeVehicleId]
-    : null;
   const paused = useFourWheeler3dStore((s) => s.isPaused || !s.hasStarted);
   const panel = useAdventureSession((s) => s.panel);
 
@@ -138,9 +259,9 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
     <>
       {!inSpace && (
         <>
-          <GameSky timeOfDay={timeOfDay} weather={weather} />
-          <OutdoorEnvironment timeOfDay={timeOfDay} />
-          <WeatherEffects weather={weather} snowLevel={snowLevel} />
+          <Clocked>{(timeOfDay) => <GameSky timeOfDay={timeOfDay} weather={weather} />}</Clocked>
+          <Clocked>{(timeOfDay) => <OutdoorEnvironment timeOfDay={timeOfDay} />}</Clocked>
+          <Snowy>{(snowLevel) => <WeatherEffects weather={weather} snowLevel={snowLevel} />}</Snowy>
           <Roads />
           <DeliveryVisuals />
           <Water />
@@ -150,12 +271,12 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
       <Physics gravity={[0, -9.81, 0]} paused={paused || !!panel || held}>
         {!inSpace && (
           <>
-            <Buildings timeOfDay={timeOfDay} />
+            <NightClocked>{(timeOfDay) => <Buildings timeOfDay={timeOfDay} />}</NightClocked>
             {/* Bucky's travel center on the northwest road (lib/buckys.ts). */}
-            <Buckys timeOfDay={timeOfDay} />
+            <NightClocked>{(timeOfDay) => <Buckys timeOfDay={timeOfDay} />}</NightClocked>
             {/* The camo Bucky's on the army base lot (lib/armyBase.ts ARMY_BUCKYS). */}
-            <ArmyBuckys timeOfDay={timeOfDay} />
-            <MiniBuckys timeOfDay={timeOfDay} />
+            <NightClocked>{(timeOfDay) => <ArmyBuckys timeOfDay={timeOfDay} />}</NightClocked>
+            <NightClocked>{(timeOfDay) => <MiniBuckys timeOfDay={timeOfDay} />}</NightClocked>
             <BuckysPumps />
             {/* The Tesla Roadster's O key for its thrusters. */}
             <RoadsterKeys />
@@ -191,31 +312,12 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
             <ChunkStreamer />
             <Fleet />
             {/* Tanks, army trucks, army aircraft and turrets (components/army). */}
-            {mode === "vehicle" && active && isMilitaryType(active.type) && (
-              <ArmyRide
-                key={active.id}
-                vehicle={active}
-                controls={controls}
-                onSpeed={onSpeed}
-              />
-            )}
-            {mode === "vehicle" && active && !isMilitaryType(active.type) && (
-              <Vehicle
-                key={active.id}
-                id={tuningFor(active.type).id}
-                spawn={
-                  active.position.y
-                    ? [active.position.x, active.position.y, active.position.z]
-                    : spawn
-                }
-                heading={active.heading}
-                speedUpgrade={active.speedUpgrade}
-                getControls={controls.getControlValues}
-                takeOneShot={controls.takeOneShot}
-                onSpeed={onSpeed}
-                onAir={handleAir}
-              />
-            )}
+            <LandRideSlot
+              controls={controls}
+              onSpeed={onSpeed}
+              onAir={handleAir}
+              spawn={spawn}
+            />
             {![
               "vehicle",
               "boat",
@@ -224,15 +326,7 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
               "space",
               "planet",
             ].includes(mode) && <Player controls={controls} />}
-            {active && ["boat", "aircraft"].includes(mode) && (
-              <Transport
-                // Remount on a mode change: a sea Roadster goes boat → air.
-                key={`${active.id}:${mode}`}
-                vehicle={active}
-                controls={controls}
-                onSpeed={onSpeed}
-              />
-            )}
+            <TransportSlot controls={controls} onSpeed={onSpeed} />
             <TransportActions />
             <Dog />
             <Hunting />
@@ -250,19 +344,7 @@ export function World({ controls, onSpeed, held = false }: WorldProps) {
             <Effects />
             {/* The army base, shells and explosions, World War III. */}
             <ArmyWorld />
-            <ChaseCamera
-              id={
-                (active && isMilitaryType(active.type)
-                  ? armyCameraId(active.type)
-                  : active &&
-                      !isAirVehicle(active.type) &&
-                      !isWaterVehicle(active.type)
-                    ? tuningFor(active.type).id
-                    : "foot") as VehicleId
-              }
-              takeOneShot={controls.takeOneShot}
-              landing={landing}
-            />
+            <CameraSlot takeOneShot={controls.takeOneShot} landing={landing} />
             {/* After the camera, so the "+" aims where this frame looks. */}
             <CarryRuntime />
           </>

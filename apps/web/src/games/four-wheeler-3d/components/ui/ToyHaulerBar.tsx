@@ -16,13 +16,28 @@ export function ToyHaulerBar() {
   const mode = useFourWheeler3dStore((s) => s.mode);
   const panel = useAdventureSession((s) => s.panel);
   const scope = useAdventureSession((s) => s.scope);
-  // Rounded so the bar only re-renders when you move half a meter or so.
-  const px = useAdventureSession((s) => Math.round(s.playerSnapshot.x * 2) / 2);
-  const py = useAdventureSession((s) => Math.round(s.playerSnapshot.y * 2) / 2);
-  const pz = useAdventureSession((s) => Math.round(s.playerSnapshot.z * 2) / 2);
+  // Rounded to half a meter, as before; the bar subscribes to the answer
+  // (which hauler, and are you inside it), so it re-renders when that
+  // changes rather than every half meter you ride.
+  const nearKey = useAdventureSession((s) => {
+    const near = nearestHauler(
+      adventure,
+      {
+        x: Math.round(s.playerSnapshot.x * 2) / 2,
+        y: Math.round(s.playerSnapshot.y * 2) / 2,
+        z: Math.round(s.playerSnapshot.z * 2) / 2,
+      },
+      mode,
+    );
+    return near ? `${near.inside ? "in" : "out"}:${near.v.id}` : "";
+  });
   const vault = useToyHaulerVault((s) => s.vault);
   if (panel || scope || (mode !== "foot" && mode !== "vehicle")) return null;
-  const near = nearestHauler(adventure, { x: px, y: py, z: pz }, mode);
+  const nearId = nearKey.slice(nearKey.indexOf(":") + 1);
+  const near =
+    nearKey && Object.hasOwn(adventure.fleet, nearId)
+      ? { v: adventure.fleet[nearId], inside: nearKey.startsWith("in:") }
+      : null;
   if (!near || (near.inside && mode === "vehicle")) return null;
   const buttons = haulerButtons(near.v, vault[near.v.id]?.state ?? "closed", adventure.fleet, mode === "foot");
   return (
