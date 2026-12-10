@@ -33,13 +33,19 @@ import { attachDevHandle, devHandleEnabled } from "../lib/devParams";
 import { driveSurfaceAt, surfaceTraction } from "../lib/surface";
 import {
   createLean,
+  kickstandAngles,
+  kickstandLength,
+  KICKSTAND,
   leanFrequency,
   leanTarget,
   mudSinkDepth,
   stepLean,
+  withKickstand,
 } from "../lib/bodyLean";
+import { balanceBike, createBikeBalance, isTwoWheeler } from "../lib/bikeBalance";
 import {
   liftedTuning,
+  parkedPose,
   tuningFor,
   wheelRadiusAt,
   type VehicleId,
@@ -53,7 +59,6 @@ import {
   trailerSnap,
 } from "../lib/activitiesSession";
 import { remoteContactNear } from "../multiplayer/contact";
-import { BIKES } from "../lib/catalog";
 import { sounds } from "../lib/sounds";
 import { fuelTick, startFuel, stopFuel } from "../lib/fuelSession";
 import { fuelKindFor } from "../lib/fuel";
@@ -282,8 +287,13 @@ export function Vehicle({
       ? base
       : { ...base, maxSpeed: tuned * factor };
   }, [id, speedUpgrade, fitted]);
-  const twoWheels =
-    id === "moto" || id === "bike" || BIKES.some((b) => b[0] === id);
+  // Bikes balance on two wheels (lib/bikeBalance.ts) and lean into corners.
+  const twoWheels = isTwoWheeler(id);
+  // The body leans about the bottom of the chassis, where the springs meet it.
+  // A bike leans whole, wheels and all, about where its tires touch the ground.
+  const pivotY = twoWheels
+    ? -parkedPose(tuning).chassisY
+    : -tuning.chassis.height / 2;
   const massProperties = useMemo(() => chassisMassProperties(tuning), [tuning]);
   const { world, rapier } = useRapier();
   const { playerPos, playerQuat, playerSpeedRef } = useGameContext();
@@ -367,6 +377,10 @@ export function Vehicle({
   // Seconds spent spinning on the Mudfest hill's slick face (lib/hillWinch).
   const hillTry = useRef(0);
   const leanPivot = useRef<THREE.Group>(null);
+  // A bike's balance (lib/bikeBalance.ts) and its kickstand, 0 up to 1 down.
+  const balance = useRef(createBikeBalance());
+  const kickstand = useRef<THREE.Group>(null);
+  const standDown = useRef(0);
   // Deep water: whether the rider has been warned, and whether it is over.
   const water = useRef({ warned: false, drowned: false, badgeIn: 0 });
   const wheelSpin = useRef(0);
@@ -485,6 +499,8 @@ export function Vehicle({
     airborneFor.current = 0;
 
     upsideDownFor.current = 0;
+    balance.current.standing = -1;
+    balance.current.downFor = 0;
     readout.current.rightings += 1;
     // A hitched trailer drops into line behind the hitch the same moment.
     trailerSnap.pending = true;
@@ -605,8 +621,10 @@ export function Vehicle({
       chassis.setLinvel(zeroVector, true);
       chassis.setAngvel(zeroVector, true);
       driving.current.steerAngle = 0;
-      // A teleport drop is not a stunt.
+      // A teleport drop is not a stunt, nor a bike that is standing up.
       resetStuntPark();
+      balance.current.standing = -1;
+      balance.current.downFor = 0;
       motion.current.lateral = motion.current.longitudinal = 0;
       motion.current.lastSpeed = 0;
     }
@@ -870,6 +888,8 @@ export function Vehicle({
             }
           : controls,
     );
+    // On the Stunt Park's loop or wall-ride, which grip the ride themselves.
+    const stuntAssist = onGripFeature(position.x, position.y, position.z);
     // Automatic Park (lib/driving.ts parkHold): stopped with no gas, it holds
     // still on a slope; a winch or tow, NEUTRAL or the slick hill let it go.
     const held = parkHold({
@@ -880,7 +900,7 @@ export function Vehicle({
       sliding: onMudfestHill(position.x, position.z) && !mudRig.climbs,
       // Tipped up a half-pipe, bowl or wall-ride, or round the loop: no Park.
       upDot: parkUpDot(chassis),
-      stuntAssist: onGripFeature(position.x, position.y, position.z),
+      stuntAssist,
     });
     applyDriving(
       vehicle,
@@ -1137,6 +1157,24 @@ export function Vehicle({
     }
 
     vehicle.updateVehicle(dt);
+    // A bike stays up on its two wheels; one that really crashed (on its side
+    // or roof, stopped) stands itself back up a moment later.
+    if (twoWheels) {
+      const at = chassis.translation();
+      if (
+        balanceBike(chassis, vehicle, tuning, balance.current, {
+          dt,
+          ground: heightAt(at.x, at.z),
+          stuntAssist,
+        })
+      ) {
+        driving.current.steerAngle = 0;
+        motion.current.lateral = motion.current.longitudinal = 0;
+        upsideDownFor.current = 0;
+        readout.current.rightings += 1;
+        store.setHint("🔄 Back up on your wheels!");
+      }
+    }
   });
 
   useFrame((_, delta) => {
@@ -1211,6 +1249,19 @@ export function Vehicle({
         tuning,
         twoWheels,
       );
+      if (twoWheels) {
+        // Stopped with no gas: the kickstand comes down and the bike rests on it.
+        const parked =
+          Math.abs(speed) < 0.4 && fx.throttle === 0 && readout.current.wheels >= 2;
+        standDown.current +=
+          ((parked ? 1 : 0) - standDown.current) * Math.min(1, delta * (parked ? 4 : 10));
+        target.roll = withKickstand(target.roll, standDown.current);
+        const stand = kickstand.current;
+        if (stand) {
+          const a = kickstandAngles(standDown.current);
+          stand.rotation.set(a.x, 0, a.z);
+        }
+      }
       if (firstPerson) target.roll = target.pitch = 0;
       stepLean(lean.current, target, delta, leanFrequency(tuning));
       pivot.rotation.set(lean.current.pitch, 0, lean.current.roll);
@@ -1224,16 +1275,17 @@ export function Vehicle({
           )
         : 0;
     sink.current += (sinkTarget - sink.current) * Math.min(1, delta * 2.5);
-    if (pivot) pivot.position.y = -tuning.chassis.height / 2 - sink.current;
+    if (pivot) pivot.position.y = pivotY - sink.current;
     for (let i = 0; i < 4; i += 1) {
       const group = wheels.current[i];
       if (!group) continue;
       const mount = tuning.wheelPositions[i];
       const suspension =
         vehicle.wheelSuspensionLength(i) ?? tuning.suspension.restLength;
+      // A bike's wheels ride inside the leaning body, which already sinks.
       group.position.set(
         twoWheels ? 0 : mount[0],
-        mount[1] - suspension - sink.current,
+        mount[1] - suspension - (twoWheels ? 0 : sink.current),
         mount[2],
       );
       // Front wheels steer; a combine steers its back wheels the other way.
@@ -1254,8 +1306,29 @@ export function Vehicle({
   });
 
   const { length, width, height } = tuning.chassis;
-  // The body leans about the bottom of the chassis, where the springs meet it.
-  const pivotY = -height / 2;
+  // The drawn wheels: inside the leaning body on a bike, on the chassis otherwise.
+  const wheelModels = [0, 1, 2, 3].map((i) =>
+    twoWheels && i % 2 ? null : (
+      <group
+        key={i}
+        ref={(group) => {
+          wheels.current[i] = group;
+        }}
+        position={[
+          twoWheels ? 0 : tuning.wheelPositions[i][0],
+          tuning.wheelPositions[i][1] - tuning.suspension.restLength,
+          tuning.wheelPositions[i][2],
+        ]}
+      >
+        <WheelModel
+          radius={wheelRadiusAt(tuning, i)}
+          tread={treadFor(id, fitted.parts)}
+          rim={rimColorFor(id)}
+          mud={mud}
+        />
+      </group>
+    ),
+  );
 
   return (
     <>
@@ -1292,6 +1365,20 @@ export function Vehicle({
                 lightsEnabled={false}
                 rvId={rideIdLive}
               />
+              {twoWheels && wheelModels}
+              {twoWheels && (
+                // The kickstand, on the rider's left, hinged on the frame.
+                <group
+                  ref={kickstand}
+                  position={[KICKSTAND.x, pivotY + KICKSTAND.height, KICKSTAND.zShare * length]}
+                  rotation={[KICKSTAND.tucked, 0, 0]}
+                >
+                  <mesh position={[0, -kickstandLength() / 2, 0]} castShadow>
+                    <cylinderGeometry args={[0.012, 0.016, kickstandLength(), 6]} />
+                    <meshStandardMaterial color="#2a2c30" metalness={0.6} roughness={0.45} />
+                  </mesh>
+                </group>
+              )}
             </group>
           </group>
         </group>
@@ -1300,28 +1387,7 @@ export function Vehicle({
           <RoadsterJets chassisY={tuning.wheelRadius + tuning.suspension.restLength + height / 2} />
         )}
 
-        {[0, 1, 2, 3].map((i) =>
-          twoWheels && i % 2 ? null : (
-            <group
-              key={i}
-              ref={(group) => {
-                wheels.current[i] = group;
-              }}
-              position={[
-                twoWheels ? 0 : tuning.wheelPositions[i][0],
-                tuning.wheelPositions[i][1] - tuning.suspension.restLength,
-                tuning.wheelPositions[i][2],
-              ]}
-            >
-              <WheelModel
-                radius={wheelRadiusAt(tuning, i)}
-                tread={treadFor(id, fitted.parts)}
-                rim={rimColorFor(id)}
-                mud={mud}
-              />
-            </group>
-          ),
-        )}
+        {!twoWheels && wheelModels}
       </RigidBody>
     </>
   );
