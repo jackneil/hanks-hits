@@ -3,6 +3,7 @@ import type {
   AdventureProgress,
   PlotBuilding,
 } from "./adventureTypes";
+import { isVisitorRide, VISITOR_RIDE_HINT } from "./borrowedRides";
 import { LAND_PLOTS } from "./landmarks";
 import { LAND_SIZE_MULTIPLIERS, isLandVehicle, isTrailer } from "./catalog";
 import {
@@ -248,6 +249,8 @@ export function parkPropertyVehicle(
   if (!a.plots[id]?.owned || building?.type !== "garage" || !center || !door)
     return fail("There is no garage here.");
   if (!building.doorOpen) return fail("Open the garage door on foot first.");
+  // A friend's ride you are driving (multiplayer) parks anywhere but your garage.
+  if (vehicleId && isVisitorRide(vehicleId)) return fail(VISITOR_RIDE_HINT);
   if (
     mode !== "vehicle" ||
     !vehicle ||

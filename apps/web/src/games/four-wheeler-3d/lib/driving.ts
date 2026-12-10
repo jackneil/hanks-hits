@@ -516,6 +516,8 @@ export function lyingOnGround(centreY: number, ground: number, chassis: { width:
 
 /** A towing rig (or a motorhome) never gains more than this speed in one step (m/s). */
 export const SPIKE_SPEED_JUMP = 25;
+/** Touching another player's ride (multiplayer), a smaller one-step jump is already a shove too far. */
+export const CONTACT_SPEED_JUMP = 10;
 /** ...nor spins faster than this (rad/s): a real rig never does. */
 export const SPIKE_SPIN = 6;
 
@@ -529,12 +531,13 @@ export function clampSpike(
   prevLin: V3,
   lin: V3,
   ang: V3,
+  jumpLimit = SPIKE_SPEED_JUMP,
 ): { lin: V3 | null; ang: V3 | null } {
   const jump = Math.hypot(lin.x - prevLin.x, lin.y - prevLin.y, lin.z - prevLin.z);
   const spin = Math.hypot(ang.x, ang.y, ang.z);
   const k = spin > SPIKE_SPIN ? SPIKE_SPIN / spin : 1;
   return {
-    lin: jump > SPIKE_SPEED_JUMP ? { ...prevLin } : null,
+    lin: jump > jumpLimit ? { ...prevLin } : null,
     ang: k < 1 ? { x: ang.x * k, y: ang.y * k, z: ang.z * k } : null,
   };
 }

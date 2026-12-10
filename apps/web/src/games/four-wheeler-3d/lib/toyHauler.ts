@@ -23,6 +23,7 @@
  * Pure rules and geometry. components/ToyHauler*.tsx draws it, makes it solid
  * and runs the buttons; components/models/rvBodies.ts builds its shell.
  */
+import { isVisitorRide, VISITOR_RIDE_HINT } from "./borrowedRides";
 import { create } from "zustand";
 import type { AdventureProgress, FleetVehicle } from "./adventureTypes";
 import { tuningFor } from "./vehicles";
@@ -204,6 +205,8 @@ export function loadToyHauler(
     ride = a.fleet[rideId];
   const no = (message: string) => ({ adventure: a, message, ok: false });
   if (!hauler || !isToyHauler(hauler.type) || !ride || rideId === haulerId) return no("That can't go in the toy hauler.");
+  // A friend's ride you are driving (multiplayer) is theirs: it can't go in your trailer.
+  if (isVisitorRide(rideId) || isVisitorRide(haulerId)) return no(VISITOR_RIDE_HINT);
   if (Object.values(a.fleet).some((v) => v.cargo.includes(rideId))) return no("That ride is already loaded.");
   const why = cantLoad(a, hauler, ride.type);
   if (why) return no(why);

@@ -19,6 +19,7 @@
  * - In the inside view, a drag on the screen (one finger on a phone) turns
  *   your head round the cabin.
  */
+import { isRemoteCar, pressRemoteCar } from "../lib/remoteCars";
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useAdventureSession } from "../lib/adventureSession";
@@ -129,6 +130,9 @@ export function CarDoorRuntime() {
         const fleetId = payload.slice(0, cut),
           part = payload.slice(cut + 1);
         const v = store.progress.adventure.fleet[fleetId];
+        // Another player's ride (multiplayer): their doors, their seats (components/multiplayer/SharedCars.tsx).
+        if (!v && isRemoteCar(fleetId) && cut > 0 && acceptDoorPress(`${name}|${payload}`, performance.now()))
+          return pressRemoteCar(name === "cardoor:sit" ? "sit" : "toggle", fleetId, part);
         if (!v || cut < 1 || !acceptDoorPress(`${name}|${payload}`, performance.now())) return;
         if (name === "cardoor:sit") return sitDown(fleetId, part);
         const result = toggleCarPart(v, part, speedOf(v.id));

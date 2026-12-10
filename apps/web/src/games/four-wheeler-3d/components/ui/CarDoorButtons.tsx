@@ -13,6 +13,8 @@
  * Every press goes through "cardoor:*" or "seat:*" (components/CarDoorRuntime.tsx),
  * which folds a double tap into one press.
  */
+import { rideAlong } from "../../lib/rideAlong";
+import { withRemoteCars } from "../../lib/remoteCars";
 import { useAdventureSession } from "../../lib/adventureSession";
 import { useFourWheeler3dStore } from "../../lib/store";
 import {
@@ -142,7 +144,10 @@ export function CarDoorButtons() {
     );
   }
   if (mode !== "foot") return null;
-  const near = nearestCarPart(adventure, { x: px, z: pz });
+  // Riding along in a friend's ride: its seat buttons instead (components/multiplayer).
+  if (rideAlong.active) return null;
+  // Other players' rides too (multiplayer: lib/remoteCars.ts).
+  const near = nearestCarPart(withRemoteCars(adventure), { x: px, z: pz });
   if (!near) return null;
   const thing = partOf(near.spec, near.part);
   if (!thing) return null;

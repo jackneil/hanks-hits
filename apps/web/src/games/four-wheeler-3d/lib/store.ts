@@ -1,4 +1,5 @@
 import { bindPersistedStore } from "@/lib/owner-bound-progress";
+import { isVisitorRide } from "./borrowedRides";
 import { createOwnerPersistStorage } from "@/lib/owner-bound-progress/persistStorage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -29,6 +30,29 @@ import {
  * Everything that syncs to the cloud. The index signature keeps the type
  * compatible with AppProgressData, the same way monster-truck does it.
  */
+
+/**
+ * Your progress without a friend's ride you are driving right now
+ * (multiplayer, lib/borrowedRides.ts): it is theirs, so it never goes in your
+ * save, here or in the cloud. Saved while driving it, you wake up on foot.
+ */
+export function withoutVisitorRides(progress: FourWheeler3dProgress): FourWheeler3dProgress {
+  const a = progress.adventure;
+  const ids = Object.keys(a.fleet).filter(isVisitorRide);
+  if (!ids.length) return progress;
+  const fleet = { ...a.fleet };
+  for (const id of ids) delete fleet[id];
+  const onIt = a.activeVehicleId !== null && ids.includes(a.activeVehicleId);
+  return {
+    ...progress,
+    adventure: {
+      ...a,
+      fleet,
+      ...(onIt ? { activeVehicleId: null, rider: a.rider ? { ...a.rider, mode: "foot" as const } : a.rider } : {}),
+    },
+  };
+}
+
 export type FourWheeler3dProgress = {
   [key: string]: unknown;
   adventure: AdventureProgress;
@@ -264,7 +288,8 @@ export const useFourWheeler3dStore = create<
       progress: createDefaultProgress(),
       ...defaultSession,
 
-      getProgress: () => get().progress,
+      // A friend's ride you are driving (multiplayer) is never in your save.
+      getProgress: () => withoutVisitorRides(get().progress),
 
       setProgress: (data) => {
         resetActivitiesSession();
@@ -472,7 +497,7 @@ export const useFourWheeler3dStore = create<
       storage: createOwnerPersistStorage("four-wheeler-3d-game-state", "four-wheeler-3d"),
       skipHydration: true,
       name: "four-wheeler-3d-game-state",
-      partialize: (state) => markSaved({ progress: state.progress }),
+      partialize: (state) => markSaved({ progress: withoutVisitorRides(state.progress) }),
       // A save of the code before the sync-time fix first gets the real
       // time of its progress. The version stays, so that code still loads a
       // new save (shared/lib/untouchedProgress.ts).

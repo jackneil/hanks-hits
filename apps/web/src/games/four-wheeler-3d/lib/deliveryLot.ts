@@ -30,6 +30,27 @@ export function parkingSolidsNow(): readonly Box[] {
   return [...solidsSource(), ...PLAY_BOXES];
 }
 
+/**
+ * Multiplayer: the other players' rides (driven and parked) and the players
+ * on foot near you, as boxes. The multiplayer layer hands them over; alone it
+ * is empty. Every spot a bought ride is put in (the lot here, the airport,
+ * the Marina, RV Town, the army garage) stays clear of them too, so two
+ * players buying at the same store never get their rides stacked.
+ */
+let remoteSource: () => readonly Box[] = () => [];
+export function setRemoteOccupied(source: () => readonly Box[]) {
+  remoteSource = source;
+}
+export function remoteOccupiedNow(): readonly Box[] {
+  try {
+    return remoteSource();
+  } catch {
+    return [];
+  }
+}
+/** The same, as points (spot pickers that check a center against a slot). */
+export const remoteSpotsNow = () => remoteOccupiedNow().map((b) => ({ x: b.x, z: b.z, halfX: b.halfX, halfZ: b.halfZ }));
+
 /** Clear ground kept between two parked rides, meters. */
 export const LOT_GAP = 1;
 
@@ -76,7 +97,8 @@ export function boxesOverlap(a: Box, b: Box, gap = 0): boolean {
  * The first clear spot for a new ride (heading 0) on a lot that starts at
  * `origin`: rows of spots side by side, the nearest first, each row one
  * ride length further out. Clear means at least LOT_GAP from every parked
- * ride in the fleet and from every solid (buildings, doorways, displays).
+ * ride in the fleet, every other player's ride or person nearby
+ * (multiplayer), and every solid (buildings, doorways, displays).
  */
 export function lotSpot(
   fleet: readonly Pick<FleetVehicle, "type" | "position" | "heading" | "capacity">[],
@@ -88,7 +110,10 @@ export function lotSpot(
   const me = rideFootprint(type, capacity);
   const stepX = me.halfX * 2 + LOT_GAP,
     stepZ = me.halfZ * 2 + LOT_GAP;
-  const taken = fleet.filter((v) => Number.isFinite(v.position?.x) && Number.isFinite(v.position?.z)).map(rideBox);
+  const taken = [
+    ...fleet.filter((v) => Number.isFinite(v.position?.x) && Number.isFinite(v.position?.z)).map(rideBox),
+    ...remoteOccupiedNow(),
+  ];
   const clear = (x: number, z: number) => {
     const box = { x, z, ...me };
     return !taken.some((t) => boxesOverlap(box, t, LOT_GAP)) && !solids.some((s) => boxesOverlap(box, s, LOT_GAP));
