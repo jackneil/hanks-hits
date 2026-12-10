@@ -49,6 +49,7 @@ import {
 } from "./armyBase";
 import { borrowedFleetId } from "./sceneryRides";
 import { dockSlotFor } from "./marina";
+import { remoteSpotsNow } from "./deliveryLot";
 
 const fail = (message: string): TransactionResult => ({ ok: false, message });
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
@@ -125,7 +126,11 @@ export function garageSlot(
   except?: string,
 ): { x: number; z: number; heading: number } {
   const slots = hangarRide(type) ? HANGAR_SPOTS : GARAGE_ROOMS;
-  const others = Object.values(a.fleet).filter((o) => o.id !== except);
+  // Your rides, and other players' rides there (multiplayer), keep a room.
+  const others = [
+    ...Object.values(a.fleet).filter((o) => o.id !== except),
+    ...remoteSpotsNow().map((b) => ({ position: b })),
+  ];
   const free = slots.find((s) => others.every((o) => Math.hypot(o.position.x - s.x, o.position.z - s.z) > 1));
   return free ?? { x: ARMY_VAULT.x, z: ARMY_VAULT.z, heading: 0 };
 }

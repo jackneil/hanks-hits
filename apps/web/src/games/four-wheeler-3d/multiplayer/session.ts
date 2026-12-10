@@ -13,6 +13,7 @@ import {
   QUICK_CHAT,
   type ClientMessage,
   type EmoteId,
+  type FleetEntry,
   type PublicPlayer,
   type QuickChatId,
   type RefusalCode,
@@ -43,7 +44,9 @@ export type MultiplayerState = {
   myId: string | null;
   nickname: string;
   error: RefusalCode | "offline" | "ended" | null;
-  roster: Record<string, PublicPlayer>;
+  roster: Record<string, PublicPlayer & { m?: string }>;
+  /** Each other player's shared parked rides (and a trailer they tow). */
+  fleets: Record<string, FleetEntry[]>;
   muted: Record<string, true>;
   /** Players you reported: hidden and muted for you, for this session. Nothing is sent or logged. */
   reported: Record<string, true>;
@@ -62,7 +65,7 @@ export type MultiplayerState = {
 
 const initial: Omit<MultiplayerState, "nickname"> = {
   status: "off", how: null, room: null, pin: null, freeChat: false, myId: null, error: null,
-  roster: {}, muted: {}, reported: {}, chat: [], bubbles: {}, bonk: null, alert: null, host: null, locked: false, canRemove: false,
+  roster: {}, fleets: {}, muted: {}, reported: {}, chat: [], bubbles: {}, bonk: null, alert: null, host: null, locked: false, canRemove: false,
 };
 
 export const useMultiplayerStore = create<MultiplayerState>()(() => ({ ...initial, nickname: suggestNickname() }));
@@ -159,6 +162,10 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
     case "room":
       useMultiplayerStore.setState({ host: msg.host, locked: msg.locked, canRemove: msg.remove });
       return;
+    case "F":
+      if (msg.id === state.myId || state.reported[msg.id] || !state.roster[msg.id]) return;
+      useMultiplayerStore.setState((s) => ({ fleets: { ...s.fleets, [msg.id]: msg.f } }));
+      return;
     case "add":
       useMultiplayerStore.setState((s) => ({ roster: { ...s.roster, [msg.p.id]: msg.p } }));
       return;
@@ -169,7 +176,9 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
         delete roster[msg.id];
         const bubbles = { ...s.bubbles };
         delete bubbles[msg.id];
-        return { roster, bubbles };
+        const fleets = { ...s.fleets };
+        delete fleets[msg.id];
+        return { roster, bubbles, fleets };
       });
       return;
     }
@@ -182,8 +191,8 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
         if (!buffer) remoteBuffers.set(p.id, (buffer = new SnapshotBuffer()));
         buffer.push({ at: now, x: p.x, y: p.y, z: p.z, h: p.h, v: p.v, a: p.a });
         const known = roster[p.id];
-        if (known && (known.r !== p.r || known.p !== p.p)) {
-          roster[p.id] = { ...known, r: p.r, p: p.p };
+        if (known && (known.r !== p.r || known.p !== p.p || known.m !== p.m)) {
+          roster[p.id] = { ...known, r: p.r, p: p.p, m: p.m };
           changed = true;
         }
       }
@@ -316,7 +325,7 @@ function lost() {
     return;
   }
   const delay = Math.min(8000, 600 * 2 ** retries++) + Math.random() * 300;
-  useMultiplayerStore.setState({ status: "connecting", roster: wasIn ? {} : useMultiplayerStore.getState().roster });
+  useMultiplayerStore.setState({ status: "connecting", roster: wasIn ? {} : useMultiplayerStore.getState().roster, fleets: wasIn ? {} : useMultiplayerStore.getState().fleets });
   retryTimer = setTimeout(() => void open(), delay);
 }
 

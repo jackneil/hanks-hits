@@ -22,7 +22,9 @@
 import { randomBytes, randomInt } from "node:crypto";
 import {
   clampBump,
+  clampFleetEntry,
   clampState,
+  type FleetEntry,
   LIMITS,
   stateChanged,
   parseClientMessage,
@@ -67,6 +69,9 @@ type Member = {
   r: RideType;
   p: string;
   state: PlayerState | null;
+  /** Parked rides this player shares with the room (and when they last sent them). */
+  fleet: FleetEntry[];
+  lastFleet: number;
   /** The pose before `state`, for the bump check. */
   prevState: PlayerState | null;
   /** The pose each other member last got from us (delta snapshots). */
@@ -193,7 +198,7 @@ export class PlayHub {
     while (this.members.has(id)) id = this.playerId();
     const now = this.now();
     this.members.set(id, {
-      id, conn, ip, room: null, name: "", r: "foot", p: "#e0241f", state: null, prevState: null, needsFull: true,
+      id, conn, ip, room: null, name: "", r: "foot", p: "#e0241f", state: null, prevState: null, needsFull: true, fleet: [], lastFleet: -Infinity,
       connectedAt: now, lifeMs: this.limits.socketLifeMs * (0.9 + Math.random() * 0.2), joinedAt: 0, back: null, backWith: null, tokens: this.limits.messageBurst, tokensAt: now, strikes: [],
       lastState: -Infinity, lastChat: -Infinity, lastEmote: -Infinity, lastHorn: -Infinity,
       lastBump: -Infinity, lastBumped: -Infinity, pinFailures: 0, pinWaiting: false, digits: [],
@@ -248,11 +253,21 @@ export class PlayHub {
         m.p = msg.p.toLowerCase();
         const wasHidden = m.state?.a === "hidden";
         m.prevState = m.state;
-        m.state = { id: m.id, ...clampState(msg), a: msg.a as Anim, r: m.r, p: m.p };
+        m.state = { id: m.id, ...clampState(msg), a: msg.a as Anim, r: m.r, p: m.p, ...(msg.m ? { m: msg.m } : {}) };
         // Back from hiding: this player gets everyone's pose again.
         if (wasHidden && m.state.a !== "hidden") m.needsFull = true;
         room.dirty = true;
         return;
+      }
+      case "f": {
+        if (now - m.lastFleet < this.limits.fleetMs) return;
+        m.lastFleet = now;
+        const fleet = msg.f.map(clampFleetEntry);
+        // Keys are per player and must not repeat.
+        if (new Set(fleet.map((e) => e.k)).size !== fleet.length) return;
+        if (JSON.stringify(fleet) === JSON.stringify(m.fleet)) return;
+        m.fleet = fleet;
+        return this.broadcastSeeing(room, { t: "F", id: m.id, f: fleet }, m.id);
       }
       case "e":
         if (hidden || now - m.lastEmote < this.limits.emoteMs) return;
@@ -325,6 +340,9 @@ export class PlayHub {
           member.needsFull = false;
           const others = all.filter((st) => st.a !== "hidden" || st.id === member.id);
           if (others.length) member.conn.send(JSON.stringify({ t: "w", s: others } satisfies ServerMessage));
+          // Everyone's parked rides too (a newcomer, or back from hiding).
+          for (const other of room.members.values())
+            if (other !== member && other.fleet.length) this.sendTo(member, { t: "F", id: other.id, f: other.fleet });
         } else if (deltaFrame) member.conn.send(deltaFrame);
       }
     }
@@ -635,6 +653,7 @@ export class PlayHub {
     m.room = null;
     m.state = null;
     m.prevState = null;
+    m.fleet = [];
     this.broadcast(room, { t: "rm", id: m.id });
     if (m.back !== null && m.back === room.hostBack) room.makerLeftAt = this.now();
     if (room.host === m.id) {
@@ -667,6 +686,13 @@ export class PlayHub {
 
   private sendTo(m: Member, msg: ServerMessage) {
     m.conn.send(JSON.stringify(msg));
+  }
+
+  /** To everyone in the room who is in the world (a hidden player sees no one's things). */
+  private broadcastSeeing(room: Room, msg: ServerMessage, except?: string) {
+    const frame = JSON.stringify(msg);
+    for (const member of room.members.values())
+      if (member.id !== except && member.state?.a !== "hidden" && !member.needsFull) member.conn.send(frame);
   }
 
   private broadcast(room: Room, msg: ServerMessage, except?: string) {

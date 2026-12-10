@@ -18,7 +18,7 @@ export const PLAY_PROTOCOL = "hh-play";
 /** Hard limits. The design doc explains each number. */
 export const LIMITS = {
   /** Largest inbound frame, bytes. A 120 character emoji chat fits easily. */
-  maxPayload: 1024,
+  maxPayload: 1536,
   /** Players in one PIN room. */
   friendsRoomSize: 8,
   /** Players in one "Play with everybody" shard. */
@@ -91,6 +91,10 @@ export const LIMITS = {
   socketsPerTicket: 2,
   /** One player can be bumped at most this often, by anyone, ms. */
   bumpTargetMs: 1500,
+  /** Parked and towed rides a player shares with the room (nearest first). */
+  fleetShared: 8,
+  /** One fleet update per this many ms (they change slowly; a towed trailer moves). */
+  fleetMs: 400,
   /** Blocked chat lines in this window... */
   chatStrikeWindowMs: 5 * 60_000,
   /** ...this many of them pause that player's typed chat... */
@@ -178,11 +182,28 @@ const RIDE_SET: ReadonlySet<string> = new Set(RIDE_TYPES);
 export const isRideType = (value: string): value is RideType => RIDE_SET.has(value);
 
 const finite = z.number().finite();
+
 const paint = z.string().regex(/^#[0-9a-f]{6}$/i);
 const ride = z.string().max(24).refine(isRideType);
 const pin = z.string().regex(/^\d{6}$/);
 const name = z.string().min(1).max(64); // the text filter enforces the real limit
 const playerId = z.string().regex(/^[a-z0-9]{10}$/);
+/** A store model id (lib/farmModels.ts) or a parked ride's type: plain ids only. */
+const MODEL_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** A parked ride's short key, per player (the game maps it to its fleet id; nothing else leaves). */
+const FLEET_KEY_RE = /^[a-z0-9]{1,6}$/;
+const fleetEntry = z.object({
+  k: z.string().regex(FLEET_KEY_RE),
+  // Any ride, trailer, implement or camper type. The browser draws types it
+  // knows; anything else shows as a plain box (never invisible).
+  r: z.string().regex(MODEL_RE),
+  p: paint,
+  m: z.string().regex(MODEL_RE).optional(),
+  x: finite, y: finite, z: finite, h: finite,
+  // 1 while it is hitched and moving behind the player's ride.
+  t: z.literal(1).optional(),
+}).strict();
+export type FleetEntry = z.infer<typeof fleetEntry>;
 
 /** Everything a browser may send. `.strict()` drops unknown fields. */
 export const clientMessage = z.discriminatedUnion("t", [
@@ -195,8 +216,12 @@ export const clientMessage = z.discriminatedUnion("t", [
     t: z.literal("s"),
     x: finite, y: finite, z: finite, h: finite, v: finite,
     a: z.enum(ANIMS), r: ride, p: paint,
+    // A Farm Equipment store model on the ride (lib/farmModels.ts), so it looks right.
+    m: z.string().regex(MODEL_RE).optional(),
   }).strict(),
   z.object({ t: z.literal("e"), e: z.enum(EMOTE_IDS) }).strict(),
+  // Your parked rides nearby and a towed trailer, so others see them, bump into them and never get a new ride parked on them.
+  z.object({ t: z.literal("f"), f: z.array(fleetEntry).max(LIMITS.fleetShared) }).strict(),
   z.object({ t: z.literal("h") }).strict(),
   z.object({ t: z.literal("c"), text: z.string().min(1).max(LIMITS.chatChars * 2) }).strict(),
   z.object({ t: z.literal("q"), q: z.enum(QUICK_CHAT_IDS) }).strict(),
@@ -209,7 +234,7 @@ export type ClientMessage = z.infer<typeof clientMessage>;
 
 /** A player as everyone else sees them. Nothing else about them exists here. */
 export type PublicPlayer = { id: string; name: string; r: RideType; p: string };
-export type PlayerState = { id: string; x: number; y: number; z: number; h: number; v: number; a: Anim; r: RideType; p: string };
+export type PlayerState = { id: string; x: number; y: number; z: number; h: number; v: number; a: Anim; r: RideType; p: string; m?: string };
 
 export type RoomKind = "friends" | "everybody";
 export type RefusalCode =
@@ -232,6 +257,7 @@ export type ServerMessage =
   | { t: "add"; p: PublicPlayer }
   | { t: "rm"; id: string }
   | { t: "w"; s: PlayerState[] }
+  | { t: "F"; id: string; f: FleetEntry[] }
   | { t: "e"; id: string; e: EmoteId }
   | { t: "h"; id: string }
   | { t: "c"; id: string; text: string }
@@ -262,10 +288,16 @@ export function clampState(m: { x: number; y: number; z: number; h: number; v: n
   };
 }
 
+/** Keep a shared parked ride inside the world, like a pose. */
+export function clampFleetEntry(e: FleetEntry): FleetEntry {
+  const at = clampState({ ...e, v: 0 });
+  return { k: e.k, r: e.r, p: e.p.toLowerCase(), ...(e.m ? { m: e.m } : {}), x: at.x, y: at.y, z: at.z, h: at.h, ...(e.t ? { t: 1 as const } : {}) };
+}
+
 /** Did a pose change enough to be worth sending again? */
 export function stateChanged(a: Omit<PlayerState, "id">, b: Omit<PlayerState, "id"> | undefined): boolean {
   if (!b) return true;
-  return a.a !== b.a || a.r !== b.r || a.p !== b.p || Math.abs(a.x - b.x) >= 0.05 || Math.abs(a.y - b.y) >= 0.05 ||
+  return a.a !== b.a || a.r !== b.r || a.p !== b.p || a.m !== b.m || Math.abs(a.x - b.x) >= 0.05 || Math.abs(a.y - b.y) >= 0.05 ||
     Math.abs(a.z - b.z) >= 0.05 || Math.abs(wrapAngle(a.h - b.h)) >= 0.01 || Math.abs(a.v - b.v) >= 0.5;
 }
 

@@ -52,6 +52,7 @@ import {
   activitySurfaceFactorAt,
   trailerSnap,
 } from "../lib/activitiesSession";
+import { remoteContactNear } from "../multiplayer/contact";
 import { BIKES } from "../lib/catalog";
 import { sounds } from "../lib/sounds";
 import { fuelTick, startFuel, stopFuel } from "../lib/fuelSession";
@@ -981,8 +982,9 @@ export function Vehicle({
     // a bad contact can never launch it or set it spinning.
     {
       const lv = chassis.linvel();
+      // ...and any ride touching another player's (multiplayer/contact.ts).
       const rig =
-        Boolean(store.progress.adventure.fleet[rideId]?.hitch) || MOTORHOMES.has(id);
+        Boolean(store.progress.adventure.fleet[rideId]?.hitch) || MOTORHOMES.has(id) || remoteContactNear();
       if (rig && spikePrev.current.ok) {
         const fix = clampSpike(spikePrev.current, lv, chassis.angvel());
         if (fix.lin) chassis.setLinvel(fix.lin, true);

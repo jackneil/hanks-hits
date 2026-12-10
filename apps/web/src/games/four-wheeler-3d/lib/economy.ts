@@ -40,7 +40,7 @@ import { defaultPaintFor } from "./paint";
 import { buyPart, findPart, partFits, partPrice } from "./parts";
 import { repairCost, repaintCost, resaleValue } from "./condition";
 import { tuningFor } from "./vehicles";
-import { lotSpot, parkingSolidsNow } from "./deliveryLot";
+import { lotSpot, parkingSolidsNow, remoteSpotsNow } from "./deliveryLot";
 import { addSnack, isSnack, snackBagFull } from "./snacks";
 import { heightAt } from "./terrain";
 import {
@@ -183,12 +183,13 @@ export function waterDeliveryPosition(
   type?: string,
 ): AdventurePosition & { heading?: number } {
   if (a && type) {
-    const slot = dockSlotFor(
-      type,
-      Object.values(a.fleet)
+    const slot = dockSlotFor(type, [
+      ...Object.values(a.fleet)
         .filter((v) => isWaterVehicle(v.type))
         .map((v) => v.position),
-    );
+      // Other players' boats there (multiplayer).
+      ...remoteSpotsNow(),
+    ]);
     return { x: slot.x, y: 0, z: slot.z, heading: slot.heading };
   }
   const dx = player.x - LAKE.x,
@@ -214,7 +215,8 @@ export function aircraftParkingSpot(
   type: string,
 ): AdventurePosition {
   const home = AIRCRAFT_PADS[type] ?? AIRCRAFT_PADS.plane;
-  const others = Object.values(a.fleet);
+  // Your rides, and other players' (multiplayer), keep the pad.
+  const others = [...Object.values(a.fleet), ...remoteSpotsNow().map((b) => ({ position: b }))];
   for (let step = 0; step < 12; step++) {
     const x = home.x + (step % 2 ? -1 : 1) * Math.ceil(step / 2) * 10;
     if (
