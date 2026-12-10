@@ -390,7 +390,17 @@ function BuildingExterior({
 export function Properties() {
   const adventure = useFourWheeler3dStore((s) => s.progress.adventure),
     mode = useFourWheeler3dStore((s) => s.mode);
-  const position = useAdventureSession((s) => s.playerSnapshot);
+  // Which plots are near enough to draw. The snapshot is new ten times a
+  // second; this list only changes when a plot crosses the 460 m line, so
+  // the properties do not re-render on every step.
+  const nearPlots = useAdventureSession((s) =>
+    LAND_PLOTS.filter(
+      (p) =>
+        Math.hypot(p.x - s.playerSnapshot.x, p.z - s.playerSnapshot.z) < 460,
+    )
+      .map((p) => p.id)
+      .join(" "),
+  );
   // The land signs name the control: a phone has no E key.
   const isCoarse = useCoarsePointer();
   const useWord = isCoarse ? "Tap Use" : "Press E";
@@ -513,9 +523,7 @@ export function Properties() {
   if (["space", "planet", "interior"].includes(mode)) return null;
   return (
     <group name="purchased-properties">
-      {LAND_PLOTS.filter(
-        (p) => Math.hypot(p.x - position.x, p.z - position.z) < 460,
-      ).map((plot) => {
+      {LAND_PLOTS.filter((p) => nearPlots.split(" ").includes(p.id)).map((plot) => {
         const p = adventure.plots[plot.id],
           size = propertySize(adventure, plot.id);
         if (!p) return null;

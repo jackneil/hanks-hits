@@ -37,7 +37,11 @@ describe("private outfit text", () => {
     expect(screen.getByText("MY NAME")).toBeInTheDocument();
     expect(getContext).not.toHaveBeenCalled();
     expect(container.querySelector("canvas, mesh, meshStandardMaterial")).toBeNull();
-    expect(html).toHaveBeenCalledWith(expect.objectContaining({ transform: true, occlude: true, pointerEvents: "none", position: [0, 1, .15], rotation: [0, Math.PI, 0], distanceFactor: .24 * 400 / 512 }));
+    expect(html).toHaveBeenCalledWith(expect.objectContaining({ transform: true, pointerEvents: "none", position: [0, 1, .15], rotation: [0, Math.PI, 0], distanceFactor: .24 * 400 / 512 }));
+    // Raycast occlusion (never "blending"), through the cheap whole-scene occluder.
+    const { occlude } = html.mock.calls[0][0] as { occlude: { current: { name: string } }[] };
+    expect(occlude).toHaveLength(1);
+    expect(occlude[0].current.name).toBe("label-occluder");
   });
   it("creates no private HTML surface for an empty outfit", () => {
     useFourWheeler3dStore.setState({ progress: { ...initial.progress, adventure: { ...initial.progress.adventure, outfit: { ...initial.progress.adventure.outfit, text: "" } } } });

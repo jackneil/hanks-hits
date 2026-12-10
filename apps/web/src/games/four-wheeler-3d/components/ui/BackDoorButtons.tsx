@@ -13,7 +13,7 @@
  * which folds a double tap into one press.
  */
 import { rideAlong } from "../../lib/rideAlong";
-import { withRemoteCars } from "../../lib/remoteCars";
+import { remoteCarsNow, withRemoteCars } from "../../lib/remoteCars";
 import { useAdventureSession } from "../../lib/adventureSession";
 import { useFourWheeler3dStore } from "../../lib/store";
 import { backLabel, drivingBacks, isBackOpen, nearestBack, useBackDoors } from "../../lib/backDoors";
@@ -30,6 +30,12 @@ export function BackDoorButtons() {
   // Rounded so this only re-renders when you move half a meter or so.
   const px = useAdventureSession((s) => (mode === "foot" ? Math.round(s.playerSnapshot.x * 2) / 2 : 0));
   const pz = useAdventureSession((s) => (mode === "foot" ? Math.round(s.playerSnapshot.z * 2) / 2 : 0));
+  // Other players' rides and riding along live outside React (lib/remoteCars.ts,
+  // lib/rideAlong.ts). While either is in play, redraw with every player
+  // snapshot, as the HUD around these buttons used to make them do.
+  useAdventureSession((s) =>
+    rideAlong.active || Object.keys(remoteCarsNow()).length ? s.playerSnapshot : null,
+  );
   // Re-render when a back opens or shuts (and the toy hauler's vault).
   useBackDoors((s) => s.doors);
   useToyHaulerVault((s) => s.vault);
