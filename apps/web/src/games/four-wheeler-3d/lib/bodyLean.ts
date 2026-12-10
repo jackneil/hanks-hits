@@ -79,6 +79,57 @@ export function leanTarget(
   return { roll, pitch };
 }
 
+/**
+ * A stopped bike rests on its kickstand, leaning a little to the rider's left
+ * (+X), radians. Negative roll tips the top toward +X (see `leanTarget`).
+ */
+export const KICKSTAND_LEAN = -0.1;
+
+/**
+ * The kickstand, in meters from the ground under the bike: where it hinges on
+ * the frame (`x` out to the left, `height` up, `z` along the bike as a share
+ * of its length, behind the middle), how far its foot splays out and rakes
+ * back once down, and how far it folds back when tucked away.
+ */
+export const KICKSTAND = {
+  x: 0.08,
+  height: 0.3,
+  zShare: -0.08,
+  splay: 0.35,
+  rake: 0.2,
+  tucked: 1.45,
+} as const;
+
+/**
+ * How long the kickstand is, so its foot just touches flat ground when the
+ * bike leans KICKSTAND_LEAN onto it (the lean pivots on the tire patches).
+ */
+export function kickstandLength(lean = KICKSTAND_LEAN): number {
+  const { x, height, splay, rake } = KICKSTAND;
+  return (
+    (x * Math.sin(lean) + height * Math.cos(lean)) /
+    (Math.cos(splay) * Math.cos(rake) * Math.cos(lean) - Math.sin(splay) * Math.sin(lean))
+  );
+}
+
+/**
+ * The kickstand's hinge angles for `down` (0 tucked, 1 resting on it):
+ * rotation about X (fold back) and Z (splay out to the left).
+ */
+export function kickstandAngles(down: number): { x: number; z: number } {
+  const t = clamp(down, 0, 1);
+  return {
+    x: KICKSTAND.tucked + (KICKSTAND.rake - KICKSTAND.tucked) * t,
+    z: KICKSTAND.splay * t,
+  };
+}
+
+/** The lean target with the kickstand blended in (`down` 0..1). */
+export function withKickstand(roll: number, down: number): number {
+  const t = clamp(down, 0, 1);
+  return roll + (KICKSTAND_LEAN - roll) * t;
+}
+
 /** How bouncy the body is: a little overshoot, then it settles. */
 export const LEAN_DAMPING_RATIO = 0.6;
 
