@@ -816,21 +816,34 @@ describe("shared parked rides", () => {
     a.send({ t: "join", how: "new", ...me });
     b.send({ t: "join", how: "pin", pin: last(a.conn, "hi")!.pin!, ...me });
     // Both have had their first full update (a newcomer gets fleets with it).
+    a.send(state(0, 0));
     ctx.hub.tick();
     return { ...ctx, a, b };
   }
+  const synced = (c: { got: ServerMessage[] }) => c.got.flatMap((m) => (m.t === "Y" ? m.f : []));
 
-  it("relays a player's parked rides to the room, clamped, and only when they change", () => {
+  it("relays a player's parked rides to the room, and only when they change", () => {
     const { a, b, advance } = room();
-    a.send({ t: "f", f: [entry("1", 99999, { m: "deere-8r" }), entry("2", 10, { t: 1 })] });
+    a.send({ t: "f", f: [entry("1", 40, { m: "deere-8r" }), entry("2", 10, { t: 1 })] });
     const f = last(b.conn, "F")!;
     expect(f.id).toBe(a.id);
-    expect(f.f[0]).toMatchObject({ k: "1", x: 2100, p: "#aabbcc", m: "deere-8r" });
+    expect(f.f[0]).toMatchObject({ k: "1", x: 40, p: "#aabbcc", m: "deere-8r" });
     expect(f.f[1]).toMatchObject({ k: "2", t: 1 });
     expect(last(a.conn, "F")).toBeUndefined();
     advance(LIMITS.fleetMs);
-    a.send({ t: "f", f: [entry("1", 99999, { m: "deere-8r" }), entry("2", 10, { t: 1 })] });
+    a.send({ t: "f", f: [entry("1", 40, { m: "deere-8r" }), entry("2", 10, { t: 1 })] });
     expect(b.conn.got.filter((m) => m.t === "F")).toHaveLength(1);
+  });
+
+  it("keeps only rides near their owner (a towed one right behind), none before a pose", () => {
+    const { a, b, advance, join } = room();
+    a.send({ t: "f", f: [entry("1", 99999), entry("2", LIMITS.fleetReach - 5), entry("3", LIMITS.towReach + 5, { t: 1 }), entry("4", 3, { t: 1 })] });
+    expect(last(b.conn, "F")!.f.map((e) => e.k)).toEqual(["2", "4"]);
+    const c = join("1.0.0.9");
+    c.send({ t: "join", how: "pin", pin: last(a.conn, "hi")!.pin!, ...me });
+    advance(LIMITS.fleetMs);
+    c.send({ t: "f", f: [entry("1", 0)] });
+    expect(b.conn.got.filter((m) => m.t === "F" && m.id === c.id)).toHaveLength(0);
   });
 
   it("refuses too many, repeated keys, bad types and junk", () => {
@@ -855,7 +868,8 @@ describe("shared parked rides", () => {
     const c = join("1.0.0.3");
     c.send({ t: "join", how: "pin", pin: last(a.conn, "hi")!.pin!, ...me });
     hub.tick();
-    expect(last(c.conn, "F")).toMatchObject({ id: a.id, f: [{ k: "1" }] });
+    // One catch-up frame with everything.
+    expect(synced(c.conn)).toMatchObject([{ id: a.id, f: [{ k: "1" }] }]);
     b.send({ ...state(0, 0), a: "hidden" });
     hub.tick();
     const before = b.conn.got.filter((m) => m.t === "F").length;
@@ -865,7 +879,8 @@ describe("shared parked rides", () => {
   });
 
   it("relays the store model of the ride you are on", () => {
-    const { a, b, hub } = room();
+    const { a, b, hub, advance } = room();
+    advance(200);
     a.send({ ...state(0, 0), a: "ride", r: "tractor", m: "deere-8r" });
     hub.tick();
     expect(last(b.conn, "w")!.s.find((p) => p.id === a.id)).toMatchObject({ r: "tractor", m: "deere-8r" });
@@ -889,7 +904,7 @@ describe("privacy on the wire", () => {
     a.send({ t: "b", to: b.id, dx: 1, dz: 0, s: 0.4 });
     hub.tick();
     hub.disconnect(b.id);
-    const allowed = new Set(["t", "id", "room", "pin", "freeChat", "name", "players", "p", "r", "s", "x", "y", "z", "h", "v", "a", "e", "text", "q", "from", "dx", "dz", "code", "host", "locked", "back", "remove", "f", "k", "m", "t"]);
+    const allowed = new Set(["t", "id", "room", "pin", "freeChat", "name", "players", "p", "r", "s", "x", "y", "z", "h", "v", "a", "e", "text", "q", "from", "dx", "dz", "code", "host", "locked", "back", "remove", "f", "k", "m", "t", "c", "g"]);
     const walk = (value: unknown): void => {
       if (Array.isArray(value)) return value.forEach(walk);
       if (value && typeof value === "object")

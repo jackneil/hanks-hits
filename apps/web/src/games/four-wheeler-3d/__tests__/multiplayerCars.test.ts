@@ -10,6 +10,8 @@ import {
   freeSeatsOf,
   lentOut,
   mayDrive,
+  mayRide,
+  restSpot,
   parseRemoteRideId,
   remoteCarFleet,
   remoteRideId,
@@ -24,6 +26,7 @@ import { isVisitorRide, useLentRidesStore } from "../lib/borrowedRides";
 import { carDoorInteraction } from "../lib/carDoors";
 import { withRemoteCars, setRemoteCars } from "../lib/remoteCars";
 import { rideAtStop } from "../lib/fuelStops";
+import { loadToyHauler } from "../lib/toyHauler";
 import { defaultProgress, withoutVisitorRides } from "../lib/store";
 import { BUCKYS_SITE, atGasPump } from "../lib/buckys";
 
@@ -181,5 +184,43 @@ describe("a friend's ride is never yours", () => {
     useLentRidesStore.setState({ ids: { [mine]: true } });
     expect(canBoardFleetVehicle(p.adventure, mine)).toBe(false);
     expect(sellVehicle(p, mine).ok).toBe(false);
+  });
+});
+
+describe("review fixes", () => {
+  it("riding along needs the owner's OK in a game with everybody, not with friends", () => {
+    const ride = { o: A, k: "1" };
+    expect(mayRide("friends", {}, {}, B, ride)).toBe(true);
+    expect(mayRide("everybody", {}, {}, B, ride)).toBe(false);
+    expect(mayRide("everybody", {}, { [A]: ["1"] }, B, ride)).toBe(true);
+    expect(mayRide("everybody", { [A]: ["1"] }, {}, B, ride)).toBe(true);
+    expect(mayRide("everybody", {}, {}, A, ride)).toBe(true);
+    expect(freeSeatsOf("truck", {}, false, false)).toEqual([]);
+    expect(freeSeatsOf("truck", {}, true, false)).toEqual(["fl"]);
+  });
+
+  it("a friend can't leave your ride off the map, in a lake, in a building or in the sky", () => {
+    const world = {
+      offMap: (x: number, z: number) => Math.abs(x) > 1900 || Math.abs(z) > 1900,
+      ground: () => 3,
+      tooWet: (x: number) => x > 500 && x < 600,
+      inSolid: (x: number) => x > 100 && x < 110,
+    };
+    const parked = { x: 1, y: 3, z: 1, h: 0.2 };
+    expect(restSpot({ x: 50, y: 900, z: 5, h: 1 }, true, parked, world)).toEqual({ x: 50, y: 3, z: 5, h: 1, moved: true });
+    for (const at of [{ x: 2099, y: 3, z: 0, h: 0 }, { x: 550, y: 3, z: 0, h: 0 }, { x: 105, y: 3, z: 0, h: 0 }, { x: NaN, y: 3, z: 0, h: 0 }])
+      expect(restSpot(at, true, parked, world)).toEqual({ ...parked, moved: false });
+    // A boat may be left on the water.
+    expect(restSpot({ x: 550, y: 0, z: 0, h: 0 }, false, parked, world).moved).toBe(true);
+  });
+
+  it("a friend's ride can't go in your toy hauler", () => {
+    const a = createAdventureProgress();
+    const id = remoteRideId(A, "1");
+    a.fleet[id] = asFleetVehicle(id, { k: "1", r: "atv", p: "#1d4e89", x: 0, y: 0, z: 0, h: 0 });
+    a.fleet.hauler = { ...asFleetVehicle("hauler", { k: "2", r: "toyhauler", p: "#ffffff", x: 0, y: 0, z: 0, h: 0 }), id: "hauler" };
+    const r = loadToyHauler(a, "hauler", id);
+    expect(r.ok).toBe(false);
+    expect(r.adventure.fleet.hauler.cargo).toEqual([]);
   });
 });

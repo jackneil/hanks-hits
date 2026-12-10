@@ -312,9 +312,14 @@ function SharedCarButtons() {
         </button>
       )}
       {ui.lend && (
-        <button type="button" className="fw-mp-carbutton" aria-pressed={ui.lend.on} onClick={() => setLend(ui.lend!.k, !ui.lend!.on)}>
-          {ui.lend.on ? "🔑 Others can drive: ON" : "🔑 Let others drive"}
-        </button>
+        <>
+          <button type="button" className="fw-mp-carbutton" aria-pressed={ui.lend.ride} onClick={() => setLend(ui.lend!.k, !ui.lend!.ride, "ride")}>
+            {ui.lend.ride ? "💺 Others can ride: ON" : "💺 Let others ride"}
+          </button>
+          <button type="button" className="fw-mp-carbutton" aria-pressed={ui.lend.on} onClick={() => setLend(ui.lend!.k, !ui.lend!.on)}>
+            {ui.lend.on ? "🔑 Others can drive: ON" : "🔑 Let others drive"}
+          </button>
+        </>
       )}
     </div>
   );

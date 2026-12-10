@@ -39,8 +39,8 @@ function room(kind: "friends" | "everybody" = "friends", extra = 0) {
     players.push(p);
   }
   hub.tick();
-  A.send({ t: "f", f: [truckEntry("1")] });
   A.send(foot(-3, 0));
+  A.send({ t: "f", f: [truckEntry("1")] });
   for (const [i, p] of players.slice(1).entries()) p.send(foot(2.5, i));
   hub.tick();
   advance();
@@ -138,7 +138,7 @@ describe("driving a friend's car", () => {
     B.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT });
     expect(all(A.conn, "C")).toHaveLength(0);
     A.send({ t: "g", k: "1", on: true });
-    expect(last(B.conn, "G")).toEqual({ t: "G", id: A.id, k: ["1"] });
+    expect(last(B.conn, "G")).toEqual({ t: "G", id: A.id, k: ["1"], r: [] });
     advance();
     B.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT });
     expect(last(A.conn, "C")?.s).toEqual({ [DRIVER_SEAT]: B.id });
@@ -161,6 +161,7 @@ describe("driving a friend's car", () => {
     B.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT });
     advance();
     // B drives the truck far away; C beside the old spot can't sit in it there.
+    advance(3000);
     B.send({ t: "s", x: 200, y: 2, z: 0, h: 0, v: 0, a: "ride", r: "truck", p: "#1d4e89" });
     hub.tick();
     advance();
@@ -176,6 +177,7 @@ describe("driving a friend's car", () => {
   it("getting out leaves it where it stopped, for the owner's save too", () => {
     const { A, B, advance, hub } = room();
     B.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT });
+    advance(1000);
     B.send({ t: "s", x: 40, y: 2, z: 5, h: 1, v: 0, a: "ride", r: "truck", p: "#1d4e89" });
     hub.tick();
     advance();
@@ -189,16 +191,14 @@ describe("driving a friend's car", () => {
     expect(last(A.conn, "C")?.at).toEqual({ x: 40, y: 2, z: 5, h: 1 });
   });
 
-  it("the owner takes it back from close by: the visitor is out, the ride where it was", () => {
+  it("the owner takes it back from anywhere: the visitor is out, the ride where it was", () => {
     const { A, B, advance, hub } = room();
     B.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT });
+    advance(1000);
     B.send({ t: "s", x: 30, y: 2, z: 0, h: 0.5, v: 0, a: "ride", r: "truck", p: "#1d4e89" });
     hub.tick();
     advance();
-    // Too far first.
-    A.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT, take: 1 });
-    expect(last(A.conn, "C")?.s).toEqual({ [DRIVER_SEAT]: B.id });
-    A.send(foot(25, 0));
+    A.send(foot(-500, 0));
     hub.tick();
     advance();
     A.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT, take: 1 });
@@ -274,8 +274,11 @@ describe("doors", () => {
     const D = join("9.9.9.9");
     D.send({ t: "join", how: "pin", pin, ...me });
     hub.tick();
-    expect(last(D.conn, "C")).toEqual({ t: "C", o: A.id, k: "1", s: { rl: B.id } });
-    expect(last(D.conn, "D")).toEqual({ t: "D", o: A.id, k: "1", p: "rl", v: 1 });
+    // All of it in one catch-up frame.
+    const y = all(D.conn, "Y");
+    expect(y).toHaveLength(1);
+    expect(y[0].c).toEqual([{ o: A.id, k: "1", s: { rl: B.id }, d: ["rl"] }]);
+    expect(y[0].f.map((e) => e.id)).toEqual([A.id]);
   });
 });
 
@@ -296,5 +299,130 @@ describe("privacy", () => {
         expect(allowed.has(key), key).toBe(true);
         if (key === "s") for (const [sk, sv] of Object.entries(value as object)) expect(seat.test(sk) && /^[a-z0-9]{10}$/.test(String(sv))).toBe(true);
       }
+  });
+});
+
+describe("review fixes", () => {
+  it("everybody game: a stranger can't sit in your car until you say 'Let others ride'", () => {
+    const { A, B, advance } = room("everybody");
+    B.send({ t: "j", o: A.id, k: "1", s: "rl" });
+    expect(all(A.conn, "C")).toHaveLength(0);
+    A.send({ t: "g", k: "1", on: true, w: "ride" });
+    expect(last(B.conn, "G")).toEqual({ t: "G", id: A.id, k: [], r: ["1"] });
+    advance();
+    B.send({ t: "j", o: A.id, k: "1", s: "rl" });
+    expect(last(A.conn, "C")?.s).toEqual({ rl: B.id });
+    // Riding is not driving.
+    advance();
+    B.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT });
+    expect(last(A.conn, "C")?.s).toEqual({ rl: B.id });
+    // Saying no again puts them out.
+    advance();
+    A.send({ t: "g", k: "1", on: false, w: "ride" });
+    expect(last(B.conn, "C")?.s).toEqual({});
+  });
+
+  it("switching 'Let others drive' off stops the visitor where they are", () => {
+    const { A, B, advance, hub } = room("everybody");
+    A.send({ t: "g", k: "1", on: true });
+    advance();
+    B.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT });
+    advance(1000);
+    B.send({ t: "s", x: 20, y: 2, z: 0, h: 0, v: 0, a: "ride", r: "truck", p: "#1d4e89" });
+    hub.tick();
+    advance();
+    A.send({ t: "g", k: "1", on: false });
+    expect(last(B.conn, "C")).toEqual({ t: "C", o: A.id, k: "1", s: {}, at: { x: 20, y: 2, z: 0, h: 0 } });
+  });
+
+  it("asked to leave, a rider stays out of that ride for the game", () => {
+    const { A, B, advance } = room();
+    B.send({ t: "j", o: A.id, k: "1", s: "rl" });
+    advance();
+    A.send({ t: "x", k: "1" });
+    expect(last(A.conn, "C")?.s).toEqual({});
+    for (const s of ["rl", "rr", DRIVER_SEAT]) {
+      advance(200);
+      B.send({ t: "j", o: A.id, k: "1", s });
+    }
+    expect(last(A.conn, "C")?.s).toEqual({});
+  });
+
+  it("the owner on their ride holds the wheel, even before their seat arrives", () => {
+    const { A, B, hub, advance } = room();
+    advance(200);
+    A.send({ t: "s", x: 0, y: 2, z: 0, h: 0, v: 0, a: "ride", r: "truck", p: "#1d4e89", k: "1" });
+    hub.tick();
+    advance();
+    B.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT });
+    expect(all(A.conn, "C")).toHaveLength(0);
+    // Sitting in the back of it themselves, the wheel is free.
+    A.send({ t: "j", o: A.id, k: "1", s: "rl" });
+    advance();
+    B.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT });
+    expect(last(A.conn, "C")?.s).toEqual({ rl: A.id, [DRIVER_SEAT]: B.id });
+  });
+
+  it("a borrowed ride moves no faster than a ride can", () => {
+    const { A, B, hub, advance } = room();
+    B.send({ t: "j", o: A.id, k: "1", s: DRIVER_SEAT });
+    advance(100);
+    B.send({ t: "s", x: 2000, y: 2, z: 0, h: 0, v: 0, a: "ride", r: "truck", p: "#1d4e89" });
+    hub.tick();
+    const seen = last(A.conn, "w")!.s.find((p) => p.id === B.id)!;
+    // Not 2 km in a blink: at most a ride's top speed since the last pose.
+    expect(seen.x).toBeLessThan(60);
+  });
+
+  it("keeps a handful of cars per owner, drops cars that left their rides, and catches up in one small frame", () => {
+    const { A, hub, join, advance } = room("everybody");
+    // A rotates keys and opens every door it can, again and again.
+    for (let r = 0; r < 20; r++) {
+      advance(LIMITS.fleetMs);
+      const f = Array.from({ length: 8 }, (_, i) => ({ ...truckEntry((r * 8 + i).toString(36)), x: i * 0.5 - 3 }));
+      A.send({ t: "f", f });
+      for (const e of f)
+        for (const p of ["fl", "fr", "rl", "rr", "hood", "back"]) {
+          advance();
+          A.send({ t: "d", o: A.id, k: e.k, p, v: 1 });
+        }
+    }
+    const kid = join("7.7.7.7");
+    kid.send({ t: "join", how: "everybody", ...me });
+    kid.conn.got.length = 0;
+    hub.tick();
+    const frames = kid.conn.got;
+    expect(frames.length).toBeLessThanOrEqual(2);
+    const y = frames.find((m) => m.t === "Y") as Extract<ServerMessage, { t: "Y" }>;
+    expect(y.c.length).toBeLessThanOrEqual(LIMITS.carsPerOwner);
+    // Only the 8 rides A shares now.
+    expect(new Set(y.c.map((c) => c.k))).toEqual(new Set(y.f[0].f.map((e) => e.k)));
+    expect(JSON.stringify(frames).length).toBeLessThan(8 * 1024);
+  });
+
+  it("a slow phone that missed a beat gets poses again, not the whole world", () => {
+    let buffered = 0;
+    let now = 1_000_000;
+    const hub = new PlayHub({ publicFreeChat: true, now: () => now });
+    const make = (ip: string) => {
+      const conn: Fake = { got: [], send: (d) => void conn.got.push(JSON.parse(d)), close: () => {}, buffered: () => (ip === "2.2.2.2" ? buffered : 0) };
+      const id = hub.connect(conn, ip);
+      return { id, conn, send: (m: unknown) => hub.message(id, JSON.stringify(m)) };
+    };
+    const A = make("1.1.1.1"), slow = make("2.2.2.2");
+    A.send({ t: "join", how: "everybody", ...me });
+    slow.send({ t: "join", how: "everybody", ...me });
+    A.send(foot(0, 0));
+    A.send({ t: "f", f: [truckEntry("1")] });
+    hub.tick();
+    buffered = 70_000;
+    now += 200;
+    A.send(foot(1, 0));
+    hub.tick();
+    buffered = 0;
+    slow.conn.got.length = 0;
+    now += 200;
+    hub.tick();
+    expect(slow.conn.got.map((m) => m.t)).toEqual(["w"]);
   });
 });

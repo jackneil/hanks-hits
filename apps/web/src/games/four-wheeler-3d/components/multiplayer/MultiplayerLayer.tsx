@@ -62,6 +62,8 @@ import {
 const TAG_RANGE = 160;
 const HIDDEN_Y = -5000;
 const look = new THREE.Vector3();
+/** The fastest a remote body is swept through the world, m/s (faster jumps are put in place). */
+const MAX_REMOTE_SPEED = 90;
 /** Remote players you are still overlapping (being eased apart): no bumps with them yet. */
 const ghosts = new Set<string>();
 
@@ -447,7 +449,12 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
     if (solid.current) ghosts.delete(id);
     else ghosts.add(id);
     if (rb && rb.isEnabled() !== solid.current) rb.setEnabled(solid.current);
-    rb?.setNextKinematicTranslation({ x: pose.x, y: pose.y, z: pose.z });
+    // Never faster than a ride really goes: a jump (a lost packet, a teleport)
+    // is put in place at once instead of sweeping through you at 1000 km/h.
+    const was = rb?.translation();
+    if (rb && was && Math.hypot(pose.x - was.x, pose.y - was.y, pose.z - was.z) > MAX_REMOTE_SPEED * Math.max(dt, 1 / 120) + 0.5)
+      rb.setTranslation({ x: pose.x, y: pose.y, z: pose.z }, true);
+    else rb?.setNextKinematicTranslation({ x: pose.x, y: pose.y, z: pose.z });
     rb?.setNextKinematicRotation({ x: 0, y: Math.sin(pose.h / 2), z: 0, w: Math.cos(pose.h / 2) });
     remoteTargets.set(id, onFoot
       ? { x: pose.x, y: pose.y, z: pose.z, radius: 0.45, height: 1.8 }

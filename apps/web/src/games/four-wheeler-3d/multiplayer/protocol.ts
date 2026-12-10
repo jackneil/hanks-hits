@@ -101,8 +101,15 @@ export const LIMITS = {
   seatReach: 6,
   /** Open a door or trunk from this close to the car's middle. */
   doorReach: 8,
-  /** The owner can take their car back (or ask riders to leave) from this close. */
+  /** The owner can ask riders to leave from this close (taking the wheel back works from anywhere). */
   takeBackReach: 10,
+  /** Shared rides a player keeps in a room (8 parked, the one they ride, one lent out). */
+  carsPerOwner: 10,
+  /** A shared parked ride is this close to its owner, meters (a towed one much closer). */
+  fleetReach: 250,
+  towReach: 25,
+  /** Driving someone else's ride, a pose may move this fast at most, m/s (faster is cut back). */
+  borrowSpeed: 100,
   /** Blocked chat lines in this window... */
   chatStrikeWindowMs: 5 * 60_000,
   /** ...this many of them pause that player's typed chat... */
@@ -237,6 +244,8 @@ const CAR_PART_RE = /^(fl|fr|rl|rr|hood|trunk|back)$/;
 const SEAT_RE = /^(fl|fr|rl|rm|rr)$/;
 const pose = z.object({ x: finite, y: finite, z: finite, h: finite }).strict();
 export type CarPose = z.infer<typeof pose>;
+/** One shared car in a catch-up: who sits where, and which doors are open. */
+export type CarSync = { o: string; k: string; s: Record<string, string>; d?: string[] };
 
 /** Everything a browser may send. `.strict()` drops unknown fields. */
 export const clientMessage = z.discriminatedUnion("t", [
@@ -260,8 +269,8 @@ export const clientMessage = z.discriminatedUnion("t", [
   // Sit in a seat (null: get up). `at`: where the ride stopped, when its driver gets out.
   // `take`: the owner takes the driver's seat back.
   z.object({ t: z.literal("j"), o: playerId, k: z.string().regex(FLEET_KEY_RE), s: z.string().regex(SEAT_RE).nullable(), at: pose.optional(), take: z.literal(1).optional() }).strict(),
-  // Owner: let others drive this ride (everybody games), or ask its riders to leave.
-  z.object({ t: z.literal("g"), k: z.string().regex(FLEET_KEY_RE), on: z.boolean() }).strict(),
+  // Owner: let others drive (or, `w: "ride"`, ride in) this ride (everybody games), or ask its riders to leave.
+  z.object({ t: z.literal("g"), k: z.string().regex(FLEET_KEY_RE), on: z.boolean(), w: z.enum(["drive", "ride"]).optional() }).strict(),
   z.object({ t: z.literal("x"), k: z.string().regex(FLEET_KEY_RE) }).strict(),
   // Your parked rides nearby and a towed trailer, so others see them, bump into them and never get a new ride parked on them.
   z.object({ t: z.literal("f"), f: z.array(fleetEntry).max(LIMITS.fleetShared) }).strict(),
@@ -304,8 +313,11 @@ export type ServerMessage =
   // Who sits where in one ride (seat -> player). `at`: the driver got out, and the ride stopped there.
   | { t: "C"; o: string; k: string; s: Record<string, string>; at?: CarPose }
   | { t: "D"; o: string; k: string; p: string; v: 0 | 1 }
-  // The rides a player lets others drive (everybody games).
-  | { t: "G"; id: string; k: string[] }
+  // The rides a player lets others drive (`k`) and ride in (`r`) (everybody games).
+  | { t: "G"; id: string; k: string[]; r: string[] }
+  // Catching up in one frame (joining, back from hiding): every shared ride,
+  // every car (seats, and `d` its open doors) and every "let others" list.
+  | { t: "Y"; f: { id: string; f: FleetEntry[] }[]; c: CarSync[]; g: { id: string; k: string[]; r: string[] }[] }
   | { t: "e"; id: string; e: EmoteId }
   | { t: "h"; id: string }
   | { t: "c"; id: string; text: string }

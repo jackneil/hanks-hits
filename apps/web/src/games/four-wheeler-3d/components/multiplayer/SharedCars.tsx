@@ -39,6 +39,10 @@ import { useSeatedPlayersStore, type SeatedPlayer } from "../../lib/seatedPlayer
 import { rideAlong } from "../../lib/rideAlong";
 import { setRemoteCarPress, setRemoteCars } from "../../lib/remoteCars";
 import { heightAt } from "../../lib/terrain";
+import { isOffMap, rescueTarget } from "../../lib/rescue";
+import { waterDepthAt } from "../../lib/water";
+import { isAirVehicle, isWaterVehicle } from "../../lib/catalog";
+import { parkingSolidsNow } from "../../lib/deliveryLot";
 import { trailerTransforms } from "../../lib/activitiesSession";
 import { parkedPose, tuningFor } from "../../lib/vehicles";
 import { rideHalfExtents } from "../../lib/sceneryRides";
@@ -55,6 +59,9 @@ import {
   freeSeatsOf,
   lentOut,
   mayDrive,
+  mayRide,
+  restSpot,
+  type RestWorld,
   parseRemoteRideId,
   remoteCarFleet,
   remoteRideId,
@@ -66,6 +73,14 @@ import {
 import { localPose, onCarEvent, remoteBuffers, send, useMultiplayerStore } from "../../multiplayer/session";
 
 const RIDING = ["vehicle", "boat", "aircraft"];
+
+/** The game's world, for where a friend may leave your ride (multiplayer/sharedCars.ts restSpot). */
+const GAME_WORLD: RestWorld = {
+  offMap: (x, z) => isOffMap(x, z),
+  ground: heightAt,
+  tooWet: (x, z) => waterDepthAt(x, z) > 0.6,
+  inSolid: (x, z) => parkingSolidsNow().some((b) => Math.abs(x - b.x) < b.halfX && Math.abs(z - b.z) < b.halfZ),
+};
 
 /** The fleet id a ride has in your game: yours, or `mp-<owner>-<key>`. */
 export function localRideIdFor(o: string, k: string): string {
@@ -82,7 +97,7 @@ export type SharedCarUi = {
   /** Your ride with friends riding in it (not driving). */
   askLeave: { k: string; count: number } | null;
   /** A game with everybody, on your own ride: may others drive it? */
-  lend: { k: string; on: boolean } | null;
+  lend: { k: string; on: boolean; ride: boolean } | null;
 };
 export const useSharedCarUiStore = create<SharedCarUi>(() => ({ along: null, takeBack: null, askLeave: null, lend: null }));
 
@@ -94,7 +109,7 @@ export function queueCar(message: ClientMessage) {
   const same = (m: ClientMessage) =>
     (m.t === "d" && message.t === "d" && m.o === message.o && m.k === message.k && m.p === message.p) ||
     (m.t === "j" && message.t === "j") ||
-    (m.t === "g" && message.t === "g" && m.k === message.k);
+    (m.t === "g" && message.t === "g" && m.k === message.k && m.w === message.w);
   const i = outbox.findIndex(same);
   if (i >= 0) outbox[i] = message;
   else outbox.push(message);
@@ -253,6 +268,7 @@ export function SharedCars() {
       outbox.length = 0;
       useLentRidesStore.setState({ ids: {} });
       myLends.clear();
+      myRideLends.clear();
       useSeatedPlayersStore.setState({ byRide: {} });
       useSharedCarUiStore.setState({ along: null, takeBack: null, askLeave: null, lend: null });
       setRemoteCars({}, () => false);
@@ -271,9 +287,14 @@ export function SharedCars() {
         if (e.at) rests.set(key, e.at);
         if (e.o !== me) return;
         refreshLent();
-        // Your own ride: where a friend left it is where it is now (your save too).
+        // Your own ride: where a friend left it is where it is now (your save
+        // too), if that is a real spot for it; otherwise where you parked it.
         if (e.at) {
-          const at = e.at;
+          const v0 = useFourWheeler3dStore.getState().progress.adventure.fleet[id];
+          if (!v0) return;
+          const land = !isWaterVehicle(v0.type) && !isAirVehicle(v0.type);
+          const at = restSpot(e.at, land, { ...v0.position, h: v0.heading }, GAME_WORLD);
+          rests.set(key, at);
           useFourWheeler3dStore.getState().updateProgress((p) => {
             const v = p.adventure.fleet[id];
             if (!v) return p;
@@ -360,11 +381,16 @@ export function SharedCars() {
       // Sit down: the seat behind that door, or the next free one.
       const door = spec?.doors.find((d) => d.id === part);
       const canDrive = mayDrive(mp.room, mp.lends, mp.cars, mp.myId, ref);
+      const canRide = mayRide(mp.room, mp.lends, mp.rideLends, mp.myId, ref);
       const seats = mp.cars[carKey(ref.o, ref.k)];
       const wanted = door?.seat ?? DRIVER_SEAT;
-      const free = freeSeatsOf(pose.r, seats, canDrive);
+      const free = freeSeatsOf(pose.r, seats, canDrive, canRide);
       const seat = free.includes(wanted) ? wanted : free.find((s) => s !== DRIVER_SEAT) ?? free[0];
-      if (!seat) return hint(seatsFor(pose.r).length ? "Every seat is taken! \u{1F697}" : "This ride has no seats to share.");
+      if (!seat) {
+        if (!seatsFor(pose.r).length) return hint("This ride has no seats to share.");
+        if (!canRide) return hint(`\u{1F4BA} Ask ${nameOf(ref.o)} to tap "Let others ride" first!`);
+        return hint("Every seat is taken! \u{1F697}");
+      }
       queueCar({ t: "j", o: ref.o, k: ref.k, s: seat });
     });
     return () => setRemoteCarPress(() => {});
@@ -409,6 +435,9 @@ export function SharedCars() {
       const pose = rideNow(along.current, now);
       if (pose) {
         const at = seatInWorld(pose, along.current.seat);
+        // Never off the map or under the ground (that is also where a save would wake you).
+        if (isOffMap(at.x, at.z)) Object.assign(at, rescueTarget(at.x, at.z));
+        at.y = Math.max(at.y, heightAt(at.x, at.z));
         Object.assign(rideAlong, { x: at.x, y: at.y, z: at.z, heading: pose.h });
         useAdventureSession.setState((s) => ({ playerSnapshot: { ...s.playerSnapshot, x: at.x, y: at.y, z: at.z, heading: pose.h } }));
       }
@@ -419,7 +448,10 @@ export function SharedCars() {
       const [id, seat] = pendingBoard.current.split("|");
       pendingBoard.current = null;
       const v = store.progress.adventure.fleet[id];
-      if (v) {
+      if (v && Math.hypot(v.position.x - localPose.x, v.position.z - localPose.z) > LIMITS.takeBackReach + 2) {
+        // Far away: it is yours again, parked where your friend stopped.
+        hint(`\u{1F511} Your ride is back! It's parked where your friend stopped it.`);
+      } else if (v) {
         if (carDoorSpec(v.type)) sitPlayer(id, seat ?? DRIVER_SEAT);
         useAdventureSession.setState((s) => ({ playerSnapshot: { ...s.playerSnapshot, x: v.position.x, y: v.position.y, z: v.position.z } }));
         boardVehicle(id);
@@ -494,7 +526,8 @@ export function SharedCars() {
       if (!ref) return true;
       const st = useMultiplayerStore.getState();
       if (st.cars[carKey(ref.o, ref.k)]?.[seat]) return true;
-      return seat === DRIVER_SEAT && !mayDrive(st.room, st.lends, st.cars, me, ref);
+      // The wheel, and in a game with everybody every seat, needs the owner's OK.
+      return seat === DRIVER_SEAT ? !mayDrive(st.room, st.lends, st.cars, me, ref) : !mayRide(st.room, st.lends, st.rideLends, me, ref);
     });
 
     // --- The buttons --------------------------------------------------------
@@ -514,13 +547,14 @@ export function SharedCars() {
       const pose = rideNow({ o: me, k });
       const close = pose && Math.hypot(pose.x - localPose.x, pose.z - localPose.z) < LIMITS.takeBackReach;
       const driver = seats[DRIVER_SEAT];
-      if (driver && driver !== me && close) ui.takeBack = { k, who: nameOf(driver) };
+      // From anywhere: close by you get in; far away it stops where it is.
+      if (driver && driver !== me) ui.takeBack = { k, who: nameOf(driver) };
       const riders = Object.entries(seats).filter(([seat, who]) => who !== me && seat !== DRIVER_SEAT).length;
       if (riders && close) ui.askLeave = { k, count: riders };
     }
     if (mp.room === "everybody" && active && RIDING.includes(store.mode) && !isVisitorRide(active.id) && seatsFor(active.type).length) {
       const k = fleetKey(active.id);
-      ui.lend = { k, on: myLends.has(k) };
+      ui.lend = { k, on: myLends.has(k), ride: myRideLends.has(k) };
     }
     const cur = useSharedCarUiStore.getState();
     if (JSON.stringify(cur) !== JSON.stringify(ui)) useSharedCarUiStore.setState(ui);
@@ -591,12 +625,14 @@ function remoteSpeed(ref: CarRef): number {
   return remoteBuffers.get(driver)?.latest()?.v ?? 0;
 }
 
-/** The rides you said others may drive (a game with everybody). */
+/** The rides you said others may drive, and ride in (a game with everybody). */
 const myLends = new Set<string>();
-export function setLend(k: string, on: boolean) {
-  if (on) myLends.add(k);
-  else myLends.delete(k);
-  queueCar({ t: "g", k, on });
+const myRideLends = new Set<string>();
+export function setLend(k: string, on: boolean, what: "drive" | "ride" = "drive") {
+  const list = what === "ride" ? myRideLends : myLends;
+  if (on) list.add(k);
+  else list.delete(k);
+  queueCar({ t: "g", k, on, w: what });
 }
 /** Your ride back from a friend driving it. */
 export function takeBack(k: string) {

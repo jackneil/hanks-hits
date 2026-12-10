@@ -152,6 +152,8 @@ import {
   rightingStep,
   lyingOnGround,
   clampSpike,
+  CONTACT_SPEED_JUMP,
+  SPIKE_SPEED_JUMP,
   PARK_BRAKE,
   configureVehicle,
   MUD_TRACTION_ALLOWANCE,
@@ -1003,10 +1005,11 @@ export function Vehicle({
     {
       const lv = chassis.linvel();
       // ...and any ride touching another player's (multiplayer/contact.ts).
+      const contact = remoteContactNear();
       const rig =
-        Boolean(store.progress.adventure.fleet[rideId]?.hitch) || MOTORHOMES.has(id) || remoteContactNear();
+        Boolean(store.progress.adventure.fleet[rideId]?.hitch) || MOTORHOMES.has(id) || contact;
       if (rig && spikePrev.current.ok) {
-        const fix = clampSpike(spikePrev.current, lv, chassis.angvel());
+        const fix = clampSpike(spikePrev.current, lv, chassis.angvel(), contact ? CONTACT_SPEED_JUMP : SPIKE_SPEED_JUMP);
         if (fix.lin) chassis.setLinvel(fix.lin, true);
         if (fix.ang) chassis.setAngvel(fix.ang, true);
       }

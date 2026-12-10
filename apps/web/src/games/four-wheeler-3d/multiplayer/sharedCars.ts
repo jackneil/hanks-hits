@@ -65,9 +65,59 @@ export function mayDrive(
   return room === "friends" || Boolean(lends[ride.o]?.includes(ride.k));
 }
 
-/** The seats of a ride type nobody sits in (front first), the driver's seat only when `canDrive`. */
-export function freeSeatsOf(type: string, seats: Record<string, string> | undefined, canDrive: boolean): string[] {
-  return seatsFor(type).filter((s) => !seats?.[s] && (s !== DRIVER_SEAT || canDrive));
+/**
+ * May `me` sit in a passenger seat of this ride? The owner always; anyone in
+ * a friends (PIN) game; in a game with everybody only when the owner switched
+ * on "Let others ride" (or "Let others drive").
+ */
+export function mayRide(
+  room: RoomKind | null,
+  lends: Record<string, string[]>,
+  rideLends: Record<string, string[]>,
+  me: string,
+  ride: CarRef,
+): boolean {
+  if (ride.o === me || room === "friends") return true;
+  return Boolean(lends[ride.o]?.includes(ride.k) || rideLends[ride.o]?.includes(ride.k));
+}
+
+/** The seats of a ride type nobody sits in (front first): the driver's seat only when `canDrive`, the others only when `canRide`. */
+export function freeSeatsOf(type: string, seats: Record<string, string> | undefined, canDrive: boolean, canRide = true): string[] {
+  return seatsFor(type).filter((s) => !seats?.[s] && (s === DRIVER_SEAT ? canDrive : canRide));
+}
+
+/** What the world says about a spot (the game's terrain, water and buildings; tests pass their own). */
+export type RestWorld = {
+  offMap: (x: number, z: number) => boolean;
+  ground: (x: number, z: number) => number;
+  /** Too deep for a land ride to be left there. */
+  tooWet: (x: number, z: number) => boolean;
+  /** Inside a building or another solid thing. */
+  inSolid: (x: number, z: number) => boolean;
+};
+
+/**
+ * Where your ride is after a friend drove it: where they stopped it, but only
+ * a spot a ride can really be (on the map, on the ground, not in deep water
+ * for a land ride, not inside a building). Anywhere else it goes back to
+ * where you had parked it. A made-up spot from another game can never move
+ * (or lose) your ride.
+ */
+export function restSpot(
+  at: { x: number; y: number; z: number; h: number },
+  land: boolean,
+  parked: { x: number; y: number; z: number; h: number },
+  world: RestWorld,
+): { x: number; y: number; z: number; h: number; moved: boolean } {
+  const ok =
+    [at.x, at.y, at.z, at.h].every(Number.isFinite) &&
+    !world.offMap(at.x, at.z) &&
+    !(land && world.tooWet(at.x, at.z)) &&
+    !world.inSolid(at.x, at.z);
+  if (!ok) return { ...parked, moved: false };
+  // On the ground (a boat on the water).
+  const ground = world.ground(at.x, at.z);
+  return { x: at.x, y: land ? ground : Math.max(0, ground), z: at.z, h: at.h, moved: true };
 }
 
 /**
