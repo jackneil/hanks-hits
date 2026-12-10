@@ -86,7 +86,12 @@ export function RaceStatus() {
   const race = useAdventureSession((s) => s.race);
   const panel = useAdventureSession((s) => s.panel);
   const paused = useFourWheeler3dStore((s) => s.isPaused);
-  const speed = useAdventureSession((s) => s.playerSnapshot.speed);
+  // The whole miles per hour on the button, so it re-renders when that number
+  // changes (and not at all outside a race).
+  const racing = !!race && ["countdown", "racing"].includes(race.phase);
+  const mph = useAdventureSession((s) =>
+    racing ? Math.round(Math.abs(s.playerSnapshot.speed) * 2.237) : 0,
+  );
   // Works for the other thumb while one holds GAS mid-race.
   const openRace = useSecondFingerClick<HTMLButtonElement>(() =>
     useAdventureSession.getState().openPanel("race"),
@@ -139,7 +144,7 @@ export function RaceStatus() {
       )}
       <span style={{ display: "block", fontSize: 11 }}>
         <span className="fw-race-speed">
-          {Math.round(Math.abs(speed) * 2.237)} MPH ·{" "}
+          {mph} MPH ·{" "}
         </span>
         Race options
       </span>

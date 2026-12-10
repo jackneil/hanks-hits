@@ -8,7 +8,6 @@
  * a Bucky's pump (components/Buckys.tsx BuckysPumps).
  */
 import { useFourWheeler3dStore } from "../../lib/store";
-import { useThrottledPlayerSnapshot } from "../../lib/gameContext";
 import { useAdventureSession } from "../../lib/adventureSession";
 import { depotFuelOffer } from "../../lib/fuelStops";
 import { HudButton } from "../ui/HudButton";
@@ -16,8 +15,15 @@ import { HudButton } from "../ui/HudButton";
 export function DepotFuelButton() {
   const mode = useFourWheeler3dStore((s) => s.mode);
   const adventure = useFourWheeler3dStore((s) => s.progress.adventure);
-  const at = useThrottledPlayerSnapshot(4);
-  const offer = depotFuelOffer(adventure, mode, at);
+  // The button shows a label and sends a payload: subscribe to those two
+  // strings, so it re-renders when the offer changes, not on every snapshot.
+  const label = useAdventureSession(
+    (s) => depotFuelOffer(adventure, mode, s.playerSnapshot)?.label ?? null,
+  );
+  const payload = useAdventureSession(
+    (s) => depotFuelOffer(adventure, mode, s.playerSnapshot)?.payload ?? null,
+  );
+  const offer = label !== null && payload !== null ? { label, payload } : null;
   if (!offer) return null;
   return (
     <HudButton

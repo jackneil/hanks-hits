@@ -213,6 +213,9 @@ function ChainsawRack({
   );
 }
 
+/** A stand-in snapshot for when the rack is not riding along (never read). */
+const PARKED = { x: 0, y: 0, z: 0, heading: 0, speed: 0 };
+
 /** Everything lumber, drawn only near the player. */
 export function Lumber() {
   const logs = useFourWheeler3dStore((s) => s.progress.adventure.logs);
@@ -222,9 +225,12 @@ export function Lumber() {
     (s) => s.progress.adventure.activeVehicleId,
   );
   const mode = useFourWheeler3dStore((s) => s.mode);
-  const at = useAdventureSession((s) => s.playerSnapshot);
-  // Snapped to a 30 m grid so walking around does not re-render every step.
-  const cell = { x: Math.round(at.x / 30) * 30, z: Math.round(at.z / 30) * 30 };
+  // Snapped to a 30 m grid so walking around does not re-render every step
+  // (selected as numbers: the snapshot object itself is new ten times a second).
+  const cell = {
+    x: useAdventureSession((s) => Math.round(s.playerSnapshot.x / 30) * 30),
+    z: useAdventureSession((s) => Math.round(s.playerSnapshot.z / 30) * 30),
+  };
   const near = <T extends { x: number; z: number }>(items: T[]) =>
     items.filter(
       (item) => Math.hypot(item.x - cell.x, item.z - cell.z) < DRAW_RANGE,
@@ -235,6 +241,8 @@ export function Lumber() {
   // The ride you are driving is not where the save says it is, so the rack
   // follows the live player position instead.
   const driving = !!racked && racked.id === activeId && mode === "vehicle";
+  // The live position only matters while the rack rides along with you.
+  const at = useAdventureSession((s) => (driving ? s.playerSnapshot : PARKED));
   return (
     <group name="lumber">
       {/* Trees knocked over by a crash, and the rider's limp (lib/treeCrash.ts). */}

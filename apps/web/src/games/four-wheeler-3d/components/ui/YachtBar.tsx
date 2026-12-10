@@ -9,6 +9,7 @@
 import { useAdventureSession } from "../../lib/adventureSession";
 import { useFourWheeler3dStore } from "../../lib/store";
 import { yachtButtons } from "../../lib/yacht";
+import { useMemo } from "react";
 import { useYachtTrip } from "../../lib/yachtTrip";
 import "./yacht.css";
 
@@ -17,12 +18,22 @@ export function YachtBar() {
   const mode = useFourWheeler3dStore((s) => s.mode);
   const panel = useAdventureSession((s) => s.panel);
   const interior = useAdventureSession((s) => s.interior);
-  // Rounded so the row only re-renders when you move a meter or so.
-  const px = useAdventureSession((s) => Math.round(s.playerSnapshot.x));
-  const pz = useAdventureSession((s) => Math.round(s.playerSnapshot.z));
   const trip = useYachtTrip((s) => s.trip);
+  // Rounded to a meter, as before; the row subscribes to the buttons it would
+  // show, so it re-renders when they change rather than every meter you ride.
+  const shown = useAdventureSession((s) =>
+    JSON.stringify(
+      yachtButtons(
+        adventure,
+        mode,
+        { x: Math.round(s.playerSnapshot.x), z: Math.round(s.playerSnapshot.z) },
+        trip,
+        interior,
+      ),
+    ),
+  );
+  const buttons = useMemo(() => JSON.parse(shown) as ReturnType<typeof yachtButtons>, [shown]);
   if (panel) return null;
-  const buttons = yachtButtons(adventure, mode, { x: px, z: pz }, trip, interior);
   if (!buttons.length) return null;
   return (
     <div className="fw-yacht-bar" role="toolbar" aria-label="Mega Yacht">

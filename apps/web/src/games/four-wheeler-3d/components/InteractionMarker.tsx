@@ -2,7 +2,7 @@
 import { hasRvRoom, rvRoomKind } from "../lib/rvTownData";
 import { getInLabel } from "../lib/sceneryRides";
 import { militarySpec } from "../lib/armyCatalog";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
@@ -232,9 +232,21 @@ export function resolveInteractionMarker(
   return candidates.sort((a, b) => a.distance - b.distance)[0] ?? null;
 }
 export function InteractionMarker() {
-  const session = useAdventureSession(),
-    a = useFourWheeler3dStore((s) => s.progress.adventure),
+  const a = useFourWheeler3dStore((s) => s.progress.adventure),
     mode = useFourWheeler3dStore((s) => s.mode);
+  // Selectors, not the whole session: the ride writes playerSnapshot ten
+  // times a second. The marker is read as the parts it draws (its distance
+  // changes on every step and is only used to pick the nearest one), so the
+  // ring re-renders when what it shows changes.
+  const panel = useAdventureSession((s) => s.panel),
+    scope = useAdventureSession((s) => s.scope),
+    interacting = useAdventureSession((s) => !!s.interaction);
+  const shown = useAdventureSession((s) => {
+    const m = resolveInteractionMarker(a, mode, s.playerSnapshot, s.rail);
+    return m
+      ? JSON.stringify([m.id, m.label, m.icon, m.point.x, m.point.y, m.point.z, m.ready])
+      : "";
+  });
   // Redraw when the crosshair moves onto or off a ride (see aimedAt below).
   useAimStore((s) => s.targetKey);
   useAimStore((s) => s.active);
@@ -254,14 +266,15 @@ export function InteractionMarker() {
       reduced.current ? 1 : 1 + Math.sin(clock.elapsedTime * 2.3) * 0.05,
     );
   });
-  const marker = resolveInteractionMarker(
-    a,
-    mode,
-    session.playerSnapshot,
-    session.rail,
-  );
+  const marker = useMemo(() => {
+    if (!shown) return null;
+    const [id, label, icon, x, y, z, ready] = JSON.parse(shown) as [
+      string, string, string, number, number, number, boolean,
+    ];
+    return { id, label, icon, point: { x, y, z }, ready };
+  }, [shown]);
   // Nothing floats over a raised scope (QA: labels sat on the crosshair).
-  if (!marker || session.panel || session.scope) return null;
+  if (!marker || panel || scope) return null;
   // The crosshair is on this very ride and its carry button is up: the
   // bubble would sit right behind that button, and the E row still says Ride.
   const aim = useAimStore.getState();
@@ -306,7 +319,7 @@ export function InteractionMarker() {
       </mesh>
       {/* When the big use button at the bottom already offers this, the
           floating bubble would only hide behind the tool row: keep the ring. */}
-      {!(marker.ready && session.interaction) && !aimedAt && (
+      {!(marker.ready && interacting) && !aimedAt && (
         <Html center position={[0, 2.8, 0]} zIndexRange={[35, 30]}>
           <button
             className="fw-world-bubble"

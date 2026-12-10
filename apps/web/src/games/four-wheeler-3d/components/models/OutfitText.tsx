@@ -1,11 +1,19 @@
 "use client";
 
+import { useState } from "react";
+import type { Group } from "three";
 import { Html } from "@react-three/drei";
 import { useFourWheeler3dStore } from "../../lib/store";
+import { labelOccluder } from "../../lib/labelOcclusion";
 
 /** Private customization stays visible on the rider but outside the captured
  * WebGL canvas. Raycast occlusion preserves the shirt's position in the scene;
  * never use Html's blending mode, which introduces a canvas-backed plane.
+ *
+ * The occlusion test is lib/labelOcclusion.ts: the same raycast drei's plain
+ * `occlude` runs over the whole scene, stopped at the label's distance and at
+ * the first hit, so the text hides on exactly the same frames for a fraction
+ * of the work.
  */
 export function OutfitText({
   position,
@@ -17,13 +25,21 @@ export function OutfitText({
   width?: number;
 }) {
   const text = useFourWheeler3dStore((s) => s.progress.adventure.outfit.text);
+  // The marker group's ref and drei's occlude list, made once per label.
+  const [{ marker, occlude }] = useState(() => {
+    const marker: { current: Group | null } = { current: null };
+    return { marker, occlude: [{ current: labelOccluder(marker) }] };
+  });
   if (!text) return null;
   return (
+    <>
+    {/* Marks where the text is, for the occlusion test. */}
+    <group ref={marker} position={position} />
     <Html
       position={position}
       rotation={[0, back ? Math.PI : 0, 0]}
       transform
-      occlude
+      occlude={occlude}
       distanceFactor={width * 400 / 512}
       pointerEvents="none"
       zIndexRange={[1, 0]}
@@ -49,5 +65,6 @@ export function OutfitText({
         {text}
       </div>
     </Html>
+    </>
   );
 }
