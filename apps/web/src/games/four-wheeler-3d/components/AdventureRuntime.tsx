@@ -1,4 +1,6 @@
 "use client";
+import { rideAlong } from "../lib/rideAlong";
+import { isRemoteCar, remoteSeatTaken, withRemoteCars } from "../lib/remoteCars";
 import { rvRoomKind } from "../lib/rvTownData";
 import { getInLabel } from "../lib/sceneryRides";
 import { tramInteraction, tramLink } from "../lib/dockTram";
@@ -1171,7 +1173,8 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
         store.mode,
       );
       const jetDoor = nearbyJetDoor(store.progress.adventure, p, store.mode);
-      const next = nearestInteraction([
+      // Riding along in a friend's ride (multiplayer): the seat buttons only.
+      const next = rideAlong.active ? null : nearestInteraction([
         property,
         store.mode === "foot" &&
         store.progress.adventure.trainOwned &&
@@ -1244,9 +1247,12 @@ export function AdventureRuntime({ controls }: { controls: GameControls }) {
         roadsideInteraction(p, store.mode, store.progress.adventure, heightAt),
         toyHaulerInteraction(store.progress.adventure, p, store.mode),
         // The back of a truck or trailer you are standing at (lib/backDoors.ts).
-        backInteraction(store.progress.adventure, p, store.mode),
+        // ...and at other players' rides too (multiplayer: lib/remoteCars.ts).
+        backInteraction(withRemoteCars(store.progress.adventure), p, store.mode),
         // A car door or trunk you are standing at (lib/carDoors.ts).
-        carDoorInteraction(store.progress.adventure, p, store.mode, (id, seat) => seatTaken(useCarSeats.getState(), id, seat)),
+        carDoorInteraction(withRemoteCars(store.progress.adventure), p, store.mode, (id, seat) =>
+          isRemoteCar(id) ? remoteSeatTaken(id, seat) : seatTaken(useCarSeats.getState(), id, seat),
+        ),
         ...lumberInteractions(p, store.mode, store.progress.adventure),
         trailerInteraction(
           withLiveRide(

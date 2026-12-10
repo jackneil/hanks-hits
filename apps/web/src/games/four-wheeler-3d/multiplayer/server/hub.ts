@@ -24,11 +24,15 @@ import {
   clampBump,
   clampFleetEntry,
   clampState,
+  DRIVER_SEAT,
+  seatsFor,
+  type CarPose,
   type FleetEntry,
   LIMITS,
   stateChanged,
   parseClientMessage,
   type Anim,
+  type ClientMessage,
   type PlayerState,
   type PublicPlayer,
   type RefusalCode,
@@ -72,6 +76,9 @@ type Member = {
   /** Parked rides this player shares with the room (and when they last sent them). */
   fleet: FleetEntry[];
   lastFleet: number;
+  /** Keys of this player's rides others may drive (everybody games), and the last car change. */
+  lends: Set<string>;
+  lastCar: number;
   /** The pose before `state`, for the bump check. */
   prevState: PlayerState | null;
   /** The pose each other member last got from us (delta snapshots). */
@@ -129,7 +136,18 @@ type Room = {
   removeSent: boolean;
   /** What each player's pose was when it was last sent to the room. */
   sent: Map<string, PlayerState>;
+  /** Shared cars ("owner:key"): who sits where, open doors, where it stopped. */
+  cars: Map<string, Car>;
 };
+
+/** One shared ride in a room. */
+type Car = { o: string; k: string; seats: Record<string, string>; parts: Record<string, 0 | 1>; rest: CarPose | null };
+/** Shared cars a room keeps at most (each player's handful of rides). */
+const MAX_CARS_PER_MEMBER = 16;
+const flat = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
+  Math.abs(a.y - b.y) > 6 ? Infinity : Math.hypot(a.x - b.x, a.z - b.z);
+const poseOf = (st: { x: number; y: number; z: number; h: number }): CarPose => ({ x: st.x, y: st.y, z: st.z, h: st.h });
+const seatOf = (car: Car, id: string) => Object.keys(car.seats).find((seat) => car.seats[seat] === id) ?? null;
 
 export type HubOptions = {
   /** Typed chat in "Play with everybody" (MULTIPLAYER_PUBLIC_FREE_CHAT). */
@@ -198,7 +216,7 @@ export class PlayHub {
     while (this.members.has(id)) id = this.playerId();
     const now = this.now();
     this.members.set(id, {
-      id, conn, ip, room: null, name: "", r: "foot", p: "#e0241f", state: null, prevState: null, needsFull: true, fleet: [], lastFleet: -Infinity,
+      id, conn, ip, room: null, name: "", r: "foot", p: "#e0241f", state: null, prevState: null, needsFull: true, fleet: [], lastFleet: -Infinity, lends: new Set(), lastCar: -Infinity,
       connectedAt: now, lifeMs: this.limits.socketLifeMs * (0.9 + Math.random() * 0.2), joinedAt: 0, back: null, backWith: null, tokens: this.limits.messageBurst, tokensAt: now, strikes: [],
       lastState: -Infinity, lastChat: -Infinity, lastEmote: -Infinity, lastHorn: -Infinity,
       lastBump: -Infinity, lastBumped: -Infinity, pinFailures: 0, pinWaiting: false, digits: [],
@@ -253,7 +271,7 @@ export class PlayHub {
         m.p = msg.p.toLowerCase();
         const wasHidden = m.state?.a === "hidden";
         m.prevState = m.state;
-        m.state = { id: m.id, ...clampState(msg), a: msg.a as Anim, r: m.r, p: m.p, ...(msg.m ? { m: msg.m } : {}) };
+        m.state = { id: m.id, ...clampState(msg), a: msg.a as Anim, r: m.r, p: m.p, ...(msg.m ? { m: msg.m } : {}), ...(msg.k ? { k: msg.k } : {}) };
         // Back from hiding: this player gets everyone's pose again.
         if (wasHidden && m.state.a !== "hidden") m.needsFull = true;
         room.dirty = true;
@@ -267,8 +285,20 @@ export class PlayHub {
         if (new Set(fleet.map((e) => e.k)).size !== fleet.length) return;
         if (JSON.stringify(fleet) === JSON.stringify(m.fleet)) return;
         m.fleet = fleet;
+        // A ride the owner shares again is where its own game says it is.
+        for (const e of fleet) {
+          const car = room.cars.get(`${m.id}:${e.k}`);
+          if (car) car.rest = null;
+        }
         return this.broadcastSeeing(room, { t: "F", id: m.id, f: fleet }, m.id);
       }
+      case "d":
+      case "j":
+      case "g":
+      case "x":
+        if (hidden || now - m.lastCar < this.limits.carMs) return;
+        m.lastCar = now;
+        return this.carMessage(m, room, msg);
       case "e":
         if (hidden || now - m.lastEmote < this.limits.emoteMs) return;
         m.lastEmote = now;
@@ -341,8 +371,15 @@ export class PlayHub {
           const others = all.filter((st) => st.a !== "hidden" || st.id === member.id);
           if (others.length) member.conn.send(JSON.stringify({ t: "w", s: others } satisfies ServerMessage));
           // Everyone's parked rides too (a newcomer, or back from hiding).
-          for (const other of room.members.values())
+          for (const other of room.members.values()) {
             if (other !== member && other.fleet.length) this.sendTo(member, { t: "F", id: other.id, f: other.fleet });
+            if (other !== member && other.lends.size) this.sendTo(member, { t: "G", id: other.id, k: [...other.lends] });
+          }
+          // And the shared cars: who sits where, which doors are open.
+          for (const car of room.cars.values()) {
+            if (Object.keys(car.seats).length) this.sendTo(member, { t: "C", o: car.o, k: car.k, s: car.seats });
+            for (const [p, v] of Object.entries(car.parts)) if (v) this.sendTo(member, { t: "D", o: car.o, k: car.k, p, v });
+          }
         } else if (deltaFrame) member.conn.send(deltaFrame);
       }
     }
@@ -607,7 +644,7 @@ export class PlayHub {
     const room: Room = {
       id: `r${++this.roomCounter}`, kind, pin, shard, members: new Map(), createdAt: now, emptySince: null, dirty: false,
       host: null, creatorIp: null, locked: false, bannedKeys: new Set(), sent: new Map(), backKeys: new Set(), hostBack: null,
-      makerLeftAt: null, removeSent: false,
+      makerLeftAt: null, removeSent: false, cars: new Map(),
     };
     this.rooms.set(room.id, room);
     return room;
@@ -648,6 +685,8 @@ export class PlayHub {
   private leave(m: Member) {
     const room = m.room;
     if (!room) return;
+    this.leaveCars(m, room);
+    m.lends.clear();
     room.members.delete(m.id);
     room.sent.delete(m.id);
     m.room = null;
@@ -667,6 +706,140 @@ export class PlayHub {
     if (room.members.size === 0) {
       if (room.kind === "everybody") this.deleteRoom(room);
       else room.emptySince = this.now();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Shared cars (components/multiplayer/SharedCars.tsx). The server keeps who
+  // sits where and which doors are open, and checks every change: you are in
+  // the room, close enough, the seat is free and real, one seat each, and only
+  // the owner (or, in a friends game or with the owner's OK, a visitor)
+  // drives. Whoever sits in the driver's seat moves the ride; everybody else
+  // in it rides along.
+  // -------------------------------------------------------------------------
+
+  /** Where a ride is now, and its type: its driver, its owner on board, where it stopped, or parked. */
+  private ridePose(room: Room, owner: Member, k: string): (CarPose & { type: string }) | null {
+    const car = room.cars.get(`${owner.id}:${k}`);
+    const driver = car?.seats[DRIVER_SEAT];
+    if (driver && driver !== owner.id) {
+      const st = room.members.get(driver)?.state;
+      if (st && st.r !== "foot") return { type: st.r, ...poseOf(st) };
+    }
+    if (owner.state && owner.state.k === k && owner.state.r !== "foot") return { type: owner.state.r, ...poseOf(owner.state) };
+    const e = owner.fleet.find((f) => f.k === k && !f.t);
+    if (car?.rest && e) return { type: e.r, ...car.rest };
+    return e ? { type: e.r, ...poseOf(e) } : null;
+  }
+
+  private carMessage(m: Member, room: Room, msg: Extract<ClientMessage, { t: "d" | "j" | "g" | "x" }>) {
+    if (msg.t === "g") {
+      if (msg.on) {
+        if (m.lends.size >= MAX_CARS_PER_MEMBER) return;
+        m.lends.add(msg.k);
+      } else m.lends.delete(msg.k);
+      return this.broadcast(room, { t: "G", id: m.id, k: [...m.lends] }, m.id);
+    }
+    const owner = room.members.get(msg.t === "x" ? m.id : msg.o);
+    if (!owner || !m.state) return;
+    const id = `${owner.id}:${msg.k}`;
+    let car = room.cars.get(id);
+    const ride = this.ridePose(room, owner, msg.k);
+    if (msg.t === "x") {
+      // The owner asks the riders to get out (a visitor driving is "Get my car back").
+      if (!car || !ride || flat(m.state, ride) > this.limits.takeBackReach) return;
+      let changed = false;
+      for (const [seat, who] of Object.entries(car.seats))
+        if (who !== m.id && seat !== DRIVER_SEAT) {
+          delete car.seats[seat];
+          changed = true;
+        }
+      if (changed) this.sendCar(room, car);
+      return;
+    }
+    if (msg.t === "d") {
+      if (!ride || flat(m.state, ride) > this.limits.doorReach) return;
+      car ??= this.newCar(room, owner.id, msg.k) ?? undefined;
+      if (!car || (car.parts[msg.p] ?? 0) === msg.v) return;
+      car.parts[msg.p] = msg.v;
+      return this.broadcast(room, { t: "D", o: owner.id, k: msg.k, p: msg.p, v: msg.v }, m.id);
+    }
+    // "j": sit down, or get up.
+    if (msg.s === null) {
+      const seat = car && seatOf(car, m.id);
+      if (!car || !seat) return;
+      delete car.seats[seat];
+      let at: CarPose | undefined;
+      if (seat === DRIVER_SEAT && m.id !== owner.id) {
+        // The driver got out: the ride stays where they stopped it.
+        at = msg.at && flat(msg.at, m.state) <= this.limits.doorReach ? poseOf(clampState({ ...msg.at, v: 0 })) : poseOf(m.state);
+        car.rest = at;
+      }
+      return this.sendCar(room, car, at);
+    }
+    if (!ride || !seatsFor(ride.type).includes(msg.s)) return;
+    // "take" is the owner's, and only for the wheel.
+    if (msg.take && (m.id !== owner.id || msg.s !== DRIVER_SEAT)) return;
+    if (flat(m.state, ride) > (msg.take ? this.limits.takeBackReach : this.limits.seatReach)) return;
+    const visitorDrives = msg.s === DRIVER_SEAT && m.id !== owner.id;
+    if (visitorDrives && room.kind !== "friends" && !owner.lends.has(msg.k)) return;
+    car ??= this.newCar(room, owner.id, msg.k) ?? undefined;
+    if (!car) return;
+    let at: CarPose | undefined;
+    const holder = car.seats[msg.s];
+    if (holder && holder !== m.id) {
+      // Only the owner, and only the driver's seat: "Get my car back".
+      if (!(msg.take && msg.s === DRIVER_SEAT && m.id === owner.id)) return;
+      const st = room.members.get(holder)?.state;
+      at = st ? poseOf(st) : poseOf(ride);
+      car.rest = at;
+      delete car.seats[msg.s];
+    }
+    // One seat each: out of any other seat first.
+    for (const other of room.cars.values()) {
+      const seat = other === car ? null : seatOf(other, m.id);
+      if (seat) {
+        delete other.seats[seat];
+        this.sendCar(room, other, seat === DRIVER_SEAT && other.o !== m.id ? poseOf(m.state) : undefined);
+      }
+    }
+    const mine = seatOf(car, m.id);
+    if (mine) delete car.seats[mine];
+    car.seats[msg.s] = m.id;
+    this.sendCar(room, car, at);
+  }
+
+  private newCar(room: Room, o: string, k: string): Car | null {
+    if (room.cars.size >= room.members.size * MAX_CARS_PER_MEMBER) {
+      // Forget cars nobody sits in with every door shut.
+      for (const [key, c] of room.cars)
+        if (!Object.keys(c.seats).length && !Object.values(c.parts).some(Boolean)) room.cars.delete(key);
+      if (room.cars.size >= room.members.size * MAX_CARS_PER_MEMBER) return null;
+    }
+    const car: Car = { o, k, seats: {}, parts: {}, rest: null };
+    room.cars.set(`${o}:${k}`, car);
+    return car;
+  }
+
+  private sendCar(room: Room, car: Car, at?: CarPose) {
+    this.broadcast(room, { t: "C", o: car.o, k: car.k, s: { ...car.seats }, ...(at ? { at } : {}) });
+  }
+
+  /** A player leaves: their rides empty out (riders on foot), and any seat they had is free. */
+  private leaveCars(m: Member, room: Room) {
+    for (const [key, car] of room.cars) {
+      if (car.o === m.id) {
+        room.cars.delete(key);
+        if (Object.keys(car.seats).some((seat) => car.seats[seat] !== m.id)) this.broadcast(room, { t: "C", o: car.o, k: car.k, s: {} }, m.id);
+        continue;
+      }
+      const seat = seatOf(car, m.id);
+      if (!seat) continue;
+      delete car.seats[seat];
+      // A driver who drops leaves the ride where it was.
+      const at = seat === DRIVER_SEAT && m.state ? poseOf(m.state) : undefined;
+      if (at) car.rest = at;
+      this.sendCar(room, car, at);
     }
   }
 

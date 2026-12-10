@@ -44,9 +44,13 @@ export type MultiplayerState = {
   myId: string | null;
   nickname: string;
   error: RefusalCode | "offline" | "ended" | null;
-  roster: Record<string, PublicPlayer & { m?: string }>;
+  roster: Record<string, PublicPlayer & { m?: string; k?: string }>;
   /** Each other player's shared parked rides (and a trailer they tow). */
   fleets: Record<string, FleetEntry[]>;
+  /** Shared cars ("owner:key"): who sits in each seat (player ids, you included). */
+  cars: Record<string, Record<string, string>>;
+  /** The ride keys each player lets others drive (everybody games). */
+  lends: Record<string, string[]>;
   muted: Record<string, true>;
   /** Players you reported: hidden and muted for you, for this session. Nothing is sent or logged. */
   reported: Record<string, true>;
@@ -65,7 +69,7 @@ export type MultiplayerState = {
 
 const initial: Omit<MultiplayerState, "nickname"> = {
   status: "off", how: null, room: null, pin: null, freeChat: false, myId: null, error: null,
-  roster: {}, fleets: {}, muted: {}, reported: {}, chat: [], bubbles: {}, bonk: null, alert: null, host: null, locked: false, canRemove: false,
+  roster: {}, fleets: {}, cars: {}, lends: {}, muted: {}, reported: {}, chat: [], bubbles: {}, bonk: null, alert: null, host: null, locked: false, canRemove: false,
 };
 
 export const useMultiplayerStore = create<MultiplayerState>()(() => ({ ...initial, nickname: suggestNickname() }));
@@ -103,6 +107,23 @@ let hooks: Hooks = { applyImpulse: () => {}, mode: () => "foot", remoteHorn: () 
 export function setMultiplayerHooks(next: Hooks) {
   hooks = next;
 }
+
+/**
+ * Shared cars: a door changed on someone's ride, or a ride's seats changed
+ * (with where it stopped, when its driver got out). components/multiplayer/
+ * SharedCars.tsx listens and moves the doors, seats you, and so on.
+ */
+export type CarEvent =
+  | { kind: "part"; o: string; k: string; p: string; v: 0 | 1 }
+  | { kind: "seats"; o: string; k: string; s: Record<string, string>; before: Record<string, string>; at?: { x: number; y: number; z: number; h: number } };
+const carListeners = new Set<(e: CarEvent) => void>();
+export function onCarEvent(listener: (e: CarEvent) => void): () => void {
+  carListeners.add(listener);
+  return () => carListeners.delete(listener);
+}
+const carEvent = (e: CarEvent) => {
+  for (const l of carListeners) l(e);
+};
 
 let socket: WebSocket | null = null;
 let joinRequest: { how: JoinHow; pin?: string; back?: string } | null = null;
@@ -162,6 +183,25 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
     case "room":
       useMultiplayerStore.setState({ host: msg.host, locked: msg.locked, canRemove: msg.remove });
       return;
+    case "C": {
+      const key = `${msg.o}:${msg.k}`;
+      const before = state.cars[key] ?? {};
+      useMultiplayerStore.setState((s) => {
+        const cars = { ...s.cars };
+        if (Object.keys(msg.s).length) cars[key] = msg.s;
+        else delete cars[key];
+        return { cars };
+      });
+      carEvent({ kind: "seats", o: msg.o, k: msg.k, s: msg.s, before, ...(msg.at ? { at: msg.at } : {}) });
+      return;
+    }
+    case "D":
+      if (state.reported[msg.o]) return;
+      carEvent({ kind: "part", o: msg.o, k: msg.k, p: msg.p, v: msg.v });
+      return;
+    case "G":
+      useMultiplayerStore.setState((s) => ({ lends: { ...s.lends, [msg.id]: msg.k } }));
+      return;
     case "F":
       if (msg.id === state.myId || state.reported[msg.id] || !state.roster[msg.id]) return;
       useMultiplayerStore.setState((s) => ({ fleets: { ...s.fleets, [msg.id]: msg.f } }));
@@ -178,7 +218,16 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
         delete bubbles[msg.id];
         const fleets = { ...s.fleets };
         delete fleets[msg.id];
-        return { roster, bubbles, fleets };
+        const lends = { ...s.lends };
+        delete lends[msg.id];
+        // Their rides are gone, and any seat they had is free (the server says so too).
+        const cars: Record<string, Record<string, string>> = {};
+        for (const [key, seats] of Object.entries(s.cars)) {
+          if (key.startsWith(`${msg.id}:`)) continue;
+          const left = Object.fromEntries(Object.entries(seats).filter(([, who]) => who !== msg.id));
+          if (Object.keys(left).length) cars[key] = left;
+        }
+        return { roster, bubbles, fleets, lends, cars };
       });
       return;
     }
@@ -191,8 +240,8 @@ export function handleServerMessage(msg: ServerMessage, now = performance.now())
         if (!buffer) remoteBuffers.set(p.id, (buffer = new SnapshotBuffer()));
         buffer.push({ at: now, x: p.x, y: p.y, z: p.z, h: p.h, v: p.v, a: p.a });
         const known = roster[p.id];
-        if (known && (known.r !== p.r || known.p !== p.p || known.m !== p.m)) {
-          roster[p.id] = { ...known, r: p.r, p: p.p, m: p.m };
+        if (known && (known.r !== p.r || known.p !== p.p || known.m !== p.m || known.k !== p.k)) {
+          roster[p.id] = { ...known, r: p.r, p: p.p, m: p.m, k: p.k };
           changed = true;
         }
       }
@@ -325,7 +374,7 @@ function lost() {
     return;
   }
   const delay = Math.min(8000, 600 * 2 ** retries++) + Math.random() * 300;
-  useMultiplayerStore.setState({ status: "connecting", roster: wasIn ? {} : useMultiplayerStore.getState().roster, fleets: wasIn ? {} : useMultiplayerStore.getState().fleets });
+  useMultiplayerStore.setState({ status: "connecting", roster: wasIn ? {} : useMultiplayerStore.getState().roster, fleets: wasIn ? {} : useMultiplayerStore.getState().fleets, cars: {}, lends: {} });
   retryTimer = setTimeout(() => void open(), delay);
 }
 

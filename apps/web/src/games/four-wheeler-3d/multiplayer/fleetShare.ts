@@ -15,6 +15,7 @@ import { militarySpec } from "../lib/armyCatalog";
 import { RV_TRAILER_SPECS } from "../lib/rvTownData";
 import { VEHICLE_IDS } from "../lib/vehicles";
 import { LIMITS, type FleetEntry } from "./protocol";
+import { isLentRide, isVisitorRide } from "../lib/borrowedRides";
 
 /** Rides parked this close to you are shared with the room, meters. */
 export const SHARE_RANGE = 150;
@@ -69,6 +70,8 @@ export function sharedFleet(
   for (const v of all) {
     if (riding && v.id === a.activeVehicleId) continue;
     if (loaded.has(v.id) || !PLAIN_ID.test(v.type)) continue;
+    // A friend's ride you drove (theirs to share), and yours a friend drives (their pose is it).
+    if (isVisitorRide(v.id) || isLentRide(v.id)) continue;
     const towed = v.id === towing;
     const at = (towed ? live(v.id) : undefined) ?? { position: v.position, heading: v.heading };
     if (![at.position.x, at.position.y ?? 0, at.position.z, at.heading].every(Number.isFinite)) continue;
@@ -170,6 +173,15 @@ export function pushOut(me: FlatBox, other: FlatBox): { x: number; z: number } |
   if (ox <= 0 || oz <= 0) return null;
   if (ox < oz) return { x: (dx >= 0 ? 1 : -1) * ox, z: 0 };
   return { x: 0, z: (dz >= 0 ? 1 : -1) * oz };
+}
+
+/**
+ * Everyone starts with the same rides in the same garage spots. Another
+ * player's parked ride sitting right where one of yours sits is not drawn,
+ * not solid and offers no prompts in your game (yours is right there).
+ */
+export function sameSpotAsOwn(e: { x: number; z: number }, own: readonly { x: number; z: number }[]): boolean {
+  return own.some((b) => Math.abs(b.x - e.x) < 0.75 && Math.abs(b.z - e.z) < 0.75);
 }
 
 /** How fast the push-out moves you, m/s: gentle, never a launch. */

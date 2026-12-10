@@ -1,4 +1,4 @@
-import { isBorrowedRide } from "./borrowedRides";
+import { isBorrowedRide, isLentRide, isVisitorRide, VISITOR_RIDE_HINT } from "./borrowedRides";
 import { dockSlotFor, marinaMessage, trailerable } from "./marina";
 import { atArmyVaultPoint } from "./armyBase";
 import type {
@@ -484,6 +484,9 @@ export function sellVehicle(
     ? p.adventure.fleet[vehicleId]
     : undefined;
   if (!vehicle) return fail("That ride has already been sold.");
+  // Another player's ride you are driving (multiplayer) is theirs, and so is one of yours a friend drives.
+  if (isVisitorRide(vehicleId)) return fail(VISITOR_RIDE_HINT);
+  if (isLentRide(vehicleId)) return fail("Your friend is driving this one! Get it back first. \u{1F511}");
   // A borrowed scenery ride (lib/sceneryRides.ts) is not yours to sell.
   if (isBorrowedRide(vehicleId)) return fail("This ride is borrowed, so it can't be sold. Park it anywhere you like!");
   // The yacht's free extras (jet ski, mini boat, UTV, heli: lib/transport.ts
@@ -589,6 +592,7 @@ export function customizeVehicle(
   change: { paint?: string; speedDelta?: number },
 ): TransactionResult {
   const vehicle = p.adventure.fleet[id];
+  if (isVisitorRide(id)) return fail(VISITOR_RIDE_HINT);
   if (!vehicle || !isLandVehicle(vehicle.type))
     return fail("Bring a land vehicle to the paint shop.");
   if (change.paint !== undefined && !/^#[0-9a-f]{6}$/i.test(change.paint))
@@ -639,6 +643,7 @@ export function repairVehicle(
     ? p.adventure.fleet[id]
     : undefined;
   if (!vehicle) return fail("Pick a ride to fix up.");
+  if (isVisitorRide(id)) return fail(VISITOR_RIDE_HINT);
   const cost = repairCost(vehicle);
   if (cost <= 0) return fail("This ride is already like new!");
   if (!canAfford(p, cost))
@@ -657,6 +662,7 @@ export function repaintVehicle(
     ? p.adventure.fleet[id]
     : undefined;
   if (!vehicle) return fail("Pick a ride to repaint.");
+  if (isVisitorRide(id)) return fail(VISITOR_RIDE_HINT);
   const cost = repaintCost(vehicle);
   if (cost <= 0) return fail("This paint is already shiny!");
   if (!canAfford(p, cost))
@@ -672,6 +678,7 @@ export function buyVehiclePart(
   id: string,
   partId: string,
 ): TransactionResult {
+  if (isVisitorRide(id)) return fail(VISITOR_RIDE_HINT);
   const result = buyPart(p.adventure, id, partId, p.money);
   if (!result.ok) return fail(result.reason);
   const part = findPart(partId)!;
@@ -973,6 +980,8 @@ export function canBoardFleetVehicle(
   return (
     !!v &&
     !isTrailer(v.type) &&
+    // A friend is driving it (multiplayer): wait, or take it back.
+    !isLentRide(id) &&
     // Overflow in the Army Garage waits hidden at the vault point; call it
     // out at the kiosk instead (lib/armyEconomy.ts).
     !(v.parked && atArmyVaultPoint(v.position)) &&

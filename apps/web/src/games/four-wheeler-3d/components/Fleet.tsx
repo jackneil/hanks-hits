@@ -1,4 +1,5 @@
 "use client";
+import { useLentRidesStore } from "../lib/borrowedRides";
 import { useSummon } from "../lib/summon";
 import { memo, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -56,6 +57,8 @@ export function Fleet() {
   const pos = useAdventureSession((s) => s.playerSnapshot);
   // The Mudfest hill winch draws the ride it is dragging up (components/Mudfest.tsx).
   const carried = useHillCarry((s) => s.id);
+  // Your rides a friend is driving are drawn where they drive them (multiplayer).
+  const lent = useLentRidesStore((s) => s.ids);
   const values = useMemo(() => Object.values(fleet), [fleet]);
   const loaded = new Set(values.flatMap((v) => v.cargo));
   const visible = values
@@ -65,6 +68,7 @@ export function Fleet() {
         !(v.id === active && ["vehicle", "boat", "aircraft"].includes(mode)) &&
         !loaded.has(v.id) &&
         v.id !== carried &&
+        !lent[v.id] &&
         // Rides in the Army Garage rooms are drawn (walk in and get in); only
         // overflow waiting at the hidden vault point is out of sight.
         !(v.parked && atArmyVaultPoint(v.position)),

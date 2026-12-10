@@ -11,6 +11,7 @@
  * - Driving off with a back open shuts it for you, with a kind hint.
  * - Every frame it turns the drawn hinges (models/BackDoorModel.tsx poseBacks).
  */
+import { isRemoteCar, pressRemoteCar } from "../lib/remoteCars";
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useAdventureSession } from "../lib/adventureSession";
@@ -68,6 +69,9 @@ export function BackDoorRuntime() {
       const store = useFourWheeler3dStore.getState();
       if (!store.hasStarted || store.isPaused || !action.payload) return;
       const v = store.progress.adventure.fleet[action.payload];
+      // Another player's ride (multiplayer: components/multiplayer/SharedCars.tsx).
+      if (!v && isRemoteCar(action.payload) && acceptBackPress(action.payload, performance.now()))
+        return pressRemoteCar("back", action.payload, "back");
       if (!v || !acceptBackPress(v.id, performance.now())) return;
       pressBack(v);
     };

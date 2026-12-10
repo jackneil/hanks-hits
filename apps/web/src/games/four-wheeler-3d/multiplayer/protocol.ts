@@ -95,6 +95,14 @@ export const LIMITS = {
   fleetShared: 8,
   /** One fleet update per this many ms (they change slowly; a towed trailer moves). */
   fleetMs: 400,
+  /** Shared cars: one door, seat or setting change per this many ms per player. */
+  carMs: 150,
+  /** Sit in a car from this close to its middle, meters (about 4 m from its side). */
+  seatReach: 6,
+  /** Open a door or trunk from this close to the car's middle. */
+  doorReach: 8,
+  /** The owner can take their car back (or ask riders to leave) from this close. */
+  takeBackReach: 10,
   /** Blocked chat lines in this window... */
   chatStrikeWindowMs: 5 * 60_000,
   /** ...this many of them pause that player's typed chat... */
@@ -205,6 +213,31 @@ const fleetEntry = z.object({
 }).strict();
 export type FleetEntry = z.infer<typeof fleetEntry>;
 
+// ---------------------------------------------------------------------------
+// Shared cars: doors, seats, who drives (components/multiplayer/SharedCars.tsx).
+// ---------------------------------------------------------------------------
+
+/** The driver's seat of every ride. */
+export const DRIVER_SEAT = "fl";
+const TWO = ["fl", "fr"] as const;
+const FIVE = ["fl", "fr", "rl", "rm", "rr"] as const;
+/** The seats of every car with doors (a test keeps it in step with lib/carDoors.ts). */
+export const CAR_SEATS: Readonly<Record<string, readonly string[]>> = {
+  tesla: TWO, teslas: TWO, teslax: TWO, teslay: TWO, kingofsea: TWO, lambo: TWO, semi: TWO,
+  truck: FIVE, cybertruck: FIVE, muscle: FIVE, firetruck: FIVE,
+};
+/** The seats of a ride: a car's seats, the one driver's seat of any other land ride, or none. */
+export function seatsFor(type: string): readonly string[] {
+  if (Object.hasOwn(CAR_SEATS, type)) return CAR_SEATS[type];
+  const i = (RIDE_TYPES as readonly string[]).indexOf(type);
+  return i > 0 && i < RIDE_TYPES.indexOf("boat") ? [DRIVER_SEAT] : [];
+}
+/** A door, the hood, the trunk or frunk, or the back (tailgate, ramp...). */
+const CAR_PART_RE = /^(fl|fr|rl|rr|hood|trunk|back)$/;
+const SEAT_RE = /^(fl|fr|rl|rm|rr)$/;
+const pose = z.object({ x: finite, y: finite, z: finite, h: finite }).strict();
+export type CarPose = z.infer<typeof pose>;
+
 /** Everything a browser may send. `.strict()` drops unknown fields. */
 export const clientMessage = z.discriminatedUnion("t", [
   // A PIN only (and always) with "pin".
@@ -218,8 +251,18 @@ export const clientMessage = z.discriminatedUnion("t", [
     a: z.enum(ANIMS), r: ride, p: paint,
     // A Farm Equipment store model on the ride (lib/farmModels.ts), so it looks right.
     m: z.string().regex(MODEL_RE).optional(),
+    // The key of your own ride you are on (so friends can sit in it while you drive).
+    k: z.string().regex(FLEET_KEY_RE).optional(),
   }).strict(),
   z.object({ t: z.literal("e"), e: z.enum(EMOTE_IDS) }).strict(),
+  // Shared cars. `o` owns the ride, `k` is its key. A door or lid open (1) or shut (0).
+  z.object({ t: z.literal("d"), o: playerId, k: z.string().regex(FLEET_KEY_RE), p: z.string().regex(CAR_PART_RE), v: z.union([z.literal(0), z.literal(1)]) }).strict(),
+  // Sit in a seat (null: get up). `at`: where the ride stopped, when its driver gets out.
+  // `take`: the owner takes the driver's seat back.
+  z.object({ t: z.literal("j"), o: playerId, k: z.string().regex(FLEET_KEY_RE), s: z.string().regex(SEAT_RE).nullable(), at: pose.optional(), take: z.literal(1).optional() }).strict(),
+  // Owner: let others drive this ride (everybody games), or ask its riders to leave.
+  z.object({ t: z.literal("g"), k: z.string().regex(FLEET_KEY_RE), on: z.boolean() }).strict(),
+  z.object({ t: z.literal("x"), k: z.string().regex(FLEET_KEY_RE) }).strict(),
   // Your parked rides nearby and a towed trailer, so others see them, bump into them and never get a new ride parked on them.
   z.object({ t: z.literal("f"), f: z.array(fleetEntry).max(LIMITS.fleetShared) }).strict(),
   z.object({ t: z.literal("h") }).strict(),
@@ -234,7 +277,7 @@ export type ClientMessage = z.infer<typeof clientMessage>;
 
 /** A player as everyone else sees them. Nothing else about them exists here. */
 export type PublicPlayer = { id: string; name: string; r: RideType; p: string };
-export type PlayerState = { id: string; x: number; y: number; z: number; h: number; v: number; a: Anim; r: RideType; p: string; m?: string };
+export type PlayerState = { id: string; x: number; y: number; z: number; h: number; v: number; a: Anim; r: RideType; p: string; m?: string; k?: string };
 
 export type RoomKind = "friends" | "everybody";
 export type RefusalCode =
@@ -258,6 +301,11 @@ export type ServerMessage =
   | { t: "rm"; id: string }
   | { t: "w"; s: PlayerState[] }
   | { t: "F"; id: string; f: FleetEntry[] }
+  // Who sits where in one ride (seat -> player). `at`: the driver got out, and the ride stopped there.
+  | { t: "C"; o: string; k: string; s: Record<string, string>; at?: CarPose }
+  | { t: "D"; o: string; k: string; p: string; v: 0 | 1 }
+  // The rides a player lets others drive (everybody games).
+  | { t: "G"; id: string; k: string[] }
   | { t: "e"; id: string; e: EmoteId }
   | { t: "h"; id: string }
   | { t: "c"; id: string; text: string }
@@ -297,7 +345,7 @@ export function clampFleetEntry(e: FleetEntry): FleetEntry {
 /** Did a pose change enough to be worth sending again? */
 export function stateChanged(a: Omit<PlayerState, "id">, b: Omit<PlayerState, "id"> | undefined): boolean {
   if (!b) return true;
-  return a.a !== b.a || a.r !== b.r || a.p !== b.p || a.m !== b.m || Math.abs(a.x - b.x) >= 0.05 || Math.abs(a.y - b.y) >= 0.05 ||
+  return a.a !== b.a || a.r !== b.r || a.p !== b.p || a.m !== b.m || a.k !== b.k || Math.abs(a.x - b.x) >= 0.05 || Math.abs(a.y - b.y) >= 0.05 ||
     Math.abs(a.z - b.z) >= 0.05 || Math.abs(wrapAngle(a.h - b.h)) >= 0.01 || Math.abs(a.v - b.v) >= 0.5;
 }
 

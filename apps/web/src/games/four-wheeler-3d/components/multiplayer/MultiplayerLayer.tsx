@@ -32,12 +32,15 @@ import { WheelModel, rimColorFor, treadFor } from "../models/WheelModel";
 import { TransportModel } from "../models/TransportModel";
 import { ArmyModel, armyGunInfo } from "../army/ArmyModel";
 import { HumanFigure } from "../people/HumanFigure";
-import { isRideType, LIMITS, type Anim, type ClientMessage, type FleetEntry, type RideType } from "../../multiplayer/protocol";
-import { pushOut, PUSH_OUT_SPEED, REMOTE_FLEET_DRAW, remoteVisual, riderPlacement, sharedFleet, shouldCollide, type FlatBox } from "../../multiplayer/fleetShare";
+import { DRIVER_SEAT, isRideType, LIMITS, type Anim, type ClientMessage, type FleetEntry, type RideType } from "../../multiplayer/protocol";
+import { isVisitorRide } from "../../lib/borrowedRides";
+import { rideAlong } from "../../lib/rideAlong";
+import { asFleetVehicle, lentOut, seatOfPlayer } from "../../multiplayer/sharedCars";
+import { SharedCars, localRideIdFor } from "./SharedCars";
+import { fleetKey, sameSpotAsOwn, pushOut, PUSH_OUT_SPEED, REMOTE_FLEET_DRAW, remoteVisual, riderPlacement, sharedFleet, shouldCollide, type FlatBox } from "../../multiplayer/fleetShare";
 import { markRemoteContact } from "../../multiplayer/contact";
 import { rideBox, rideFootprint, setRemoteOccupied } from "../../lib/deliveryLot";
 import { trailerTransforms } from "../../lib/activitiesSession";
-import type { FleetVehicle } from "../../lib/adventureTypes";
 import { ParkedVehicle } from "../Fleet";
 import { driverSeatFor } from "../models/LandVehicleModel";
 import { remoteTargets, setFireHint } from "../../multiplayer/fireGuard";
@@ -115,7 +118,7 @@ function localRide(): RideType {
 }
 
 /** Your own ride or your feet, as the other players should see them. */
-function localPresence(): { ride: RideType; paint: string; anim: Anim; model?: string } {
+function localPresence(): { ride: RideType; paint: string; anim: Anim; model?: string; key?: string } {
   const s = useFourWheeler3dStore.getState();
   const a = s.progress.adventure;
   const active = a.activeVehicleId ? a.fleet[a.activeVehicleId] : undefined;
@@ -127,6 +130,8 @@ function localPresence(): { ride: RideType; paint: string; anim: Anim; model?: s
       paint: hex(active.paint, "#e0241f"),
       anim: s.mode === "aircraft" ? "fly" : "ride",
       ...(active.model && /^[a-z0-9][a-z0-9-]{0,31}$/.test(active.model) ? { model: active.model } : {}),
+      // Your own ride's key, so friends can climb in while you drive (a friend's ride is theirs).
+      ...(isVisitorRide(active.id) ? {} : { key: fleetKey(active.id) }),
     };
   const hidden = ["space", "planet", "train"].includes(s.mode) || !s.hasStarted;
   return { ride: "foot", paint: hex(a.outfit?.color, "#d3c6a3"), anim: hidden ? "hidden" : "idle" };
@@ -141,6 +146,7 @@ export function MultiplayerLayer() {
     <>
       <LocalPresence />
       <RemoteFleets />
+      <SharedCars />
       {ids
         .split(",")
         .filter(Boolean)
@@ -154,7 +160,7 @@ export function MultiplayerLayer() {
 /** Your side: send where you are, notice bumps you cause, show your Bonk. */
 function LocalPresence() {
   const { playerPos, playerQuat, playerSpeedRef } = useGameContext();
-  const last = useRef({ sentAt: 0, x: 0, y: 0, z: 0, h: 0, anim: "" as Anim | "", ride: "", paint: "", model: "" });
+  const last = useRef({ sentAt: 0, x: 0, y: 0, z: 0, h: 0, anim: "" as Anim | "", ride: "", paint: "", model: "", key: "" });
   const fleetSent = useRef({ at: 0, json: "" });
   const lastSent = useRef<ClientMessage | null>(null);
   const previous = useRef<THREE.Vector3 | null>(null);
@@ -231,12 +237,12 @@ function LocalPresence() {
     Object.assign(localPose, { x: p.x, y: p.y, z: p.z, h, mode: useFourWheeler3dStore.getState().mode });
     const l = last.current;
     const moved = Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z) > 0.03 || Math.abs(h - l.h) > 0.01;
-    const changed = anim !== l.anim || me.ride !== l.ride || me.paint !== l.paint || (me.model ?? "") !== l.model;
+    const changed = anim !== l.anim || me.ride !== l.ride || me.paint !== l.paint || (me.model ?? "") !== l.model || (me.key ?? "") !== l.key;
     const gap = now - l.sentAt;
     if ((gap >= 1000 / LIMITS.tickHz && (moved || changed)) || gap >= 1000) {
-      const pose: ClientMessage = { t: "s", x: p.x, y: p.y, z: p.z, h, v: speed, a: anim, r: me.ride, p: me.paint, ...(me.model ? { m: me.model } : {}) };
+      const pose: ClientMessage = { t: "s", x: p.x, y: p.y, z: p.z, h, v: speed, a: anim, r: me.ride, p: me.paint, ...(me.model ? { m: me.model } : {}), ...(me.key ? { k: me.key } : {}) };
       if (send(pose)) {
-        last.current = { sentAt: now, x: p.x, y: p.y, z: p.z, h, anim, ride: me.ride, paint: me.paint, model: me.model ?? "" };
+        last.current = { sentAt: now, x: p.x, y: p.y, z: p.z, h, anim, ride: me.ride, paint: me.paint, model: me.model ?? "", key: me.key ?? "" };
         lastSent.current = pose;
       }
     }
@@ -353,6 +359,38 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
   const stumble = useRef<Stumble | null>(null);
   // Solid unless it started inside you (eased apart) or one of you is flying.
   const solid = useRef(true);
+  // Riding along in somebody's car: drawn in the seat (CarDoorModel), not here, and not solid.
+  // (Sitting in the back of their own ride, nobody driving, they still are that ride.)
+  const riding = useMultiplayerStore((s) => {
+    const seat = seatOfPlayer(s.cars, id);
+    if (!seat || seat.seat === DRIVER_SEAT) return false;
+    const p = s.roster[id];
+    return !(seat.o === id && p?.k === seat.k && p.r !== "foot");
+  });
+  // In the same car as you (just climbing in or out): never shoved apart.
+  const sameCar = useMultiplayerStore((s) => {
+    const theirs = seatOfPlayer(s.cars, id),
+      mine = seatOfPlayer(s.cars, s.myId);
+    return Boolean(theirs && mine && theirs.o === mine.o && theirs.k === mine.k);
+  });
+  const sameCarRef = useRef(sameCar);
+  useEffect(() => {
+    sameCarRef.current = sameCar;
+  }, [sameCar]);
+  const ridingRef = useRef(riding);
+  useEffect(() => {
+    ridingRef.current = riding;
+  }, [riding]);
+  // The fleet id of the ride they drive, in your game (its doors and riders).
+  const carId = useMultiplayerStore((s) => {
+    for (const [key, seats] of Object.entries(s.cars))
+      if (seats[DRIVER_SEAT] === id && !key.startsWith(`${id}:`)) {
+        const cut = key.indexOf(":");
+        return localRideIdFor(key.slice(0, cut), key.slice(cut + 1));
+      }
+    const k = s.roster[id]?.k;
+    return k ? localRideIdFor(id, k) : "";
+  });
   const [now, setNow] = useState(() => performance.now());
   const ride: RideType = player && isRideType(player.r) ? player.r : "foot";
   const half = rideHalf(ride);
@@ -376,7 +414,7 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
     if (!g) return;
     // Out in space yourself, the county (and everyone in it) is out of sight.
     const away = ["space", "planet"].includes(useFourWheeler3dStore.getState().mode);
-    const hidden = !pose || pose.a === "hidden" || away;
+    const hidden = !pose || pose.a === "hidden" || away || ridingRef.current;
     g.visible = !hidden;
     if (hidden && tag.current) tag.current.style.display = "none";
     const rb = body.current;
@@ -395,7 +433,8 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
     // the shortest way, instead of physics flinging you.
     const myMode = useFourWheeler3dStore.getState().mode;
     const meFlying = myMode === "aircraft" && me.y - heightAt(me.x, me.z) > 3;
-    const collide = shouldCollide(meFlying, pose.a === "fly");
+    // Riding along in a seat, or in one car together: nothing to bump.
+    const collide = shouldCollide(meFlying, pose.a === "fly") && !rideAlong.active && !sameCarRef.current;
     const myHalf = rideHalf(localRide());
     const mine = flatBox(me.x, me.z, myHalf, localPose.h);
     const theirs = flatBox(pose.x, pose.z, half, pose.h);
@@ -462,7 +501,7 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
             />
           ) : (
             <>
-              <RemoteRide type={ride} paint={player.p} model={player.m} />
+              <RemoteRide type={ride} paint={player.p} model={player.m} rvId={carId || undefined} />
               <RemoteRider type={ride} half={half} />
             </>
           )}
@@ -511,7 +550,7 @@ const RemotePlayer = memo(function RemotePlayer({ id }: { id: string }) {
 });
 
 /** Another player's ride, with its driver: their real model, paint and store model (no physics of its own). */
-const RemoteRide = memo(function RemoteRide({ type, paint, model }: { type: RideType; paint: string; model?: string }) {
+const RemoteRide = memo(function RemoteRide({ type, paint, model, rvId }: { type: RideType; paint: string; model?: string; rvId?: string }) {
   if (militarySpec(type)) return <ArmyModel type={type} paint={paint} />;
   if (isWaterVehicle(type) || isAirVehicle(type)) return <TransportModel type={type} paint={paint} />;
   const t = tuningFor(type);
@@ -520,7 +559,7 @@ const RemoteRide = memo(function RemoteRide({ type, paint, model }: { type: Ride
   return (
     <>
       {/* "full" draws the driver in the seat (or on the saddle), like your own ride. */}
-      <VehicleModel id={type} model={model} tuning={t} paint={paint} mud={0} parts={[]} detail="full" lightsEnabled={false} />
+      <VehicleModel id={type} model={model} tuning={t} paint={paint} mud={0} parts={[]} detail="full" lightsEnabled={false} rvId={rvId} />
       {t.wheelPositions.map((p, i) =>
         two && i % 2 ? null : (
           <group key={i} position={[two ? 0 : p[0], p[1] - pose.suspension, p[2]]}>
@@ -563,14 +602,17 @@ function RemoteFleets() {
     const t = window.setInterval(() => setTick((n) => n + 1), 1000);
     return () => window.clearInterval(t);
   }, []);
+  // A ride a friend drives is drawn where they drive it, not parked too.
+  const cars = useMultiplayerStore((s) => s.cars);
   const entries = useMemo(() => {
     void tick;
     const near = playerPos.current;
     return Object.entries(fleets)
       .filter(([pid]) => !reported[pid])
       .flatMap(([pid, list]) => list.map((e) => ({ pid, e })))
-      .filter(({ e }) => e.t || (Math.hypot(e.x - near.x, e.z - near.z) < REMOTE_FLEET_DRAW && !sameSpot(e, own)));
-  }, [fleets, reported, own, tick, playerPos]);
+      .filter(({ pid, e }) => !lentOut(cars, pid, e.k))
+      .filter(({ e }) => e.t || (Math.hypot(e.x - near.x, e.z - near.z) < REMOTE_FLEET_DRAW && !sameSpotAsOwn(e, own)));
+  }, [fleets, reported, own, tick, playerPos, cars]);
   // Towed trailers glide to each new pose; parked ones just sit. Overlaps ease you out.
   useFrame((_, dt) => {
     const me = playerPos.current;
@@ -591,7 +633,7 @@ function RemoteFleets() {
       }
       const f = rideFootprint(e.r);
       const theirs = flatBox(e.x, e.z, [f.halfX, 1, f.halfZ], e.h);
-      if (Math.abs(e.y - me.y) > myHalf[1] + 3) continue;
+      if (Math.abs(e.y - me.y) > myHalf[1] + 3 || rideAlong.active) continue;
       const inside = pushOut(mineBox, theirs);
       if (inside) nudgeOut(id, inside, performance.now());
       if (Math.hypot(e.x - me.x, e.z - me.z) < Math.max(theirs.halfX, theirs.halfZ) + 6) markRemoteContact();
@@ -614,10 +656,6 @@ function RemoteFleets() {
 
 const remoteFleetId = (pid: string, key: string) => `mp-${pid}-${key}`;
 
-/** A shared parked ride sitting right where one of yours is (the starting garage). */
-function sameSpot(e: FleetEntry, own: readonly FlatBox[]): boolean {
-  return own.some((b) => Math.abs(b.x - e.x) < 0.75 && Math.abs(b.z - e.z) < 0.75);
-}
 
 /** One shared parked ride as a fleet ride of yours would look (components/Fleet.tsx ParkedVehicle). */
 const RemoteParked = memo(function RemoteParked({ pid, e }: { pid: string; e: FleetEntry }) {
@@ -644,13 +682,5 @@ const RemoteParked = memo(function RemoteParked({ pid, e }: { pid: string; e: Fl
   return <ParkedVehicle vehicle={vehicle} />;
 });
 
-/** A shared parked ride in the shape the game's own models take. Nothing of the owner's save. */
-function asFleetVehicle(id: string, e: FleetEntry): FleetVehicle {
-  return {
-    id, type: e.r, position: { x: e.x, y: e.y, z: e.z }, heading: e.h, paint: e.p, speedUpgrade: 0, mud: 0,
-    cargo: [], hitch: null, parked: true, purchasePrice: 0, capacity: 0, cornLoad: 0, parts: [], logLoad: 0,
-    rackChainsaw: false, damage: 0, wear: 0, hours: 0, grainLoad: 0, grainType: null, ...(e.m ? { model: e.m } : {}),
-  };
-}
 
 

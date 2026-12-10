@@ -1,4 +1,5 @@
 "use client";
+import { rideAlong } from "../lib/rideAlong";
 import { tramLink } from "../lib/dockTram";
 import { clampOnDeck, toysAboard } from "../lib/yacht";
 import { CHEST, HumanFigure } from "./people/HumanFigure";
@@ -168,8 +169,9 @@ export function Player({ controls }: { controls: GameControls }) {
     }
     // Sitting in the Marina dock tram: you ride along in your seat and can't
     // fall out (lib/dockTram.ts). Hop off puts you back on the walkway.
-    if (tramLink.seat.active && mode === "foot") {
-      const seat = tramLink.seat;
+    // Riding along in a ride another player drives (multiplayer): same idea.
+    if ((tramLink.seat.active || rideAlong.active) && mode === "foot") {
+      const seat = rideAlong.active ? rideAlong : tramLink.seat;
       next.current.x = seat.x;
       next.current.y = seat.y + PLAYER_HALF_HEIGHT;
       next.current.z = seat.z;
@@ -340,6 +342,8 @@ export function Player({ controls }: { controls: GameControls }) {
     if (avatar.current)
       avatar.current.visible =
         !helmetCam &&
+        // Riding along you are drawn sitting in the car (lib/seatedPlayers.ts).
+        !rideAlong.active &&
         mode !== "mount" &&
         (mode !== "interior" ||
           Math.hypot(camera.position.x - p.x, camera.position.z - p.z) > 1.75);

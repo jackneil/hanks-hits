@@ -104,7 +104,12 @@ Client to server:
 | `t` | Fields | Notes |
 |---|---|---|
 | `join` | `how: new\|pin\|everybody`, `pin?` (6 digits), `back?` (rejoin key), `name`, `ride`, `paint` | name checked by `checkName` |
-| `s` | `x y z h v a r p` | pose; clamped to the world (±2100 m, y -80..1500, speed ±400) |
+| `s` | `x y z h v a r p`, `m?` (store model), `k?` (key of your own ride you are on) | pose; clamped to the world (±2100 m, y -80..1500, speed ±400) |
+| `f` | `f: [{k r p m? x y z h t?}]` (≤8) | your parked rides within 150 m and a towed trailer (`t: 1`); `k` is a per-session short key, never a fleet id |
+| `d` | `o k p v` | open (1) or shut (0) a door, `hood`, `trunk` or the `back` of player `o`'s ride `k` (within 8 m) |
+| `j` | `o k s` (seat or null), `at?`, `take?` | sit in a seat of ride `o:k` (within 6 m), or get up; `at`: where a driver left it; `take`: owner takes the wheel back (within 10 m) |
+| `g` | `k on` | owner: let others drive ride `k` (games with everybody) |
+| `x` | `k` | owner: ask the riders in ride `k` to get out |
 | `e` | `e: wave\|thumbs\|party\|laugh` | emote |
 | `h` | | horn |
 | `c` | `text` (≤120 chars after cleaning) | typed chat |
@@ -117,7 +122,9 @@ Server to client: `hi` (your id, room kind, PIN, free chat on/off, players,
 host, locked, your rejoin key), `room` (host or lock changed), `add`, `rm`,
 `w` (snapshot: only the poses that changed by 5 cm or 0.01 rad; a newcomer
 gets everyone), `e`, `h`, `c`, `q`, `b` (only to the bumped player), `no`
-(refusal code).
+(refusal code), `F` (a player's shared rides), `C` (who sits where in one
+ride, and `at` when its driver got out), `D` (a door), `G` (rides a player
+lets others drive). A newcomer gets every `F`, `C`, open `D` and `G`.
 
 The rejoin key is a random 16-character key per player per PIN game. A
 dropped phone, a deploy within the 2-minute grace, or the hourly socket
@@ -240,13 +247,54 @@ every outbound message and fails on any other field.
     so every message, tick and sweep is wrapped: a bug closes one socket, never
     the site.
 
+## Shared rides (v2)
+
+Hank: "The cars should not be on top of each other when you buy them. He
+should be able to get in each other's car, open the trunk and stuff ... the
+cars and people should not go through each other. You should always be able
+to see each other's person on the vehicle or inside of the vehicle." And: "You
+should also be able to drive the car, even if you do not own the car."
+
+- **Parked rides are shared** (`f`/`F`): drawn like your own, solid, out to
+  240 m; an unknown type is a plain box in its paint, never invisible. Every
+  player starts with the same rides in the same garage spots, so another
+  player's parked ride exactly on one of yours is not drawn, not solid and
+  gives no prompts.
+- **No stacked purchases**: every spot a bought ride lands (store lot,
+  airport pad, Marina slip, RV Town site, army garage) also avoids the other
+  players' rides and people (`lib/deliveryLot.ts` `setRemoteOccupied`).
+- **Solid, always**: no more ghosting when fast or overlapping. Two bodies
+  that start inside each other ease the local one out along the shortest
+  axis at 3 m/s; a flying aircraft and the ground pass; the anti-launch
+  spike clamp runs whenever another player is in reach. Not solid only when
+  you sit in the same car.
+- **Always visible**: the real model, paint and store model; the driver in
+  the seat (or on the saddle); a person at the cockpit, helm or hatch of
+  aircraft, boats and army rides; riders drawn sitting in their seats.
+- **Shared cars** (`components/multiplayer/SharedCars.tsx`): the same door,
+  trunk, hood, back and Sit Down prompts at another player's ride. The server
+  keeps the seats and checks room, distance, a real and free seat (a car's
+  seats, one driver's seat for other land rides, none for boats, aircraft
+  and army), one seat each. Whoever sits in the driver's seat drives: the
+  owner always; anyone in a PIN game; in a game with everybody only when the
+  owner turned on "🔑 Let others drive". The visitor's game drives the ride
+  as `mp-<owner>-<key>` (never saved, never sellable, paintable, upgradable,
+  storable or fuelled); the owner's game hides its parked copy and shows it
+  where the visitor drives it. Getting out leaves it where it stopped, in the
+  owner's save too. Riding along (any seat of a ride someone else drives)
+  pins you in the seat; "👋 Get up" puts you beside it. The owner can
+  "🔑 Get my car back" from 10 m and "👋 Ask to leave". A driver who drops
+  leaves the ride where it was; an owner who drops empties their rides.
+
 ## Limits
 
 | Limit | Value |
 |---|---|
 | Players per PIN room | 8 |
 | Players per public shard | 16 (fill the lowest shard with room first) |
-| Inbound frame | 1024 bytes |
+| Inbound frame | 1536 bytes |
+| Shared rides | 8 per player, one update per 400 ms |
+| Car changes (doors, seats, settings) | 1 per 150 ms per player; 16 rides per player kept in a room |
 | Messages per socket | 25/s, burst 50; 100 drops in 10 s closes it |
 | Pose updates accepted | 15/s per socket |
 | Broadcast | 10 Hz per room, only when changed |
