@@ -401,3 +401,43 @@ body:has(.fw-mp-hud) .fw-location {
   text-align: center;
   box-shadow: 0 6px 18px #0008;
 }
+
+/* Shared cars: riding along, and the owner's buttons. Big, above the Use prompt. */
+.fw-mp-carbar {
+  position: absolute;
+  left: 50%;
+  bottom: 118px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+}
+.fw-mp-carnote {
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: #1d2b22e8;
+  color: #fff;
+  font-weight: 800;
+}
+.fw-mp-carbutton {
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 16px;
+  border: 2px solid #ffffff55;
+  border-radius: 14px;
+  background: #1f6fb2;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 900;
+  box-shadow: 0 4px 12px #0006;
+  cursor: pointer;
+}
+.fw-mp-carbutton[aria-pressed="true"] {
+  background: #2c8a4b;
+}
+.fw-mp-carkey {
+  background: #c46a12;
+}

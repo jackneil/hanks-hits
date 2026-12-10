@@ -6,6 +6,7 @@
  * a ride you parked there. The wrong kind of ride still gets a button, so a
  * kid who taps it hears where to go instead of nothing happening.
  */
+import { isVisitorRide } from "./borrowedRides";
 import type { Interaction, TravelMode } from "./adventureSession";
 import type { AdventureProgress, FleetVehicle } from "./adventureTypes";
 import { atCharger, atGasPump, BAY, BUCKYS_SITES, lotToWorld } from "./buckys";
@@ -112,6 +113,8 @@ export function rideAtStop(
     bestD = stop === "depot" ? Infinity : FUEL_REACH;
   for (const v of Object.values(a.fleet)) {
     if (fuelKindFor(v.type) === "none") continue;
+    // A friend's ride you are driving: they fill it up (multiplayer).
+    if (isVisitorRide(v.id)) continue;
     // A depot only serves aircraft and army rides that need gas (it never
     // turns the airport into a Bucky's for cars).
     if (stop === "depot" && (!usesFuelDepot(v.type) || fuelLevel(v) >= FULL - 0.5)) continue;

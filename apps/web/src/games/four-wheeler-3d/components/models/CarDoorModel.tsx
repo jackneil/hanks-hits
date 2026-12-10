@@ -20,6 +20,7 @@
  *
  * Drawn in the ride's own frame (meters, +z forward), raised by the lift kit.
  */
+import { useSeatedPlayersStore } from "../../lib/seatedPlayers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -490,6 +491,8 @@ function CarDoorView({ spec, fleetId, paint, mud, lift, driven }: { spec: CarDoo
   useEffect(() => () => cutter.dispose(), [cutter]);
   const open = useOpenLatch(fleetId);
   const riders = useCarSeats((s) => s.riders[fleetId]);
+  // Other players sitting in this car (multiplayer), and you in a friend's car.
+  const players = useSeatedPlayersStore((s) => s.byRide[fleetId]);
   const mySeat = useCarSeats((s) => (s.player?.rideId === fleetId ? s.player.seat : null));
   const shirt = useFourWheeler3dStore((s) => s.progress.adventure.outfit.color);
   const built = spec.body === "built";
@@ -516,7 +519,7 @@ function CarDoorView({ spec, fleetId, paint, mud, lift, driven }: { spec: CarDoo
   // The player sits in the seat they picked. A built body already draws its
   // driver (LandVehicleModel), so only a passenger seat or the Tesla needs one here.
   const drawMe = driven && seated && mySeat !== null && (!built || !spec.seats.find((x) => x.id === mySeat)?.driver);
-  const anyone = seated || (riders && Object.keys(riders).length > 0);
+  const anyone = seated || (riders && Object.keys(riders).length > 0) || (players && Object.keys(players).length > 0);
   return (
     <group ref={root} name={`car-doors-${spec.type}`} position={[0, lift, 0]}>
       {built &&
@@ -562,6 +565,12 @@ function CarDoorView({ spec, fleetId, paint, mud, lift, driven }: { spec: CarDoo
         spec.seats.map((seat) => {
           if (mySeat === seat.id) return drawMe ? <SeatedPerson key={seat.id} seat={seat} specKey={spec.type} kind="you" shirt={shirt} player /> : null;
           const kind = riders?.[seat.id];
+          const someone = players?.[seat.id];
+          if (someone) {
+            // A built body already draws whoever drives it (LandVehicleModel).
+            if (driven && built && seat.driver) return null;
+            return <SeatedPerson key={seat.id} seat={seat} specKey={spec.type} kind="you" shirt={someone.shirt} player={someone.me} />;
+          }
           if (!kind) return null;
           if (kind === "dog") return <SeatedDog key={seat.id} seat={seat} />;
           return <SeatedPerson key={seat.id} seat={seat} specKey={spec.type} kind={kind} shirt={RIDERS[kind].shirt} />;

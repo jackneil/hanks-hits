@@ -12,6 +12,8 @@
  * Every press goes through "back:toggle" (components/BackDoorRuntime.tsx),
  * which folds a double tap into one press.
  */
+import { rideAlong } from "../../lib/rideAlong";
+import { withRemoteCars } from "../../lib/remoteCars";
 import { useAdventureSession } from "../../lib/adventureSession";
 import { useFourWheeler3dStore } from "../../lib/store";
 import { backLabel, drivingBacks, isBackOpen, nearestBack, useBackDoors } from "../../lib/backDoors";
@@ -58,7 +60,10 @@ export function BackDoorButtons() {
     );
   }
   if (mode !== "foot") return null;
-  const near = nearestBack(adventure, { x: px, z: pz });
+  // Riding along in a friend's ride: its seat buttons instead (components/multiplayer).
+  if (rideAlong.active) return null;
+  // Other players' rides too (multiplayer: lib/remoteCars.ts).
+  const near = nearestBack(withRemoteCars(adventure), { x: px, z: pz });
   // The Use button already says it.
   if (!near || interactionId === `back:toggle:${near.v.id}`) return null;
   const open = isBackOpen(near.v);

@@ -9,7 +9,7 @@ import { buyOffer, finish, type EconomyProgress, type TransactionResult } from "
 import { STORE_CATALOGS } from "./catalog";
 import { heightAt } from "./terrain";
 import { removeSunkVehicle } from "./water";
-import { boxesOverlap, LOT_GAP, lotSpot, parkingSolidsNow, rideBox, rideFootprint } from "./deliveryLot";
+import { boxesOverlap, LOT_GAP, lotSpot, parkingSolidsNow, remoteSpotsNow, rideBox, rideFootprint } from "./deliveryLot";
 import {
   RV_CAMPSITES,
   RV_LINEUP,
@@ -34,9 +34,9 @@ export function spotFree(fleet: Record<string, Pick<FleetVehicle, "position">>, 
   // Spots along the lane face east, so their long side runs along x.
   const across = spot.heading === 0 || spot.heading === Math.PI ? SPOT_HALF.across : SPOT_HALF.along;
   const along = across === SPOT_HALF.across ? SPOT_HALF.along : SPOT_HALF.across;
-  return !Object.values(fleet).some(
-    (v) => Math.abs(v.position.x - spot.x) < across && Math.abs(v.position.z - spot.z) < along,
-  );
+  // Your rides, and other players' rides and people there (multiplayer).
+  const taken = [...Object.values(fleet).map((v) => v.position), ...remoteSpotsNow()];
+  return !taken.some((p) => Math.abs(p.x - spot.x) < across && Math.abs(p.z - spot.z) < along);
 }
 
 /**

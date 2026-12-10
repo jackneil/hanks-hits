@@ -26,6 +26,10 @@ import {
 } from "../../multiplayer/session";
 import { NO_BAD_WORDS } from "./PlayChoice";
 import "./multiplayer.css";
+import { askToLeave, getUp, setLend, slideToDriver, takeBack, useSharedCarUiStore } from "./SharedCars";
+import { setFirstPerson } from "../ui/CameraControls";
+import { isFirstPersonPreset } from "../../lib/cameraPresets";
+import { useAdventureSession } from "../../lib/adventureSession";
 
 export const LEFT_GAME = "You're playing by yourself now. 🙋";
 
@@ -150,6 +154,8 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
         )}
       </div>
 
+      {inRoom && <SharedCarButtons />}
+
       {alert && (
         <p key={alert.key} className="fw-mp-alert" role="alert">
           {alert.text}
@@ -264,6 +270,56 @@ export function MultiplayerHud({ onHint }: { onHint: (text: string) => void }) {
             </ul>
           )}
         </section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Shared car buttons (components/multiplayer/SharedCars.tsx): riding along in
+ * a friend's ride, and the owner's buttons for their own ride.
+ */
+function SharedCarButtons() {
+  const ui = useSharedCarUiStore();
+  const firstPerson = useAdventureSession((s) => isFirstPersonPreset(s.cameraPreset));
+  if (!ui.along && !ui.takeBack && !ui.askLeave && !ui.lend) return null;
+  return (
+    <div className="fw-mp-carbar" role="group" aria-label="Shared car">
+      {ui.along && (
+        <>
+          <span className="fw-mp-carnote">💺 Riding in {ui.along.name}</span>
+          <button type="button" className="fw-mp-carbutton" onClick={getUp}>
+            👋 Get up
+          </button>
+          <button type="button" className="fw-mp-carbutton" aria-pressed={firstPerson} onClick={() => setFirstPerson(!firstPerson)}>
+            👀 Inside view
+          </button>
+          {ui.along.canDrive && (
+            <button type="button" className="fw-mp-carbutton" onClick={slideToDriver}>
+              💺 Drive
+            </button>
+          )}
+        </>
+      )}
+      {ui.takeBack && (
+        <button type="button" className="fw-mp-carbutton fw-mp-carkey" onClick={() => takeBack(ui.takeBack!.k)}>
+          🔑 Get my car back
+        </button>
+      )}
+      {ui.askLeave && (
+        <button type="button" className="fw-mp-carbutton" onClick={() => askToLeave(ui.askLeave!.k)}>
+          👋 Ask to leave
+        </button>
+      )}
+      {ui.lend && (
+        <>
+          <button type="button" className="fw-mp-carbutton" aria-pressed={ui.lend.ride} onClick={() => setLend(ui.lend!.k, !ui.lend!.ride, "ride")}>
+            {ui.lend.ride ? "💺 Others can ride: ON" : "💺 Let others ride"}
+          </button>
+          <button type="button" className="fw-mp-carbutton" aria-pressed={ui.lend.on} onClick={() => setLend(ui.lend!.k, !ui.lend!.on)}>
+            {ui.lend.on ? "🔑 Others can drive: ON" : "🔑 Let others drive"}
+          </button>
+        </>
       )}
     </div>
   );
